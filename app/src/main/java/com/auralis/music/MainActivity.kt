@@ -1001,7 +1001,7 @@ private fun LibraryScreen(
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Text("Your library", color = Color.White, fontSize = 22.sp)
         OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search songs, artists, albums") })
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             listOf("Songs", "Albums", "Artists", "Folders", "Genres").forEach { mode ->
                 FilterChip(selected = browseMode == mode, onClick = { browseMode = mode },
                     label = { Text(mode) })
