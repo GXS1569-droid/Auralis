@@ -239,7 +239,12 @@ class MainActivity : ComponentActivity() {
         if (playlistNames.toSet() != (preferences.getStringSet("playlist_names", emptySet()) ?: emptySet())) {
             preferences.edit().putStringSet("playlist_names", playlistNames.toSet()).apply()
         }
-        favoriteTrackIds = preferences.getStringSet("favorite_track_ids", emptySet()) ?: emptySet()
+        favoriteTrackIds = LibraryLogic.boundedPreferenceStrings(
+            preferences.getStringSet("favorite_track_ids", emptySet()) ?: emptySet()
+        )
+        if (favoriteTrackIds != (preferences.getStringSet("favorite_track_ids", emptySet()) ?: emptySet())) {
+            preferences.edit().putStringSet("favorite_track_ids", favoriteTrackIds).apply()
+        }
         val timerRemaining = preferences.getLong("sleep_timer_deadline_ms", 0L) - System.currentTimeMillis()
         sleepTimerMinutes = if (timerRemaining > 0L) ((timerRemaining + 59_999L) / 60_000L).toInt() else 0
         recentTrackIds = LibraryLogic.parseBoundedIdList(
@@ -653,9 +658,11 @@ class MainActivity : ComponentActivity() {
         val track = tracks.getOrNull(index) ?: return
         if (name.isBlank() || name !in playlistNames) return
         val key = "playlist_$name"
-        val ids = preferences.getStringSet(key, emptySet())?.toMutableSet() ?: mutableSetOf()
+        val ids = (preferences.getStringSet(key, emptySet()) ?: emptySet()).toMutableSet()
         ids.add(track.id.toString())
-        preferences.edit().putStringSet(key, ids).apply()
+        preferences.edit().putStringSet(
+            key, LibraryLogic.boundedPreferenceStrings(ids)
+        ).apply()
         playlistRevision++
     }
 
@@ -664,7 +671,9 @@ class MainActivity : ComponentActivity() {
         if (oldName !in playlistNames || newName.isBlank() ||
             playlistNames.any { it.equals(newName, ignoreCase = true) && it != oldName } || newName == oldName
         ) return
-        val ids = preferences.getStringSet("playlist_$oldName", emptySet())?.toSet() ?: emptySet()
+        val ids = LibraryLogic.boundedPreferenceStrings(
+            preferences.getStringSet("playlist_$oldName", emptySet()) ?: emptySet()
+        )
         preferences.edit()
             .remove("playlist_$oldName")
             .putStringSet("playlist_$newName", ids)
@@ -766,7 +775,9 @@ class MainActivity : ComponentActivity() {
 
     private fun toggleFavorite(id: Long) {
         val key = id.toString()
-        favoriteTrackIds = if (key in favoriteTrackIds) favoriteTrackIds - key else favoriteTrackIds + key
+        favoriteTrackIds = LibraryLogic.boundedPreferenceStrings(
+            if (key in favoriteTrackIds) favoriteTrackIds - key else favoriteTrackIds + key
+        )
         preferences.edit().putStringSet("favorite_track_ids", favoriteTrackIds).apply()
     }
 
