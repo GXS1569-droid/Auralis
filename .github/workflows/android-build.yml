@@ -31,3 +31,9 @@ jobs:
           gradle-version: '8.9'
       - name: Assemble debug APK
         run: gradle :app:assembleDebug --stacktrace
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AURALIS-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
