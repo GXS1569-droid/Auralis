@@ -1,5 +1,6 @@
 package com.auralis.music
 
+import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -56,6 +57,20 @@ class MusicPlaybackService : MediaSessionService() {
     private val playerListener = object : Player.Listener {
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
             attachEffects(audioSessionId)
+        }
+
+        override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+            val title = mediaItem?.mediaMetadata?.title?.toString() ?: return
+            getSharedPreferences("auralis_preferences", MODE_PRIVATE)
+                .edit().putString("widget_track_title", title).apply()
+            val manager = AppWidgetManager.getInstance(this@MusicPlaybackService)
+            val component = android.content.ComponentName(this@MusicPlaybackService, AuralisWidgetProvider::class.java)
+            val ids = manager.getAppWidgetIds(component)
+            if (ids.isNotEmpty()) {
+                sendBroadcast(Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+                    .setComponent(component)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids))
+            }
         }
     }
 
