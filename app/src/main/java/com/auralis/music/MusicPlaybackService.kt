@@ -84,22 +84,40 @@ class MusicPlaybackService : MediaLibraryService() {
             sleepTimerRunnable = null
             val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
             if (minutes > 0) {
-                preferences.edit().putLong(
-                    "sleep_timer_deadline_ms",
-                    System.currentTimeMillis() + minutes * 60_000L
-                ).apply()
-                val task = Runnable {
-                    mediaLibrarySession?.player?.pause()
-                    preferences.edit().remove("sleep_timer_deadline_ms").apply()
-                    sleepTimerRunnable = null
-                    sendBroadcast(Intent(ACTION_SLEEP_TIMER_FINISHED).setPackage(packageName))
-                }
-                sleepTimerRunnable = task
-                serviceHandler.postDelayed(task, minutes * 60_000L)
+                val deadline = System.currentTimeMillis() + minutes * 60_000L
+                preferences.edit().putLong("sleep_timer_deadline_ms", deadline).apply()
+                scheduleSleepTimer(deadline)
             } else {
                 preferences.edit().remove("sleep_timer_deadline_ms").apply()
             }
         }
+    }
+
+    private fun scheduleSleepTimer(deadlineMs: Long) {
+        sleepTimerRunnable?.let(serviceHandler::removeCallbacks)
+        val remainingMs = deadlineMs - System.currentTimeMillis()
+        val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
+        if (remainingMs <= 0L) {
+            mediaLibrarySession?.player?.pause()
+            preferences.edit().remove("sleep_timer_deadline_ms").apply()
+            sleepTimerRunnable = null
+            sendBroadcast(Intent(ACTION_SLEEP_TIMER_FINISHED).setPackage(packageName))
+            return
+        }
+        val task = Runnable {
+            mediaLibrarySession?.player?.pause()
+            preferences.edit().remove("sleep_timer_deadline_ms").apply()
+            sleepTimerRunnable = null
+            sendBroadcast(Intent(ACTION_SLEEP_TIMER_FINISHED).setPackage(packageName))
+        }
+        sleepTimerRunnable = task
+        serviceHandler.postDelayed(task, remainingMs)
+    }
+
+    private fun restoreSleepTimer() {
+        val deadline = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
+            .getLong("sleep_timer_deadline_ms", 0L)
+        if (deadline > 0L) scheduleSleepTimer(deadline)
     }
 
     private val positionSaveRunnable = object : Runnable {
@@ -537,6 +555,7 @@ class MusicPlaybackService : MediaLibraryService() {
             registerReceiver(sleepTimerReceiver, sleepFilter)
         }
         attachEffects(player.audioSessionId)
+        restoreSleepTimer()
     }
 
     private fun attachEffects(audioSessionId: Int) {
@@ -567,7 +586,7 @@ class MusicPlaybackService : MediaLibraryService() {
         try { unregisterReceiver(sleepTimerReceiver) } catch (_: Exception) {}
         sleepTimerRunnable?.let(serviceHandler::removeCallbacks)
         sleepTimerRunnable = null
-        getSharedPreferences("auralis_preferences", MODE_PRIVATE).edit().remove("sleep_timer_deadline_ms").apply()
+        // Keep the deadline so a restarted service can restore the remaining timer.
         serviceHandler.removeCallbacks(positionSaveRunnable)
         persistPlaybackState()
         mediaLibrarySession?.run {
