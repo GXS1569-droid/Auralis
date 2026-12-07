@@ -528,6 +528,7 @@ private fun LibraryScreen(
 @Composable
 private fun AudioLabScreen(
     eqGains: List<Float>, eqQs: List<Float>, eqTypes: List<String>, eqEnabled: List<Boolean>,
+    compressorStrength: Float, onCompressorChange: (Float) -> Unit,
     onEqConfigChange: (List<Float>, List<Float>, List<String>, List<Boolean>) -> Unit,
     bassStrength: Float, virtualizerStrength: Float, reverbPreset: Int,
     onEffectsChange: (Float, Float, Int) -> Unit
@@ -599,6 +600,11 @@ private fun AudioLabScreen(
             }
             Text("Changes are processed in the PCM playback pipeline. Output quality still needs device testing.",
                 color = Color(0xFFB9C5DD), fontSize = 11.sp)
+        }
+        GlassPanel {
+            Text("Compressor", color = Color.White)
+            Slider(value = compressorStrength, onValueChange = onCompressorChange, valueRange = 0f..1f)
+            Text("Amount: ${(compressorStrength * 100).toInt()}% • fixed -18 dB threshold", color = Color(0xFFB9C5DD), fontSize = 11.sp)
         }
         GlassPanel {
             Text("Compressor", color = Color.White)
