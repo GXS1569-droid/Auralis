@@ -42,6 +42,12 @@ internal object LibraryLogic {
     fun finiteClamped(value: Float, minimum: Float, maximum: Float, fallback: Float): Float =
         (if (value.isFinite()) value else fallback).coerceIn(minimum, maximum)
 
+    fun matchesLibraryQuery(query: String, title: String?, artist: String?, album: String?): Boolean {
+        val normalized = query.trim().take(256)
+        if (normalized.isEmpty()) return false
+        return listOfNotNull(title, artist, album).any { it.contains(normalized, ignoreCase = true) }
+    }
+
     fun safeBrowserPageSize(requested: Int, maximum: Int = 500): Int =
         requested.coerceIn(1, maximum.coerceAtLeast(1))
 
