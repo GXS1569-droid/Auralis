@@ -97,14 +97,17 @@ class MainActivity : ComponentActivity() {
                     val artworkMimeType = request.track.artworkUri?.let(contentResolver::getType)
                     val source = contentResolver.openInputStream(request.track.uri)
                         ?: throw IllegalStateException("The source audio file could not be opened.")
-                    val output = contentResolver.openOutputStream(destination, "w")
-                        ?: throw IllegalStateException("The destination file could not be created.")
-                    source.use { input -> output.use { stream ->
-                        Mp3Id3TagWriter.writeTaggedCopy(
-                            input, stream, request.title, request.artist, request.album,
-                            artworkBytes, artworkMimeType
-                        )
-                    } }
+                    source.use { input ->
+                        // Keep the source stream scoped even if creating the destination fails.
+                        val output = contentResolver.openOutputStream(destination, "w")
+                            ?: throw IllegalStateException("The destination file could not be created.")
+                        output.use { stream ->
+                            Mp3Id3TagWriter.writeTaggedCopy(
+                                input, stream, request.title, request.artist, request.album,
+                                artworkBytes, artworkMimeType
+                            )
+                        }
+                    }
                     libraryMessage = "Tagged MP3 copy exported. Your original file was not changed."
                 }
             } catch (error: Exception) {
