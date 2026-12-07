@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +53,9 @@ class MainActivity : ComponentActivity() {
     private var eqGains by mutableStateOf(List(10) { index -> preferences.getFloat("eq_$index", 0f) })
     private var glassAlpha by mutableFloatStateOf(preferences.getFloat("glass_alpha", 0.10f))
     private var glassRadius by mutableFloatStateOf(preferences.getFloat("glass_radius", 22f))
+    private var playlistNames by mutableStateOf(preferences.getStringSet("playlist_names", emptySet())?.toList()?.sorted() ?: emptyList())
+    private var recentTrackIds by mutableStateOf(preferences.getString("recent_track_ids", "")?.split(",")?.filter { it.isNotBlank() } ?: emptyList())
+    private val recentTracks: List<LocalTrack> get() = recentTrackIds.mapNotNull { id -> tracks.firstOrNull { it.id.toString() == id } }
 
     private val audioPermission get() =
         if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
@@ -80,6 +84,10 @@ class MainActivity : ComponentActivity() {
                     tracks, currentTrack, isPlaying, libraryMessage,
                     onScan = { requestAudioAccess() },
                     onPlay = { playTrack(it) },
+                    playlistNames = playlistNames,
+                    onCreatePlaylist = { name -> createPlaylist(name) },
+                    onAddToPlaylist = { index, name -> addToPlaylist(index, name) },
+                    recentTracks = recentTracks,
                     onToggle = { controller?.let { if (it.isPlaying) it.pause() else it.play() } },
                     onNext = { controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() } },
                     onPrevious = { controller?.let { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() } },
@@ -160,6 +168,22 @@ class MainActivity : ComponentActivity() {
         currentTrack = controller?.currentMediaItem?.mediaId?.toLongOrNull()?.let { id -> tracks.firstOrNull { it.id == id } }
     }
 
+    private fun createPlaylist(rawName: String) {
+        val name = rawName.trim().take(32)
+        if (name.isBlank() || playlistNames.any { it.equals(name, ignoreCase = true) }) return
+        playlistNames = (playlistNames + name).sorted()
+        preferences.edit().putStringSet("playlist_names", playlistNames.toSet()).apply()
+    }
+
+    private fun addToPlaylist(index: Int, name: String) {
+        val track = tracks.getOrNull(index) ?: return
+        if (name.isBlank() || name !in playlistNames) return
+        val key = "playlist_$name"
+        val ids = preferences.getStringSet(key, emptySet())?.toMutableSet() ?: mutableSetOf()
+        ids.add(track.id.toString())
+        preferences.edit().putStringSet(key, ids).apply()
+    }
+
     private fun playTrack(index: Int) {
         val player = controller ?: return
         if (index !in tracks.indices) return
@@ -168,6 +192,9 @@ class MainActivity : ComponentActivity() {
                 MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album).build()
             ).build()
         }
+        val trackId = tracks[index].id.toString()
+        recentTrackIds = (listOf(trackId) + recentTrackIds.filterNot { it == trackId }).take(30)
+        preferences.edit().putString("recent_track_ids", recentTrackIds.joinToString(",")).apply()
         player.setMediaItems(items, index, 0L)
         player.prepare()
         player.play()
@@ -188,8 +215,10 @@ private enum class AuralisTab(val label: String) { HOME("Home"), LIBRARY("Librar
 private fun AuralisApp(
     tracks: List<LocalTrack>, currentTrack: LocalTrack?, isPlaying: Boolean, libraryMessage: String,
     onScan: () -> Unit, onPlay: (Int) -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit,
+    playlistNames: List<String>, onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit,
+    recentTracks: List<LocalTrack>,
     shuffleEnabled: Boolean, repeatMode: Int, onShuffle: () -> Unit, onRepeat: () -> Unit,
-    glassAlpha: Float, glassRadius: Float, onGlassChange: (Float, Float) -> Unit,
+    glassAlpha, glassRadius: Float, onGlassChange: (Float, Float) -> Unit,
     eqGains: List<Float>, onEqChange: (List<Float>) -> Unit
 ) {
     var selectedTab by remember { mutableStateOf(AuralisTab.HOME) }
@@ -210,8 +239,8 @@ private fun AuralisApp(
             Spacer(Modifier.height(14.dp))
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (selectedTab) {
-                    AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size)
-                    AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay)
+                    AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks)
+                    AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, onCreatePlaylist, onAddToPlaylist)
                     AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, onEqChange)
                     AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, onGlassChange)
                 }
@@ -233,7 +262,7 @@ private fun AuralisApp(
 }
 
 @Composable
-private fun HomeScreen(currentTrack: LocalTrack?, count: Int) {
+private fun HomeScreen(currentTrack: LocalTrack?, count: Int, recentTracks: List<LocalTrack>) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         GlassPanel {
             Text("Welcome to AURALIS", color = Color.White, fontSize = 22.sp)
@@ -244,22 +273,51 @@ private fun HomeScreen(currentTrack: LocalTrack?, count: Int) {
             Text("$count local tracks available", color = Color(0xFFB9C5DD))
             Text(currentTrack?.let { "Selected: ${it.title}" } ?: "Open Library to start listening.", color = Color(0xFFB9C5DD))
         }
+        GlassPanel {
+            Text("Recently played", color = Color.White, fontSize = 18.sp)
+            if (recentTracks.isEmpty()) Text("Your listening history will appear here.", color = Color(0xFFB9C5DD))
+            else recentTracks.take(5).forEach { track -> Text("${track.title} • ${track.artist}", color = Color(0xFFB9C5DD), fontSize = 12.sp) }
+        }
     }
 }
 
 @Composable
-private fun LibraryScreen(tracks: List<LocalTrack>, message: String, onScan: () -> Unit, onPlay: (Int) -> Unit) {
+private fun LibraryScreen(
+    tracks: List<LocalTrack>, message: String, onScan: () -> Unit, onPlay: (Int) -> Unit,
+    playlistNames: List<String>, onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var newPlaylist by remember { mutableStateOf("") }
+    var selectedPlaylist by remember { mutableStateOf(playlistNames.firstOrNull() ?: "") }
+    val visibleTracks = tracks.mapIndexed { index, track -> index to track }.filter { (_, track) ->
+        query.isBlank() || track.title.contains(query, true) || track.artist.contains(query, true) || track.album.contains(query, true)
+    }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Text("Your library", color = Color.White, fontSize = 22.sp)
+        OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search songs, artists, albums") })
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            OutlinedTextField(value = newPlaylist, onValueChange = { newPlaylist = it }, modifier = Modifier.weight(1f), singleLine = true, label = { Text("New playlist") })
+            TextButton(onClick = { onCreatePlaylist(newPlaylist); newPlaylist = "" }, enabled = newPlaylist.isNotBlank()) { Text("Create") }
+        }
+        if (playlistNames.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                playlistNames.forEach { name -> FilterChip(selected = selectedPlaylist == name, onClick = { selectedPlaylist = name }, label = { Text(name) }) }
+            }
+        }
         Text(message, color = Color(0xFFB9C5DD), fontSize = 12.sp)
         Button(onClick = onScan) { Text("Scan device music") }
         if (tracks.isEmpty()) GlassPanel { Text("Your songs will appear here after scanning.", color = Color.White) }
+        else if (visibleTracks.isEmpty()) Text("No matching tracks.", color = Color(0xFFB9C5DD))
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
+            itemsIndexed(visibleTracks, key = { _, pair -> pair.second.id }) { _, pair ->
+                val (originalIndex, track) = pair
                 GlassPanel {
-                    Column(Modifier.fillMaxWidth().clickable { onPlay(index) }) {
-                        Text(track.title, color = Color.White)
-                        Text("${track.artist} • ${track.album}", color = Color(0xFFB9C5DD), fontSize = 12.sp)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).clickable { onPlay(originalIndex) }) {
+                            Text(track.title, color = Color.White)
+                            Text("${track.artist} • ${track.album}", color = Color(0xFFB9C5DD), fontSize = 12.sp)
+                        }
+                        if (selectedPlaylist.isNotBlank()) TextButton(onClick = { onAddToPlaylist(originalIndex, selectedPlaylist) }) { Text("+ Playlist") }
                     }
                 }
             }
