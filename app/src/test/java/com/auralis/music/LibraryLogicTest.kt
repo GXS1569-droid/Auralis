@@ -115,6 +115,24 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun recentHistoryRemovesPreexistingDuplicatesAndBlankIds() {
+        assertEquals(
+            listOf("new", "a", "b"),
+            LibraryLogic.updatedRecentIds("new", listOf("a", "a", "", "b", "b"))
+        )
+    }
+
+    @Test
+    fun recentHistoryWithBlankCurrentIdStillCleansExistingEntries() {
+        assertEquals(listOf("a", "b"), LibraryLogic.updatedRecentIds("", listOf("a", "a", "", "b")))
+    }
+
+    @Test
+    fun recentHistoryWithZeroLimitIsEmpty() {
+        assertEquals(emptyList<String>(), LibraryLogic.updatedRecentIds("new", listOf("a"), 0))
+    }
+
+    @Test
     fun mostPlayedRankingSortsByCountAndBreaksTiesById() {
         assertEquals(
             listOf("track-b", "track-a", "track-c"),
