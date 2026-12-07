@@ -39,6 +39,13 @@ internal object LibraryLogic {
     fun playlistQueue(libraryIds: List<String>, playlistIds: Set<String>): List<String> =
         libraryIds.filter { it in playlistIds }
 
+    fun rankedMostPlayedIds(playCounts: Map<String, Int>): List<String> =
+        playCounts.entries.asSequence()
+            .filter { it.key.isNotBlank() && it.value > 0 }
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .map { it.key }
+            .toList()
+
     fun selectedQueue(libraryIds: List<String>, selectedIds: List<String>): List<String> {
         val availableIds = libraryIds.toSet()
         return selectedIds.distinct().filter { it in availableIds }
