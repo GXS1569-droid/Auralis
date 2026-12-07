@@ -31,6 +31,47 @@ class Mp3Id3TagWriterTest {
     }
 
     @Test
+    fun embedsValidatedFrontCoverArtworkInApicFrame() {
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 1, 2, 3)
+        val output = ByteArrayOutputStream()
+
+        Mp3Id3TagWriter.writeTaggedCopy(
+            ByteArrayInputStream(byteArrayOf(9, 8, 7)),
+            output,
+            "Title",
+            "Artist",
+            "Album",
+            jpeg,
+            "image/jpeg"
+        )
+
+        val result = output.toByteArray()
+        val tagSize = decodeSynchsafe(result, 6)
+        val tag = result.copyOfRange(10, 10 + tagSize)
+        assertTrue(String(tag, StandardCharsets.ISO_8859_1).contains("APIC"))
+        assertTrue(String(tag, StandardCharsets.ISO_8859_1).contains("image/jpeg"))
+        assertTrue(tag.toList().windowed(jpeg.size).any { it == jpeg.toList() })
+    }
+
+    @Test
+    fun rejectsArtworkWithMismatchedMimeType() {
+        try {
+            Mp3Id3TagWriter.writeTaggedCopy(
+                ByteArrayInputStream(byteArrayOf(1, 2, 3)),
+                ByteArrayOutputStream(),
+                "Title",
+                "Artist",
+                "Album",
+                byteArrayOf(1, 2, 3),
+                "image/jpeg"
+            )
+            throw AssertionError("Expected invalid artwork to be rejected")
+        } catch (error: IllegalArgumentException) {
+            assertTrue(error.message.orEmpty().contains("JPEG"))
+        }
+    }
+
+    @Test
     fun replacesExistingId3TagInsteadOfNestingIt() {
         val oldTagBody = byteArrayOf(1, 2, 3, 4)
         val oldHeader = byteArrayOf(
