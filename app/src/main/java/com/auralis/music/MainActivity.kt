@@ -132,7 +132,7 @@ class MainActivity : ComponentActivity() {
         homeCardOrder = preferences.getString("home_card_order", "artwork,recent")
             .orEmpty().split(",").filter { it in setOf("artwork", "recent") }
             .let { if (it.size == 2) it else listOf("artwork", "recent") }
-        tabOrder = preferences.getString("tab_order", "HOME,LIBRARY,AUDIO_LAB,CUSTOMIZE")
+        tabOrder = preferences.getString("tab_order", "HOME,LIBRARY,PLAYER,EQUALIZER,AUDIO_LAB,CUSTOMIZE")
             .orEmpty().split(",").filter { key -> AuralisTab.entries.any { it.name == key } }
             .let { if (it.size == AuralisTab.entries.size) it else AuralisTab.entries.map { it.name } }
         playlistNames = preferences.getStringSet("playlist_names", emptySet())?.toList()?.sorted() ?: emptyList()
@@ -404,7 +404,66 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class AuralisTab(val label: String) { HOME("Home"), LIBRARY("Library"), AUDIO_LAB("Audio Lab"), CUSTOMIZE("Customize") }
+
+@Composable
+private fun PlayerScreen(
+    track: LocalTrack?, isPlaying: Boolean, positionMs: Long, durationMs: Long,
+    onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit, onSeek: (Long) -> Unit,
+    shuffleEnabled: Boolean, repeatMode: Int, onShuffle: () -> Unit, onRepeat: () -> Unit
+) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+        Text("NOW PLAYING", color = Color(0xFF8DEBFF), fontSize = 11.sp, letterSpacing = 2.sp)
+        Spacer(Modifier.height(18.dp))
+        AlbumArtwork(track?.artworkUri, Modifier.fillMaxWidth().height(250.dp))
+        Spacer(Modifier.height(18.dp))
+        Text(track?.title ?: "Nothing playing", color = Color.White, fontSize = 21.sp, maxLines = 2)
+        Text(track?.artist ?: "Choose a track from your Library", color = Color(0xFF9DA9C2), fontSize = 13.sp)
+        Slider(value = positionMs.coerceIn(0L, durationMs.coerceAtLeast(1L)).toFloat(), onValueChange = { onSeek(it.toLong()) }, valueRange = 0f..durationMs.coerceAtLeast(1L).toFloat(), enabled = durationMs > 0L)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(formatTime(positionMs), color = Color(0xFF8995AE), fontSize = 10.sp)
+            Text(formatTime(durationMs), color = Color(0xFF8995AE), fontSize = 10.sp)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            TextButton(onClick = onShuffle) { Text(if (shuffleEnabled) "SHUFFLE ON" else "SHUFFLE", color = Color(0xFF8DEBFF)) }
+            TextButton(onClick = onPrevious) { Text("PREVIOUS", color = Color.White) }
+            Box(Modifier.size(58.dp).background(Brush.linearGradient(listOf(Color(0xFF63E6FF), Color(0xFF8C65FF))), RoundedCornerShape(20.dp)).clickable { onToggle() }, contentAlignment = androidx.compose.ui.Alignment.Center) {
+                Text(if (isPlaying) "Ⅱ" else "▶", color = Color(0xFF080B14), fontSize = 24.sp)
+            }
+            TextButton(onClick = onNext) { Text("NEXT", color = Color.White) }
+            TextButton(onClick = onRepeat) { Text(if (repeatMode == Player.REPEAT_MODE_ALL) "REPEAT ALL" else "REPEAT", color = Color(0xFF8DEBFF)) }
+        }
+    }
+}
+
+@Composable
+private fun EqualizerScreen(
+    gains: List<Float>,
+    onConfigChange: (List<Float>, List<Float>, List<Float>, List<String>, List<Boolean>) -> Unit
+) {
+    val frequencies = listOf(31.5f, 63f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 6000f, 8000f, 12000f, 16000f)
+    val labels = listOf("31", "63", "125", "250", "500", "1k", "2k", "4k", "6k", "8k", "12k", "16k")
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Text("12-BAND EQUALIZER", color = Color(0xFF8DEBFF), fontSize = 11.sp, letterSpacing = 2.sp)
+        Text("Adjust each frequency from -12 dB to +12 dB", color = Color(0xFF9DA9C2), fontSize = 11.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { onConfigChange(List(12) { 0f }, frequencies, List(12) { 1f }, List(12) { ParametricEqAudioProcessor.TYPE_PEAKING }, List(12) { true }) }) {
+                Text("RESET FLAT", color = Color(0xFF8DEBFF))
+            }
+        }
+        gains.forEachIndexed { index, gain ->
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(labels[index], color = Color(0xFFB8C2D8), fontSize = 11.sp, modifier = Modifier.width(34.dp))
+                Slider(value = gain.coerceIn(-12f, 12f), onValueChange = { value ->
+                    val updated = gains.toMutableList().also { it[index] = value }
+                    onConfigChange(updated, frequencies, List(12) { 1f }, List(12) { ParametricEqAudioProcessor.TYPE_PEAKING }, List(12) { true })
+                }, valueRange = -12f..12f, modifier = Modifier.weight(1f))
+                Text(String.format(java.util.Locale.US, "%+.1f", gain), color = Color.White, fontSize = 10.sp, modifier = Modifier.width(42.dp))
+            }
+        }
+    }
+}
+
+private enum class AuralisTab(val label: String) { HOME("Home"), LIBRARY("Library"), PLAYER("Player"), EQUALIZER("Equalizer"), AUDIO_LAB("Audio Lab"), CUSTOMIZE("Settings") }
 
 @Composable
 private fun AuralisApp(
@@ -462,7 +521,7 @@ private fun AuralisApp(
                 }
                 Spacer(Modifier.height(20.dp))
                 Row(
-                    Modifier.fillMaxWidth().background(Color(0xFF151827), RoundedCornerShape(18.dp)).padding(5.dp),
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).background(Color(0xFF151827), RoundedCornerShape(18.dp)).padding(5.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     tabOrder.mapNotNull { key -> AuralisTab.entries.firstOrNull { it.name == key } }.forEach { tab ->
@@ -471,11 +530,18 @@ private fun AuralisApp(
                             Modifier.weight(1f).background(
                                 if (selected) Brush.linearGradient(listOf(Color(0xFF343052), Color(0xFF252C43))) else Brush.linearGradient(listOf(Color.Transparent, Color.Transparent)),
                                 RoundedCornerShape(14.dp)
-                            ).clickable { selectedTab = tab }.padding(vertical = 10.dp),
+                            ).clickable { selectedTab = tab }.width(66.dp).padding(vertical = 10.dp),
                             horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
                         ) {
                             Text(
-                                when (tab) { AuralisTab.HOME -> "⌂"; AuralisTab.LIBRARY -> "♫"; AuralisTab.AUDIO_LAB -> "〰"; AuralisTab.CUSTOMIZE -> "✧" },
+                                when (tab) {
+                                    AuralisTab.HOME -> "⌂"
+                                    AuralisTab.LIBRARY -> "♫"
+                                    AuralisTab.PLAYER -> "▶"
+                                    AuralisTab.EQUALIZER -> "≋"
+                                    AuralisTab.AUDIO_LAB -> "〰"
+                                    AuralisTab.CUSTOMIZE -> "⚙"
+                                },
                                 color = if (selected) Color(0xFF8DEBFF) else Color(0xFF8993AA), fontSize = 17.sp
                             )
                             Text(tab.label, color = if (selected) Color.White else Color(0xFF8993AA), fontSize = 9.sp)
@@ -487,6 +553,8 @@ private fun AuralisApp(
                     when (selectedTab) {
                         AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard, homeCardOrder)
                         AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, onCreatePlaylist, onAddToPlaylist, onAddStream)
+                        AuralisTab.PLAYER -> PlayerScreen(currentTrack, isPlaying, positionMs, durationMs, onToggle, onNext, onPrevious, onSeek, shuffleEnabled, repeatMode, onShuffle, onRepeat)
+                        AuralisTab.EQUALIZER -> EqualizerScreen(eqGains, onEqConfigChange)
                         AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, compressorStrength, onCompressorChange, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
                         AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, panelSpacing, showArtworkCard, showRecentCard, homeCardOrder, tabOrder, onGlassChange, onPanelSpacingChange, onCardVisibilityChange, onHomeCardOrderChange, onTabOrderChange)
                     }
