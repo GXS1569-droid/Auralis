@@ -5,6 +5,14 @@ import org.junit.Test
 
 class LibraryLogicTest {
     @Test
+    fun pcmFrameCountIgnoresIncompleteTrailingFrameBytes() {
+        assertEquals(2, LibraryLogic.completePcmFrameCount(19, 8))
+        assertEquals(0, LibraryLogic.completePcmFrameCount(7, 8))
+        assertEquals(0, LibraryLogic.completePcmFrameCount(20, 0))
+        assertEquals(0, LibraryLogic.completePcmFrameCount(-1, 4))
+    }
+
+    @Test
     fun visualizerBucketsCoverTheFullRangeAndStayInBounds() {
         assertEquals(0, LibraryLogic.visualizerBucket(0, 240, 24))
         assertEquals(23, LibraryLogic.visualizerBucket(239, 240, 24))
