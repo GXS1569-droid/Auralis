@@ -58,7 +58,7 @@ private val LocalGlassAlpha = compositionLocalOf { 0.10f }
 private val LocalGlassRadius = compositionLocalOf { 22.dp }
 private val LocalGlassSpacing = compositionLocalOf { 7.dp }
 
-private data class LocalTrack(val id: Long, val title: String, val artist: String, val album: String, val artworkUri: Uri?, val uri: Uri)
+private data class LocalTrack(val id: Long, val title: String, val artist: String, val album: String, val artworkUri: Uri?, val uri: Uri, val folder: String = "Unknown folder")
 
 class MainActivity : ComponentActivity() {
     private val tracks = mutableStateListOf<LocalTrack>()
@@ -330,7 +330,9 @@ class MainActivity : ComponentActivity() {
                         MediaStore.Audio.Media.TITLE,
                         MediaStore.Audio.Media.ARTIST,
                         MediaStore.Audio.Media.ALBUM,
-                        MediaStore.Audio.Media.ALBUM_ID
+                        MediaStore.Audio.Media.ALBUM_ID,
+                        MediaStore.Audio.Media.RELATIVE_PATH,
+                        MediaStore.Audio.Media.DATA
                     )
                     val cursor = contentResolver.query(
                         MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
@@ -346,8 +348,15 @@ class MainActivity : ComponentActivity() {
                         val artistCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
                         val albumCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
                         val albumIdCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+                        val relativePathCol = it.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
+                        val dataPathCol = it.getColumnIndex(MediaStore.Audio.Media.DATA)
                         while (it.moveToNext()) {
                             val id = it.getLong(idCol)
+                            val folderPath = when {
+                                relativePathCol >= 0 -> it.getString(relativePathCol)
+                                dataPathCol >= 0 -> it.getString(dataPathCol)?.substringBeforeLast('/', "")
+                                else -> null
+                            }?.trimEnd('/')?.takeIf(String::isNotBlank) ?: "Unknown folder"
                             tracksFound += LocalTrack(
                                 id,
                                 it.getString(titleCol)?.takeIf(String::isNotBlank) ?: "Unknown title",
@@ -356,7 +365,8 @@ class MainActivity : ComponentActivity() {
                                 it.getLong(albumIdCol).takeIf { albumId -> albumId > 0 }?.let {
                                     Uri.parse("content://media/external/audio/albumart/$it")
                                 },
-                                Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString())
+                                Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString()),
+                                folderPath
                             )
                         }
                     }
@@ -854,7 +864,7 @@ private fun LibraryScreen(
         Text("Your library", color = Color.White, fontSize = 22.sp)
         OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search songs, artists, albums") })
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            listOf("Songs", "Albums", "Artists").forEach { mode ->
+            listOf("Songs", "Albums", "Artists", "Folders").forEach { mode ->
                 FilterChip(selected = browseMode == mode, onClick = { browseMode = mode },
                     label = { Text(mode) })
             }
@@ -909,7 +919,7 @@ private fun LibraryScreen(
         }
         else {
             val grouped = visibleTracks.groupBy { (_, track) ->
-                if (browseMode == "Albums") track.album else track.artist
+                when (browseMode) { "Albums" -> track.album; "Artists" -> track.artist; else -> track.folder }
             }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 grouped.forEach { (name, entries) ->
@@ -920,7 +930,7 @@ private fun LibraryScreen(
                                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(name.ifBlank { "Unknown $browseMode" }, color = Color.White)
-                                    Text("${entries.size} tracks • ${entries.first().second.artist}",
+                                    Text(if (browseMode == "Folders") "${entries.size} tracks in this folder" else "${entries.size} tracks • ${entries.first().second.artist}",
                                         color = Color(0xFFB9C5DD), fontSize = 11.sp, maxLines = 1)
                                 }
                                 Text("PLAY  ▶", color = Color(0xFF8DEBFF), fontSize = 10.sp)
