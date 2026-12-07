@@ -80,6 +80,7 @@ class MainActivity : ComponentActivity() {
     private var libraryMessage by mutableStateOf("Grant audio access to scan this device.")
     private var controller by mutableStateOf<MediaController?>(null)
     private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var pendingArtworkTrackId by mutableStateOf<Long?>(null)
     private val preferences by lazy { getSharedPreferences("auralis_preferences", MODE_PRIVATE) }
     // Activity fields are initialized before Android attaches the base Context.
     // Keep preference-backed state at safe defaults and load it from onCreate().
@@ -113,6 +114,23 @@ class MainActivity : ComponentActivity() {
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) loadLocalTracks()
         else libraryMessage = "Audio permission was not granted. Enable it in Android settings to browse music."
+    }
+
+    private val artworkPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val trackId = pendingArtworkTrackId
+        pendingArtworkTrackId = null
+        if (uri != null && trackId != null) {
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: Exception) {}
+            preferences.edit().putString("track_artwork_$trackId", uri.toString()).apply()
+            val index = tracks.indexOfFirst { it.id == trackId }
+            if (index >= 0) {
+                val updated = tracks[index].copy(artworkUri = uri)
+                tracks[index] = updated
+                if (currentTrack?.id == trackId) currentTrack = updated
+            }
+        }
     }
 
     private val playerListener = object : Player.Listener {
@@ -176,6 +194,7 @@ class MainActivity : ComponentActivity() {
                     favoriteTrackIds = favoriteTrackIds,
                     onToggleFavorite = { id -> toggleFavorite(id) },
                     onEditTrack = { index, title, artist, album -> saveTrackMetadata(index, title, artist, album) },
+                    onPickArtwork = { id -> pickTrackArtwork(id) },
                     onCreatePlaylist = { name -> createPlaylist(name) },
                     onAddToPlaylist = { index, name -> addToPlaylist(index, name) },
                     onAddStream = { title, url -> addStream(title, url) },
@@ -410,9 +429,10 @@ class MainActivity : ComponentActivity() {
                                 preferences.getString("track_title_$id", defaultTitle) ?: defaultTitle,
                                 preferences.getString("track_artist_$id", defaultArtist) ?: defaultArtist,
                                 preferences.getString("track_album_$id", defaultAlbum) ?: defaultAlbum,
-                                it.getLong(albumIdCol).takeIf { albumId -> albumId > 0 }?.let {
-                                    Uri.parse("content://media/external/audio/albumart/$it")
-                                },
+                                preferences.getString("track_artwork_$id", null)?.let(Uri::parse)
+                                    ?: it.getLong(albumIdCol).takeIf { albumId -> albumId > 0 }?.let {
+                                        Uri.parse("content://media/external/audio/albumart/$it")
+                                    },
                                 Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString()),
                                 folderPath,
                                 genresByAudioId[id] ?: "Unknown genre"
@@ -534,6 +554,11 @@ class MainActivity : ComponentActivity() {
                 tracks.firstOrNull { it.id == id }
             }
         }
+    }
+
+    private fun pickTrackArtwork(trackId: Long) {
+        pendingArtworkTrackId = trackId
+        artworkPicker.launch(arrayOf("image/*"))
     }
 
     private fun saveTrackMetadata(index: Int, rawTitle: String, rawArtist: String, rawAlbum: String) {
@@ -796,6 +821,7 @@ private fun AuralisApp(
     lyricsText: String, onSaveLyrics: (String) -> Unit,
     playlistNames: List<String>, playlistContents: Map<String, Set<String>>, favoriteTrackIds: Set<String>, onToggleFavorite: (Long) -> Unit,
     onEditTrack: (Int, String, String, String) -> Unit,
+    onPickArtwork: (Long) -> Unit,
     onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit, onAddStream: (String, String) -> Boolean,
     recentTracks: List<LocalTrack>,
     shuffleEnabled: Boolean, repeatMode: Int, onShuffle: () -> Unit, onRepeat: () -> Unit,
@@ -878,7 +904,7 @@ private fun AuralisApp(
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (selectedTab) {
                         AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard, homeCardOrder)
-                        AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, favoriteTrackIds, onToggleFavorite, onEditTrack, onCreatePlaylist, onAddToPlaylist, onAddStream)
+                        AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, favoriteTrackIds, onToggleFavorite, onEditTrack, onPickArtwork, onCreatePlaylist, onAddToPlaylist, onAddStream)
                         AuralisTab.PLAYER -> PlayerScreen(currentTrack, isPlaying, positionMs, durationMs, onToggle, onNext, onPrevious, onSeek, queueTracks, playbackSpeed, onPlaybackSpeedChange, sleepTimerMinutes, onSleepTimerChange, lyricsText, onSaveLyrics, shuffleEnabled, repeatMode, onShuffle, onRepeat)
                         AuralisTab.EQUALIZER -> EqualizerScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, onEqConfigChange)
                         AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, compressorStrength, onCompressorChange, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
@@ -994,6 +1020,7 @@ private fun LibraryScreen(
     tracks: List<LocalTrack>, message: String, onScan: () -> Unit, onPlay: (Int, String?, List<Long>?) -> Unit,
     playlistNames: List<String>, playlistContents: Map<String, Set<String>>, favoriteTrackIds: Set<String>, onToggleFavorite: (Long) -> Unit,
     onEditTrack: (Int, String, String, String) -> Unit,
+    onPickArtwork: (Long) -> Unit,
     onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit,
     onAddStream: (String, String) -> Boolean
 ) {
@@ -1076,6 +1103,7 @@ private fun LibraryScreen(
                             editArtist = track.artist
                             editAlbum = track.album
                         }) { Text("EDIT") }
+                        TextButton(onClick = { onPickArtwork(track.id) }) { Text("ART") }
                         TextButton(onClick = { onToggleFavorite(track.id) }) { Text(if (track.id.toString() in favoriteTrackIds) "★" else "☆") }
                         if (activePlaylist != null) TextButton(onClick = { onAddToPlaylist(originalIndex, activePlaylist) }) { Text("+ Playlist") }
                     }
