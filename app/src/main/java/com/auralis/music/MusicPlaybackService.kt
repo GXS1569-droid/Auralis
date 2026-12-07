@@ -505,9 +505,12 @@ class MusicPlaybackService : MediaLibraryService() {
                 try {
                     val matches = queryLibraryItems().filter { item ->
                         val metadata = item.mediaMetadata
-                        metadata.title?.toString()?.contains(query, true) == true ||
-                            metadata.artist?.toString()?.contains(query, true) == true ||
-                            metadata.albumTitle?.toString()?.contains(query, true) == true
+                        LibraryLogic.matchesLibraryQuery(
+                            query,
+                            metadata.title?.toString(),
+                            metadata.artist?.toString(),
+                            metadata.albumTitle?.toString()
+                        )
                     }
                     val safePageSize = LibraryLogic.safeBrowserPageSize(pageSize)
                     val start = (page.toLong().coerceAtLeast(0L) * safePageSize)
