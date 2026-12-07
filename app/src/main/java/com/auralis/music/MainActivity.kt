@@ -698,7 +698,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PlayerScreen(
     track: LocalTrack?, isPlaying: Boolean, positionMs: Long, durationMs: Long,
-    onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit, onSeek: (Long) -> Unit, onPlayQueueTrack: (Int) -> Unit, onRemoveQueueTrack: (Int) -> Unit, onRemoveQueueTrack: (Int) -> Unit,
+    onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit, onSeek: (Long) -> Unit, onPlayQueueTrack: (Int) -> Unit, onRemoveQueueTrack: (Int) -> Unit,
     queueTracks: List<LocalTrack>, playbackSpeed: Float, onPlaybackSpeedChange: (Float) -> Unit,
     sleepTimerMinutes: Int, onSleepTimerChange: (Int) -> Unit,
     lyricsText: String, onSaveLyrics: (String) -> Unit,
@@ -868,7 +868,7 @@ private enum class AuralisTab(val label: String) { HOME("Home"), LIBRARY("Librar
 private fun AuralisApp(
     tracks: List<LocalTrack>, currentTrack: LocalTrack?, isPlaying: Boolean, libraryMessage: String,
     onScan: () -> Unit, onPlay: (Int, String?, List<Long>?) -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit,
-    positionMs: Long, durationMs: Long, onProgressTick: () -> Unit, onSeek: (Long) -> Unit, onPlayQueueTrack: (Int) -> Unit,
+    positionMs: Long, durationMs: Long, onProgressTick: () -> Unit, onSeek: (Long) -> Unit, onPlayQueueTrack: (Int) -> Unit, onRemoveQueueTrack: (Int) -> Unit,
     queueTracks: List<LocalTrack>, playbackSpeed: Float, onPlaybackSpeedChange: (Float) -> Unit,
     sleepTimerMinutes: Int, onSleepTimerChange: (Int) -> Unit,
     lyricsText: String, onSaveLyrics: (String) -> Unit,
