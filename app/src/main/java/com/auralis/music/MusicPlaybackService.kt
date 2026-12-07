@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.media.audiofx.Equalizer
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Virtualizer
 import android.media.audiofx.PresetReverb
@@ -18,7 +17,6 @@ import androidx.media3.session.MediaSessionService
 @UnstableApi
 class MusicPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
-    private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
     private var virtualizer: Virtualizer? = null
     private var presetReverb: PresetReverb? = null
@@ -26,13 +24,14 @@ class MusicPlaybackService : MediaSessionService() {
     private var virtualizerStrength = 0f
     private var reverbPreset = PresetReverb.PRESET_NONE.toInt()
     private var activeAudioSessionId: Int = 0
-    private var eqGains = FloatArray(10)
+    private val graphicEq = GraphicEqAudioProcessor()
+    private var eqGains = FloatArray(12)
 
     private val eqReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val message = intent ?: return
             val values = message.getFloatArrayExtra(EXTRA_EQ_GAINS)
-            if (values != null) eqGains = values.copyOf()
+            if (values != null) { eqGains = values.copyOf(); graphicEq.setGains(eqGains) }
             if (message.hasExtra(EXTRA_BASS_STRENGTH)) bassStrength = message.getFloatExtra(EXTRA_BASS_STRENGTH, bassStrength)
             if (message.hasExtra(EXTRA_VIRTUALIZER_STRENGTH)) virtualizerStrength = message.getFloatExtra(EXTRA_VIRTUALIZER_STRENGTH, virtualizerStrength)
             if (message.hasExtra(EXTRA_REVERB_PRESET)) reverbPreset = message.getIntExtra(EXTRA_REVERB_PRESET, reverbPreset)
@@ -43,13 +42,13 @@ class MusicPlaybackService : MediaSessionService() {
 
     private val playerListener = object : Player.Listener {
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
-            attachEqualizer(audioSessionId)
+            attachEffects(audioSessionId)
         }
     }
 
     override fun onCreate() {
         super.onCreate()
-        val player = ExoPlayer.Builder(this).build()
+        val player = ExoPlayer.Builder(this, AuralisRenderersFactory(this, graphicEq)).build()
         player.addListener(playerListener)
         mediaSession = MediaSession.Builder(this, player).build()
         val filter = IntentFilter(ACTION_EQ_CHANGED)
@@ -58,43 +57,22 @@ class MusicPlaybackService : MediaSessionService() {
             @Suppress("DEPRECATION")
             registerReceiver(eqReceiver, filter)
         }
-        attachEqualizer(player.audioSessionId)
+        attachEffects(player.audioSessionId)
     }
 
-    private fun attachEqualizer(audioSessionId: Int) {
+    private fun attachEffects(audioSessionId: Int) {
         if (audioSessionId <= 0 || audioSessionId == activeAudioSessionId) return
         activeAudioSessionId = audioSessionId
-        equalizer?.release()
         bassBoost?.release()
         virtualizer?.release()
         presetReverb?.release()
-        equalizer = null
         bassBoost = null
         virtualizer = null
         presetReverb = null
-        try { equalizer = Equalizer(0, audioSessionId).also { it.enabled = true } } catch (_: Exception) {}
         try { bassBoost = BassBoost(0, audioSessionId) } catch (_: Exception) {}
         try { virtualizer = Virtualizer(0, audioSessionId) } catch (_: Exception) {}
         try { presetReverb = PresetReverb(0, audioSessionId) } catch (_: Exception) {}
-        applyEqualizer()
         applyEffects()
-    }
-
-    private fun applyEqualizer() {
-        val effect = equalizer ?: return
-        try {
-            val count = effect.numberOfBands.toInt()
-            if (count <= 0) return
-            val range = effect.bandLevelRange
-            for (band in 0 until count) {
-                val sourceIndex = if (count == 1) 0 else band * (eqGains.size - 1) / (count - 1)
-                val millibels = (eqGains[sourceIndex] * 100f).toInt()
-                    .coerceIn(range[0].toInt(), range[1].toInt())
-                effect.setBandLevel(band.toShort(), millibels.toShort())
-            }
-            effect.enabled = true
-        } catch (_: Exception) {
-        }
     }
 
     private fun applyEffects() {
@@ -109,8 +87,6 @@ class MusicPlaybackService : MediaSessionService() {
         try { unregisterReceiver(eqReceiver) } catch (_: Exception) {}
         mediaSession?.run {
             player.removeListener(playerListener)
-            equalizer?.release()
-            equalizer = null
             bassBoost?.release()
             bassBoost = null
             virtualizer?.release()
