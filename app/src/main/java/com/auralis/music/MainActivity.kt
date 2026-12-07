@@ -356,15 +356,16 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    val projection = arrayOf(
+                    val projection = mutableListOf(
                         MediaStore.Audio.Media._ID,
                         MediaStore.Audio.Media.TITLE,
                         MediaStore.Audio.Media.ARTIST,
                         MediaStore.Audio.Media.ALBUM,
-                        MediaStore.Audio.Media.ALBUM_ID,
-                        MediaStore.Audio.Media.RELATIVE_PATH,
-                        MediaStore.Audio.Media.DATA
-                    )
+                        MediaStore.Audio.Media.ALBUM_ID
+                    ).apply {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) add(MediaStore.Audio.Media.RELATIVE_PATH)
+                        add(MediaStore.Audio.Media.DATA)
+                    }.toTypedArray()
                     val cursor = contentResolver.query(
                         MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                         projection,
@@ -379,7 +380,7 @@ class MainActivity : ComponentActivity() {
                         val artistCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
                         val albumCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
                         val albumIdCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
-                        val relativePathCol = it.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
+                        val relativePathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) it.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH) else -1
                         val dataPathCol = it.getColumnIndex(MediaStore.Audio.Media.DATA)
                         while (it.moveToNext()) {
                             val id = it.getLong(idCol)
