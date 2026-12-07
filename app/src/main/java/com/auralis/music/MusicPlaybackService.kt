@@ -78,6 +78,7 @@ class MusicPlaybackService : MediaLibraryService() {
             getSharedPreferences("auralis_preferences", MODE_PRIVATE).edit()
                 .putString("widget_track_title", title)
                 .putString("last_media_id", mediaItem.mediaId)
+                .putInt("last_queue_index", mediaLibrarySession?.player?.currentMediaItemIndex ?: 0)
                 .putLong("last_position_ms", 0L).apply()
             val manager = AppWidgetManager.getInstance(this@MusicPlaybackService)
             val component = ComponentName(this@MusicPlaybackService, AuralisWidgetProvider::class.java)
@@ -175,13 +176,24 @@ class MusicPlaybackService : MediaLibraryService() {
         ): ListenableFuture<MediaItemsWithStartPosition> {
             val resultFuture = SettableFuture.create<MediaItemsWithStartPosition>()
             libraryExecutor.execute {
-                val lastMediaId = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
-                    .getString("last_media_id", null)
-                val item = lastMediaId?.let { id -> queryLibraryItems().firstOrNull { it.mediaId == id } }
-                if (item != null) {
-                    val lastPosition = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
-                        .getLong("last_position_ms", 0L).coerceAtLeast(0L)
-                    resultFuture.set(MediaItemsWithStartPosition(listOf(item), 0, lastPosition))
+                val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
+                val libraryItems = queryLibraryItems()
+                val itemsById = libraryItems.associateBy { it.mediaId }
+                val savedQueueIds = preferences.getString("last_queue_ids", "").orEmpty()
+                    .split(",").filter { it.isNotBlank() }
+                val restoredQueue = savedQueueIds.mapNotNull { itemsById[it] }
+                val lastMediaId = preferences.getString("last_media_id", null)
+                val startIndex = restoredQueue.indexOfFirst { it.mediaId == lastMediaId }
+                    .takeIf { it >= 0 } ?: preferences.getInt("last_queue_index", 0).coerceIn(0, (restoredQueue.size - 1).coerceAtLeast(0))
+                val queue = if (restoredQueue.isNotEmpty()) restoredQueue else {
+                    listOfNotNull(lastMediaId?.let { itemsById[it] })
+                }
+                if (queue.isNotEmpty()) {
+                    val safeStartIndex = startIndex.coerceIn(0, queue.lastIndex)
+                    val lastPosition = if (isForPlayback) preferences.getLong("last_position_ms", 0L).coerceAtLeast(0L) else 0L
+                    val resumeItems = if (isForPlayback) queue else listOf(queue[safeStartIndex])
+                    val resumeIndex = if (isForPlayback) safeStartIndex else 0
+                    resultFuture.set(MediaItemsWithStartPosition(resumeItems, resumeIndex, lastPosition))
                 } else {
                     resultFuture.setException(IllegalStateException("No previous local track is available to resume."))
                 }
