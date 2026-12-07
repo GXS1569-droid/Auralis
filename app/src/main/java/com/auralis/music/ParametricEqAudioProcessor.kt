@@ -32,12 +32,12 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
 
     @Synchronized
     fun setParameters(gains: FloatArray, qs: FloatArray, types: Array<String>, enabled: BooleanArray, compressor: Float = compressorStrength, frequencies: FloatArray = frequenciesHz) {
-        gainsDb = FloatArray(12) { gains.getOrElse(it) { 0f }.coerceIn(-12f, 12f) }
-        qValues = FloatArray(12) { qs.getOrElse(it) { 1f }.coerceIn(0.2f, 10f) }
+        gainsDb = FloatArray(12) { LibraryLogic.finiteClamped(gains.getOrElse(it) { 0f }, -12f, 12f, 0f) }
+        qValues = FloatArray(12) { LibraryLogic.finiteClamped(qs.getOrElse(it) { 1f }, 0.2f, 10f, 1f) }
         filterTypes = Array(12) { types.getOrElse(it) { ParametricEqAudioProcessor.TYPE_PEAKING }.takeIf { type -> type in TYPES } ?: ParametricEqAudioProcessor.TYPE_PEAKING }
         enabledBands = BooleanArray(12) { enabled.getOrElse(it) { true } }
-        compressorStrength = compressor.coerceIn(0f, 1f)
-        frequenciesHz = FloatArray(12) { frequencies.getOrElse(it) { defaultFrequencies[it] }.coerceIn(20f, 20000f) }
+        compressorStrength = LibraryLogic.finiteClamped(compressor, 0f, 1f, 0f)
+        frequenciesHz = FloatArray(12) { LibraryLogic.finiteClamped(frequencies.getOrElse(it) { defaultFrequencies[it] }, 20f, 20000f, defaultFrequencies[it]) }
         rebuildFilters()
     }
 
