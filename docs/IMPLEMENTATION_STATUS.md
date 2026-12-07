@@ -30,11 +30,13 @@ This document tracks code-level scope separately from build and device verificat
 - Custom playlists, recent history and persistent Favorites filter.
 - Per-track lyrics editor; lyrics are user-provided and saved locally.
 - Per-track title/artist/album overrides; these change AURALIS display metadata only and do not rewrite embedded audio-file tags.
+- Per-track custom artwork picker with persisted document URI access.
 - Sleep timer options that pause playback while the activity process remains alive.
 
 ## Stage 5 — Android integration and release readiness
 
-- MediaLibraryService exposes a paged local-song browse tree and title/artist/album search to compatible media browsers.
+- MediaLibraryService exposes a paged local-song browse tree, title/artist/album search and last-track playback resumption to compatible media browsers.
+- Media3 media-button receiver is registered for system and headset resumption requests.
 - Media session notification tap-through, audio focus handling and pause-on-headset-disconnect.
 - Home-screen widget with app launch and play/pause controls.
 - Cleartext network traffic is disabled; the in-app stream form accepts HTTPS URLs only.
@@ -43,5 +45,5 @@ This document tracks code-level scope separately from build and device verificat
 
 - Build and run unit tests for the current feature branch before merging.
 - Test Android Auto/media-browser browsing, widget actions, notification/lock-screen controls, Bluetooth/headset behavior and audio effects on real devices.
-- Embedded file-tag writing, custom album-art editing, visualizers and crossfade are not included in this batch.
+- Embedded file-tag writing, visualizers and true crossfade are not included in this batch.
 - A signed release build and store/distribution checks are still separate release tasks.
