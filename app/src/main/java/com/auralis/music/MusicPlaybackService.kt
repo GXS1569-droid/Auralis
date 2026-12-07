@@ -83,6 +83,7 @@ class MusicPlaybackService : MediaLibraryService() {
                 val task = Runnable {
                     mediaLibrarySession?.player?.pause()
                     sleepTimerRunnable = null
+                    sendBroadcast(Intent(ACTION_SLEEP_TIMER_FINISHED).setPackage(packageName))
                 }
                 sleepTimerRunnable = task
                 serviceHandler.postDelayed(task, minutes * 60_000L)
@@ -462,6 +463,7 @@ class MusicPlaybackService : MediaLibraryService() {
         private const val ARTISTS_ID = "auralis_artists"
         const val ACTION_EQ_CHANGED = "com.auralis.music.ACTION_EQ_CHANGED"
         const val ACTION_SLEEP_TIMER = "com.auralis.music.ACTION_SLEEP_TIMER"
+        const val ACTION_SLEEP_TIMER_FINISHED = "com.auralis.music.ACTION_SLEEP_TIMER_FINISHED"
         const val EXTRA_SLEEP_TIMER_MINUTES = "extra_sleep_timer_minutes"
         const val EXTRA_EQ_GAINS = "extra_eq_gains"
         const val EXTRA_EQ_QS = "extra_eq_qs"
