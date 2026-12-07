@@ -940,7 +940,26 @@ private fun PlayerScreen(
                 )
             }
         }
-        if (sleepTimerMinutes > 0) Text("Playback will pause in about ${sleepTimerMinutes} minutes.", color = Color(0xFF9DA9C2), fontSize = 10.sp)
+        if (sleepTimerMinutes > 0) {
+            Text("Playback will pause in about ${sleepTimerMinutes} minutes.", color = Color(0xFF9DA9C2), fontSize = 10.sp)
+        }
+        var customSleepTimer by remember(sleepTimerMinutes) {
+            mutableFloatStateOf(sleepTimerMinutes.coerceIn(5, 180).toFloat())
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text("CUSTOM DURATION", color = Color(0xFF9DA9C2), fontSize = 10.sp)
+            Spacer(Modifier.weight(1f))
+            Text("${customSleepTimer.toInt()} min", color = Color.White, fontSize = 11.sp)
+            TextButton(onClick = { onSleepTimerChange(customSleepTimer.toInt()) }) {
+                Text("SET", color = Color(0xFF8DEBFF))
+            }
+        }
+        Slider(
+            value = customSleepTimer,
+            onValueChange = { customSleepTimer = it },
+            valueRange = 5f..180f,
+            steps = 34
+        )
         Spacer(Modifier.height(24.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text("UP NEXT", color = Color(0xFF8DEBFF), fontSize = 11.sp, letterSpacing = 2.sp)
