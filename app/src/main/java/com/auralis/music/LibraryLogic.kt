@@ -43,8 +43,8 @@ internal object LibraryLogic {
         (if (value.isFinite()) value else fallback).coerceIn(minimum, maximum)
 
     fun matchesLibraryQuery(query: String, title: String?, artist: String?, album: String?): Boolean {
-        val normalized = query.trim().take(256)
-        if (normalized.isEmpty()) return false
+        val normalized = query.trim()
+        if (normalized.isEmpty() || normalized.length > 256) return false
         return listOfNotNull(title, artist, album).any { it.contains(normalized, ignoreCase = true) }
     }
 
