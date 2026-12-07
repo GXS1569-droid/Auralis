@@ -98,7 +98,12 @@ class MainActivity : ComponentActivity() {
                     val output = contentResolver.openOutputStream(destination, "w")
                         ?: throw IllegalStateException("The destination file could not be created.")
                     source.use { input -> output.use { stream ->
-                        Mp3Id3TagWriter.writeTaggedCopy(input, stream, request.title, request.artist, request.album)
+                        val artworkBytes = request.track.artworkUri?.let(::readArtworkBytes)
+                        val artworkMimeType = request.track.artworkUri?.let(contentResolver::getType)
+                        Mp3Id3TagWriter.writeTaggedCopy(
+                            input, stream, request.title, request.artist, request.album,
+                            artworkBytes, artworkMimeType
+                        )
                     } }
                     libraryMessage = "Tagged MP3 copy exported. Your original file was not changed."
                 }
@@ -394,6 +399,24 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (hasAudioPermission()) loadLocalTracks()
+    }
+
+    private fun readArtworkBytes(uri: Uri): ByteArray {
+        val input = contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("The selected artwork could not be opened.")
+        input.use { stream ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8 * 1024)
+            var total = 0
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                total += count
+                require(total <= 16 * 1024 * 1024) { "Artwork is larger than the 16 MB export limit." }
+                output.write(buffer, 0, count)
+            }
+            return output.toByteArray()
+        }
     }
 
     private fun exportMp3Copy(track: LocalTrack, title: String, artist: String, album: String) {
