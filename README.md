@@ -24,7 +24,7 @@ A customizable Android music player with a glass-inspired interface.
 
 - The custom parametric EQ processes decoded PCM through Media3. It does not process encoded passthrough/offload paths; the supported playback path and clipping behavior need device testing.
 - The PCM compressor currently uses a fixed threshold and adjustable ratio; advanced attack/release, side-chain routing and DSP metering remain in progress.
-- Full drag-and-drop widget editing, navigation rearrangement and broader layout presets remain in progress.
+- Full drag-and-drop widget editing and broader layout presets remain in progress. Navigation tab ordering and home-section ordering are available.
 - Official online music-provider OAuth/API integrations are not connected yet. The current stream feature accepts direct HTTPS audio URLs only; provider catalogues, account sign-in and provider-specific playback require the provider API and credentials.
 - Background playback and audio-effect behavior still need real-device testing across Android versions and audio outputs.
 
@@ -33,7 +33,7 @@ A customizable Android music player with a glass-inspired interface.
 - Android Studio, Android SDK 35, JDK 17
 - Gradle 8.9 with Android Gradle Plugin 8.7.3
 
-The GitHub Actions workflow is manual-only during development. When the feature work is ready, run it to execute unit tests and assemble a debug APK. CI compilation does not replace real-device playback and audio-effect testing.
+GitHub Actions runs unit tests and assembles a debug APK on pushes to main, pull requests, or a manual workflow dispatch. CI compilation does not replace real-device playback and audio-effect testing.
 
 ## Project structure
 
