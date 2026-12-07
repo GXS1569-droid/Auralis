@@ -35,7 +35,7 @@ This document tracks code-level scope separately from build and device verificat
 
 ## Stage 5 — Android integration and release readiness
 
-- MediaLibraryService exposes a paged local-song browse tree, title/artist/album search and last-track playback resumption to compatible media browsers.
+- MediaLibraryService exposes a paged local-song browse tree, title/artist/album search, media-ID resolution and saved-queue playback resumption to compatible media browsers.
 - Media3 media-button receiver is registered for system and headset resumption requests.
 - Media session notification tap-through, audio focus handling and pause-on-headset-disconnect.
 - Home-screen widget with app launch and play/pause controls.
