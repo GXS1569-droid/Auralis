@@ -49,8 +49,8 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
         channelCount = inputAudioFormat.channelCount
         isFloatPcm = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
         envelope = FloatArray(channelCount)
-        attackCoefficient = kotlin.math.exp(-1f / (sampleRate * 0.008f))
-        releaseCoefficient = kotlin.math.exp(-1f / (sampleRate * 0.12f))
+        attackCoefficient = kotlin.math.exp(-1.0 / (sampleRate * 0.008)).toFloat()
+        releaseCoefficient = kotlin.math.exp(-1.0 / (sampleRate * 0.12)).toFloat()
         rebuildFilters()
         return inputAudioFormat
     }
@@ -62,13 +62,13 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
         val output = replaceOutputBuffer(bytes)
         while (inputBuffer.hasRemaining()) {
             for (channel in 0 until channelCount) {
-                var value = if (isFloatPcm) inputBuffer.float else inputBuffer.short.toFloat() / 32768f
+                var value = if (isFloatPcm) inputBuffer.getFloat() else inputBuffer.getShort().toFloat() / 32768f
                 for (band in filters.indices) value = filters[band][channel].process(value)
                 if (compressorStrength > 0f) {
                     val magnitude = abs(value)
                     val coefficient = if (magnitude > envelope[channel]) attackCoefficient else releaseCoefficient
                     envelope[channel] = coefficient * envelope[channel] + (1f - coefficient) * magnitude
-                    val levelDb = 20f * log10(envelope[channel].coerceAtLeast(0.000001f))
+                    val levelDb = 20f * log10(envelope[channel].coerceAtLeast(0.000001f).toDouble()).toFloat()
                     val thresholdDb = -18f
                     val ratio = 1f + 5f * compressorStrength
                     if (levelDb > thresholdDb) {
@@ -96,7 +96,7 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
         }
     }
 
-    override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
+    override fun onFlush() {
         envelope.fill(0f)
         rebuildFilters()
     }
@@ -139,12 +139,12 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
             fun create(sampleRate: Float, frequency: Float, gainDb: Float, q: Float, type: String): Biquad {
                 val f = frequency.coerceIn(10f, sampleRate * 0.45f)
                 val w = (2.0 * PI * f / sampleRate).toFloat()
-                val c = cos(w)
-                val sn = sin(w)
+                val c = cos(w.toDouble()).toFloat()
+                val sn = sin(w.toDouble()).toFloat()
                 val safeQ = q.coerceIn(0.2f, 10f)
                 val alpha = sn / (2f * safeQ)
                 val a = 10.0.pow(gainDb / 40.0).toFloat()
-                val beta = 2f * sqrt(a) * alpha
+                val beta = 2f * sqrt(a.toDouble()).toFloat() * alpha
                 val raw = when (type) {
                     TYPE_LOW_PASS -> floatArrayOf((1f-c)/2f, 1f-c, (1f-c)/2f, 1f+alpha, -2f*c, 1f-alpha)
                     TYPE_BAND_PASS -> floatArrayOf(alpha, 0f, -alpha, 1f+alpha, -2f*c, 1f-alpha)
