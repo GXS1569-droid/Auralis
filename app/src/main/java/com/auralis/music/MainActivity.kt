@@ -407,19 +407,7 @@ class MainActivity : ComponentActivity() {
     private fun readArtworkBytes(uri: Uri): ByteArray {
         val input = contentResolver.openInputStream(uri)
             ?: throw IllegalStateException("The selected artwork could not be opened.")
-        input.use { stream ->
-            val output = java.io.ByteArrayOutputStream()
-            val buffer = ByteArray(8 * 1024)
-            var total = 0
-            while (true) {
-                val count = stream.read(buffer)
-                if (count < 0) break
-                total += count
-                require(total <= 16 * 1024 * 1024) { "Artwork is larger than the 16 MB export limit." }
-                output.write(buffer, 0, count)
-            }
-            return output.toByteArray()
-        }
+        return input.use { stream -> LibraryLogic.readLimitedBytes(stream, 16 * 1024 * 1024) }
     }
 
     private fun exportMp3Copy(track: LocalTrack, title: String, artist: String, album: String) {
