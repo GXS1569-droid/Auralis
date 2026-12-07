@@ -2,6 +2,8 @@ package com.auralis.music
 
 import android.Manifest
 import android.appwidget.AppWidgetManager
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.audiofx.PresetReverb
@@ -78,6 +80,11 @@ class MainActivity : ComponentActivity() {
     private var controller by mutableStateOf<MediaController?>(null)
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var pendingArtworkTrackId by mutableStateOf<Long?>(null)
+    private val sleepTimerFinishedReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            sleepTimerMinutes = 0
+        }
+    }
     private val preferences by lazy { getSharedPreferences("auralis_preferences", MODE_PRIVATE) }
     // Activity fields are initialized before Android attaches the base Context.
     // Keep preference-backed state at safe defaults and load it from onCreate().
@@ -190,6 +197,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val sleepFinishedFilter = IntentFilter(MusicPlaybackService.ACTION_SLEEP_TIMER_FINISHED)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(sleepTimerFinishedReceiver, sleepFinishedFilter, RECEIVER_NOT_EXPORTED)
+        else {
+            @Suppress("DEPRECATION")
+            registerReceiver(sleepTimerFinishedReceiver, sleepFinishedFilter)
+        }
         loadPreferences()
         loadSavedStreams()
         connectPlaybackService()
@@ -648,6 +661,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        try { unregisterReceiver(sleepTimerFinishedReceiver) } catch (_: Exception) {}
         controller?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controller = null
