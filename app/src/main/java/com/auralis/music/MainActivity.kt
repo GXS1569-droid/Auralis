@@ -929,7 +929,7 @@ private fun AudioLabScreen(
 @Composable
 private fun CustomizeScreen(glassAlpha: Float, glassRadius: Float, panelSpacing: Float, showArtworkCard: Boolean, showRecentCard: Boolean, homeCardOrder: List<String>, tabOrder: List<String>, onChange: (Float, Float) -> Unit, onSpacingChange: (Float) -> Unit, onCardVisibilityChange: (Boolean, Boolean) -> Unit, onHomeCardOrderChange: (List<String>) -> Unit, onTabOrderChange: (List<String>) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Customize", color = Color.White, fontSize = 22.sp)
+        Text("Settings", color = Color.White, fontSize = 22.sp)
         GlassPanel {
             Text("Glass transparency", color = Color.White)
             Text("Glass opacity", color = Color(0xFFB9C5DD), fontSize = 12.sp)
