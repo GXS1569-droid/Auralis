@@ -56,6 +56,10 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 
+private const val STATE_PENDING_PLAYBACK = "pending_notification_playback"
+private const val STATE_PENDING_PLAYBACK_INDEX = "pending_notification_playback_index"
+private const val STATE_PENDING_PLAYBACK_PLAYLIST = "pending_notification_playback_playlist"
+private const val STATE_PENDING_PLAYBACK_QUEUE_IDS = "pending_notification_playback_queue_ids"
 private val EQ_DEFAULT_FREQUENCIES = listOf(31.5f, 63f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 6000f, 8000f, 12000f, 16000f)
 private val LocalGlassAlpha = compositionLocalOf { 0.10f }
 private val LocalGlassRadius = compositionLocalOf { 22.dp }
@@ -82,7 +86,10 @@ class MainActivity : ComponentActivity() {
     private var libraryMessage by mutableStateOf("Grant audio access to scan this device.")
     private var controller by mutableStateOf<MediaController?>(null)
     private var controllerFuture: ListenableFuture<MediaController>? = null
-    private var pendingPlaybackAction: (() -> Unit)? = null
+    // Persist request parameters rather than an Activity-capturing lambda across recreation.
+    private var pendingPlaybackIndex: Int? = null
+    private var pendingPlaybackPlaylist: String? = null
+    private var pendingPlaybackQueueIds: LongArray? = null
     private var pendingArtworkTrackId by mutableStateOf<Long?>(null)
     private var pendingMp3Export: Mp3ExportRequest? = null
     private val mp3ExportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("audio/mpeg")) { destination ->
@@ -166,10 +173,14 @@ class MainActivity : ComponentActivity() {
 
     private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         // Notification permission affects drawer visibility, not whether the user may play audio.
-        // Continue the action they explicitly requested even when permission is denied.
-        val continuePlayback = pendingPlaybackAction
-        pendingPlaybackAction = null
-        continuePlayback?.invoke()
+        // Continue the requested action even when permission is denied.
+        val index = pendingPlaybackIndex
+        val playlist = pendingPlaybackPlaylist
+        val queueIds = pendingPlaybackQueueIds
+        pendingPlaybackIndex = null
+        pendingPlaybackPlaylist = null
+        pendingPlaybackQueueIds = null
+        if (index != null) playTrack(index, playlist, queueIds?.toList())
     }
 
     private val artworkPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -268,6 +279,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingPlaybackIndex = savedInstanceState?.takeIf { it.getBoolean(STATE_PENDING_PLAYBACK) }
+            ?.getInt(STATE_PENDING_PLAYBACK_INDEX)
+        pendingPlaybackPlaylist = savedInstanceState?.getString(STATE_PENDING_PLAYBACK_PLAYLIST)
+        pendingPlaybackQueueIds = savedInstanceState?.getLongArray(STATE_PENDING_PLAYBACK_QUEUE_IDS)
         val sleepFinishedFilter = IntentFilter(MusicPlaybackService.ACTION_SLEEP_TIMER_FINISHED)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(sleepTimerFinishedReceiver, sleepFinishedFilter, android.content.Context.RECEIVER_NOT_EXPORTED)
         else {
@@ -610,6 +625,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        val pendingIndex = pendingPlaybackIndex
+        if (pendingIndex != null) {
+            outState.putBoolean(STATE_PENDING_PLAYBACK, true)
+            outState.putInt(STATE_PENDING_PLAYBACK_INDEX, pendingIndex)
+            outState.putString(STATE_PENDING_PLAYBACK_PLAYLIST, pendingPlaybackPlaylist)
+            pendingPlaybackQueueIds?.let { outState.putLongArray(STATE_PENDING_PLAYBACK_QUEUE_IDS, it) }
+        }
+    }
+
     private fun streamId(url: String): Long = LibraryLogic.streamMediaId(url)
 
     private fun loadSavedStreams() {
@@ -814,7 +840,9 @@ class MainActivity : ComponentActivity() {
             // Ask only in response to an explicit play action, never at app launch.
             // A denial must not block playback; resume the requested action either way.
             preferences.edit().putBoolean("notification_permission_prompted", true).apply()
-            pendingPlaybackAction = { playTrack(index, playlist, selectedQueueIds) }
+            pendingPlaybackIndex = index
+            pendingPlaybackPlaylist = playlist
+            pendingPlaybackQueueIds = selectedQueueIds?.toLongArray()
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             return
         }
