@@ -588,15 +588,25 @@ class MainActivity : ComponentActivity() {
     private fun streamId(url: String): Long = LibraryLogic.streamMediaId(url)
 
     private fun loadSavedStreams() {
-        val stored = LibraryLogic.boundedSavedStreams(preferences.getStringSet("online_streams", emptySet()) ?: emptySet())
+        val storedPreferences = preferences.getStringSet("online_streams", emptySet())?.toSet() ?: emptySet()
+        val stored = LibraryLogic.boundedSavedStreams(storedPreferences)
+        // Normalize older or externally modified preference sets so every app surface shares the same cap.
+        if (stored != storedPreferences) {
+            preferences.edit().putStringSet("online_streams", stored).apply()
+        }
         stored.forEach { encoded ->
+            if (encoded.length > 4096) return@forEach
             try {
                 val decoded = String(Base64.decode(encoded, Base64.NO_WRAP), Charsets.UTF_8)
                 val parts = decoded.split("\n", limit = 2)
                 if (parts.size == 2) {
-                    val uri = Uri.parse(parts[1])
-                    if (uri.scheme == "https" && !uri.host.isNullOrBlank()) {
-                        onlineTracks.add(LocalTrack(streamId(parts[1]), parts[0], "Online stream", "Stream", null, uri))
+                    val title = parts[0].trim().take(80)
+                    val url = parts[1].trim()
+                    if (title.isNotBlank() && url.length <= 2048) {
+                        val uri = Uri.parse(url)
+                        if (uri.scheme == "https" && !uri.host.isNullOrBlank()) {
+                            onlineTracks.add(LocalTrack(streamId(url), title, "Online stream", "Stream", null, uri))
+                        }
                     }
                 }
             } catch (_: Exception) {
