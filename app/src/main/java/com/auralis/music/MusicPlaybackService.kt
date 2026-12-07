@@ -142,6 +142,52 @@ class MusicPlaybackService : MediaLibraryService() {
             }
             return resultFuture
         }
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<Void>> {
+            val resultFuture = SettableFuture.create<LibraryResult<Void>>()
+            libraryExecutor.execute {
+                val count = queryLibraryItems().count { item ->
+                    val metadata = item.mediaMetadata
+                    metadata.title?.toString()?.contains(query, true) == true ||
+                        metadata.artist?.toString()?.contains(query, true) == true ||
+                        metadata.albumTitle?.toString()?.contains(query, true) == true
+                }
+                session.notifySearchResultChanged(browser, query, count, params)
+                resultFuture.set(LibraryResult.ofVoid())
+            }
+            return resultFuture
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val resultFuture = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+            libraryExecutor.execute {
+                val matches = queryLibraryItems().filter { item ->
+                    val metadata = item.mediaMetadata
+                    metadata.title?.toString()?.contains(query, true) == true ||
+                        metadata.artist?.toString()?.contains(query, true) == true ||
+                        metadata.albumTitle?.toString()?.contains(query, true) == true
+                }
+                val safePageSize = pageSize.coerceAtLeast(1)
+                val start = (page.toLong().coerceAtLeast(0L) * safePageSize)
+                    .coerceAtMost(matches.size.toLong()).toInt()
+                val end = (start + safePageSize).coerceAtMost(matches.size)
+                val pageItems = if (start < end) matches.subList(start, end) else emptyList()
+                resultFuture.set(LibraryResult.ofItemList(ImmutableList.copyOf(pageItems), params))
+            }
+            return resultFuture
+        }
     }
 
     private fun queryLibraryItems(): List<MediaItem> {
