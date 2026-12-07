@@ -3,6 +3,11 @@ package com.auralis.music
 internal data class TimedLyricLine(val timestampMs: Long, val text: String)
 
 internal object LibraryLogic {
+    fun visualizerBucket(frameIndex: Int, frameCount: Int, bandCount: Int = ParametricEqAudioProcessor.VISUALIZER_BANDS): Int {
+        if (frameCount <= 0 || bandCount <= 0) return 0
+        return (frameIndex.coerceIn(0, frameCount - 1).toLong() * bandCount / frameCount).toInt()
+    }
+
     fun streamMediaId(url: String): Long {
         val hash = kotlin.math.abs(url.hashCode().toLong())
         return -(if (hash == 0L) 1L else hash)
