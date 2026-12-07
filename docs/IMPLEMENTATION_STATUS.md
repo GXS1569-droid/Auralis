@@ -31,7 +31,7 @@ This document tracks code-level scope separately from build and device verificat
 - Per-track lyrics editor; lyrics are user-provided and saved locally.
 - Per-track title/artist/album overrides; these change AURALIS display metadata only and do not rewrite embedded audio-file tags.
 - Per-track custom artwork picker with persisted document URI access.
-- Sleep timer options that pause playback while the activity process remains alive.
+- 15/30/45/60-minute sleep timer owned by the playback service, with a persisted deadline and UI reset notification.
 
 ## Stage 5 — Android integration and release readiness
 
@@ -40,6 +40,7 @@ This document tracks code-level scope separately from build and device verificat
 - Media browsers receive the app's saved title, artist, album and artwork overrides.
 - Saved HTTPS streams are also listed for compatible media browsers, including when local audio permission has not been granted.
 - Media3 media-button receiver is registered for system and headset resumption requests.
+- Shuffle, repeat and playback speed are restored during media-session resumption.
 - Media session notification tap-through, audio focus handling and pause-on-headset-disconnect.
 - Home-screen widget with app launch and play/pause controls, including a live Play/Pause label refreshed from session state.
 - Cleartext network traffic is disabled; the in-app stream form accepts HTTPS URLs only.
