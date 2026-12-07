@@ -35,8 +35,7 @@ internal object Mp3Id3TagWriter {
             if (headerBytes > 0) destination.write(header, 0, headerBytes)
         } else {
             val oldTagSize = decodeSynchsafe(header, 6)
-            val hasFooter = (header[5].toInt() and 0x10) != 0
-            skipFully(input, oldTagSize.toLong() + if (hasFooter) 10L else 0L)
+            skipFully(input, oldTagSize.toLong())
         }
 
         val frames = buildFrames(title, artist, album)
