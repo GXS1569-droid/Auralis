@@ -8,6 +8,9 @@ internal object LibraryLogic {
 
     fun finitePcmSample(value: Float): Float = if (value.isFinite()) value else 0f
 
+    fun finiteClamped(value: Float, minimum: Float, maximum: Float, fallback: Float): Float =
+        (if (value.isFinite()) value else fallback).coerceIn(minimum, maximum)
+
     fun safeBrowserPageSize(requested: Int, maximum: Int = 500): Int =
         requested.coerceIn(1, maximum.coerceAtLeast(1))
 
