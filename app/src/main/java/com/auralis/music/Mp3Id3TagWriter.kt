@@ -126,25 +126,6 @@ internal object Mp3Id3TagWriter {
         output.write(body)
     }
 
-    private fun writeFrame(output: OutputStream, id: String, value: String) {
-        val text = value.toByteArray(StandardCharsets.UTF_16LE)
-        val body = ByteArray(text.size + 3)
-        body[0] = 1
-        body[1] = 0xFF.toByte()
-        body[2] = 0xFE.toByte()
-        text.copyInto(body, 3)
-        output.write(id.toByteArray(StandardCharsets.US_ASCII))
-        output.write(byteArrayOf(
-            (body.size ushr 24).toByte(),
-            (body.size ushr 16).toByte(),
-            (body.size ushr 8).toByte(),
-            body.size.toByte(),
-            0,
-            0
-        ))
-        output.write(body)
-    }
-
     private fun decodeSynchsafe(bytes: ByteArray, offset: Int): Int {
         val sizeBytes = bytes.copyOfRange(offset, offset + 4)
         require(sizeBytes.all { (it.toInt() and 0x80) == 0 }) {
