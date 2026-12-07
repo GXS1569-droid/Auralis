@@ -220,6 +220,7 @@ class MainActivity : ComponentActivity() {
                     onPickArtwork = { id -> pickTrackArtwork(id) },
                     onCreatePlaylist = { name -> createPlaylist(name) },
                     onAddToPlaylist = { index, name -> addToPlaylist(index, name) },
+                    onRemoveFromPlaylist = { index, name -> removeFromPlaylist(index, name) },
                     onAddStream = { title, url -> addStream(title, url) },
                     recentTracks = recentTracks,
                     onToggle = { controller?.let { if (it.isPlaying) it.pause() else it.play() } },
@@ -615,6 +616,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun removeFromPlaylist(index: Int, name: String) {
+        val track = tracks.getOrNull(index) ?: return
+        if (name.isBlank() || name !in playlistNames) return
+        val key = "playlist_$name"
+        val ids = preferences.getStringSet(key, emptySet())?.toMutableSet() ?: return
+        ids.remove(track.id.toString())
+        preferences.edit().putStringSet(key, ids).apply()
+        playlistRevision++
+    }
+
     private fun toggleFavorite(id: Long) {
         val key = id.toString()
         favoriteTrackIds = if (key in favoriteTrackIds) favoriteTrackIds - key else favoriteTrackIds + key
@@ -847,7 +858,7 @@ private fun AuralisApp(
     playlistNames: List<String>, playlistContents: Map<String, Set<String>>, favoriteTrackIds: Set<String>, onToggleFavorite: (Long) -> Unit,
     onEditTrack: (Int, String, String, String) -> Unit,
     onPickArtwork: (Long) -> Unit,
-    onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit, onAddStream: (String, String) -> Boolean,
+    onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit, onRemoveFromPlaylist: (Int, String) -> Unit, onAddStream: (String, String) -> Boolean,
     recentTracks: List<LocalTrack>,
     shuffleEnabled: Boolean, repeatMode: Int, onShuffle: () -> Unit, onRepeat: () -> Unit,
     glassAlpha: Float, glassRadius: Float, onGlassChange: (Float, Float) -> Unit,
@@ -929,7 +940,7 @@ private fun AuralisApp(
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (selectedTab) {
                         AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard, homeCardOrder)
-                        AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, favoriteTrackIds, onToggleFavorite, onEditTrack, onPickArtwork, onCreatePlaylist, onAddToPlaylist, onAddStream)
+                        AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, favoriteTrackIds, onToggleFavorite, onEditTrack, onPickArtwork, onCreatePlaylist, onAddToPlaylist, onRemoveFromPlaylist, onAddStream)
                         AuralisTab.PLAYER -> PlayerScreen(currentTrack, isPlaying, positionMs, durationMs, onToggle, onNext, onPrevious, onSeek, queueTracks, playbackSpeed, onPlaybackSpeedChange, sleepTimerMinutes, onSleepTimerChange, lyricsText, onSaveLyrics, shuffleEnabled, repeatMode, onShuffle, onRepeat)
                         AuralisTab.EQUALIZER -> EqualizerScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, onEqConfigChange)
                         AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, compressorStrength, onCompressorChange, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
@@ -1046,7 +1057,7 @@ private fun LibraryScreen(
     playlistNames: List<String>, playlistContents: Map<String, Set<String>>, favoriteTrackIds: Set<String>, onToggleFavorite: (Long) -> Unit,
     onEditTrack: (Int, String, String, String) -> Unit,
     onPickArtwork: (Long) -> Unit,
-    onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit,
+    onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit, onRemoveFromPlaylist: (Int, String) -> Unit,
     onAddStream: (String, String) -> Boolean
 ) {
     var query by remember { mutableStateOf("") }
@@ -1132,7 +1143,7 @@ private fun LibraryScreen(
                         TextButton(onClick = { onPickArtwork(track.id) }) { Text("ART") }
                         TextButton(onClick = { onToggleFavorite(track.id) }) { Text(if (track.id.toString() in favoriteTrackIds) "★" else "☆") }
                         if (playlistNames.isNotEmpty()) TextButton(onClick = { addingTrackIndex = originalIndex }) { Text("LIST") }
-                        if (activePlaylist != null) TextButton(onClick = { onAddToPlaylist(originalIndex, activePlaylist) }) { Text("+ Playlist") }
+                        if (activePlaylist != null) TextButton(onClick = { onRemoveFromPlaylist(originalIndex, activePlaylist) }) { Text("REMOVE") }
                     }
                 }
             }
