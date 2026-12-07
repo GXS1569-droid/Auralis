@@ -44,7 +44,7 @@ This document tracks code-level scope separately from build and device verificat
 - Media3 media-button receiver is registered for system and headset resumption requests.
 - Shuffle, repeat and playback speed are restored during media-session resumption. Queue edits and seek positions are checkpointed immediately in addition to periodic saves; clearing the active queue also clears stale resume metadata so an old queue is not unexpectedly restored.
 - Media session notification tap-through, audio focus handling and pause-on-headset-disconnect.
-- Home-screen widget with app launch and play/pause controls, including a live Play/Pause label refreshed from session state.
+- Home-screen widget with app launch and play/pause controls, including a live Play/Pause label refreshed from session state; the displayed title is cleared when the active media item/queue becomes empty.
 - Cleartext network traffic is disabled; the in-app stream form accepts HTTPS URLs only.
 
 ## Remaining work and verification
