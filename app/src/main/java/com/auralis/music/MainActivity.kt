@@ -634,6 +634,10 @@ class MainActivity : ComponentActivity() {
         val queueIndex = queueTracks.indexOfFirst { it.id == selectedTrack.id }
         if (queueIndex < 0) return
         playbackQueue = queueTracks
+        preferences.edit()
+            .putString("last_queue_ids", queueTracks.joinToString(",") { it.id.toString() })
+            .putInt("last_queue_index", queueIndex)
+            .apply()
         val items = queueTracks.map { track ->
             MediaItem.Builder().setMediaId(track.id.toString()).setUri(track.uri).setMediaMetadata(
                 MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album).setArtworkUri(track.artworkUri).build()
