@@ -14,6 +14,8 @@ import android.media.audiofx.Virtualizer
 import android.media.audiofx.PresetReverb
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.media3.common.Player
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -38,6 +40,8 @@ import java.util.concurrent.Executors
 class MusicPlaybackService : MediaLibraryService() {
     private var mediaLibrarySession: MediaLibrarySession? = null
     private val libraryExecutor = Executors.newSingleThreadExecutor()
+    private val serviceHandler = Handler(Looper.getMainLooper())
+    private var sleepTimerRunnable: Runnable? = null
     private var bassBoost: BassBoost? = null
     private var virtualizer: Virtualizer? = null
     private var presetReverb: PresetReverb? = null
@@ -67,6 +71,22 @@ class MusicPlaybackService : MediaLibraryService() {
             if (message.hasExtra(EXTRA_VIRTUALIZER_STRENGTH)) virtualizerStrength = message.getFloatExtra(EXTRA_VIRTUALIZER_STRENGTH, virtualizerStrength)
             if (message.hasExtra(EXTRA_REVERB_PRESET)) reverbPreset = message.getIntExtra(EXTRA_REVERB_PRESET, reverbPreset)
             applyEffects()
+        }
+    }
+
+    private val sleepTimerReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val minutes = intent?.getIntExtra(EXTRA_SLEEP_TIMER_MINUTES, 0)?.coerceIn(0, 180) ?: 0
+            sleepTimerRunnable?.let(serviceHandler::removeCallbacks)
+            sleepTimerRunnable = null
+            if (minutes > 0) {
+                val task = Runnable {
+                    mediaLibrarySession?.player?.pause()
+                    sleepTimerRunnable = null
+                }
+                sleepTimerRunnable = task
+                serviceHandler.postDelayed(task, minutes * 60_000L)
+            }
         }
     }
 
@@ -359,6 +379,12 @@ class MusicPlaybackService : MediaLibraryService() {
             @Suppress("DEPRECATION")
             registerReceiver(eqReceiver, filter)
         }
+        val sleepFilter = IntentFilter(ACTION_SLEEP_TIMER)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(sleepTimerReceiver, sleepFilter, Context.RECEIVER_NOT_EXPORTED)
+        else {
+            @Suppress("DEPRECATION")
+            registerReceiver(sleepTimerReceiver, sleepFilter)
+        }
         attachEffects(player.audioSessionId)
     }
 
@@ -387,6 +413,9 @@ class MusicPlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         try { unregisterReceiver(eqReceiver) } catch (_: Exception) {}
+        try { unregisterReceiver(sleepTimerReceiver) } catch (_: Exception) {}
+        sleepTimerRunnable?.let(serviceHandler::removeCallbacks)
+        sleepTimerRunnable = null
         mediaLibrarySession?.run {
             player.removeListener(playerListener)
             bassBoost?.release()
@@ -409,6 +438,8 @@ class MusicPlaybackService : MediaLibraryService() {
         private const val ALBUMS_ID = "auralis_albums"
         private const val ARTISTS_ID = "auralis_artists"
         const val ACTION_EQ_CHANGED = "com.auralis.music.ACTION_EQ_CHANGED"
+        const val ACTION_SLEEP_TIMER = "com.auralis.music.ACTION_SLEEP_TIMER"
+        const val EXTRA_SLEEP_TIMER_MINUTES = "extra_sleep_timer_minutes"
         const val EXTRA_EQ_GAINS = "extra_eq_gains"
         const val EXTRA_EQ_QS = "extra_eq_qs"
         const val EXTRA_EQ_FREQUENCIES = "extra_eq_frequencies"
