@@ -4,6 +4,8 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.log10
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
@@ -21,14 +23,19 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
     private var sampleRate = 0
     private var channelCount = 0
     private var isFloatPcm = false
+    private var compressorStrength = 0f
+    private var envelope = FloatArray(2)
+    private var attackCoefficient = 0f
+    private var releaseCoefficient = 0f
     private var filters: Array<Array<Biquad>> = emptyArray()
 
     @Synchronized
-    fun setParameters(gains: FloatArray, qs: FloatArray, types: Array<String>, enabled: BooleanArray) {
+    fun setParameters(gains: FloatArray, qs: FloatArray, types: Array<String>, enabled: BooleanArray, compressor: Float = compressorStrength) {
         gainsDb = FloatArray(12) { gains.getOrElse(it) { 0f }.coerceIn(-12f, 12f) }
         qValues = FloatArray(12) { qs.getOrElse(it) { 1f }.coerceIn(0.2f, 10f) }
         filterTypes = Array(12) { types.getOrElse(it) { TYPE_PEAKING }.takeIf { type -> type in TYPES } ?: TYPE_PEAKING }
         enabledBands = BooleanArray(12) { enabled.getOrElse(it) { true } }
+        compressorStrength = compressor.coerceIn(0f, 1f)
         rebuildFilters()
     }
 
@@ -39,6 +46,9 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
         sampleRate = inputAudioFormat.sampleRate
         channelCount = inputAudioFormat.channelCount
         isFloatPcm = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+        envelope = FloatArray(channelCount)
+        attackCoefficient = kotlin.math.exp(-1f / (sampleRate * 0.008f))
+        releaseCoefficient = kotlin.math.exp(-1f / (sampleRate * 0.12f))
         rebuildFilters()
         return inputAudioFormat
     }
@@ -52,6 +62,18 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
             for (channel in 0 until channelCount) {
                 var value = if (isFloatPcm) inputBuffer.float else inputBuffer.short.toFloat() / 32768f
                 for (band in filters.indices) value = filters[band][channel].process(value)
+                if (compressorStrength > 0f) {
+                    val magnitude = abs(value)
+                    val coefficient = if (magnitude > envelope[channel]) attackCoefficient else releaseCoefficient
+                    envelope[channel] = coefficient * envelope[channel] + (1f - coefficient) * magnitude
+                    val levelDb = 20f * log10(envelope[channel].coerceAtLeast(0.000001f))
+                    val thresholdDb = -18f
+                    val ratio = 1f + 5f * compressorStrength
+                    if (levelDb > thresholdDb) {
+                        val compressedDb = thresholdDb + (levelDb - thresholdDb) / ratio
+                        value *= 10.0.pow((compressedDb - levelDb) / 20.0).toFloat()
+                    }
+                }
                 value = value.coerceIn(-1f, 1f)
                 if (isFloatPcm) output.putFloat(value)
                 else output.putShort((value * 32767f).roundToInt().toShort())
@@ -76,6 +98,7 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
     override fun onReset() {
         sampleRate = 0
         channelCount = 0
+        envelope = FloatArray(2)
         filters = emptyArray()
     }
 

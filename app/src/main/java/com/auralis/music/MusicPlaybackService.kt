@@ -29,6 +29,7 @@ class MusicPlaybackService : MediaSessionService() {
     private var eqQs = FloatArray(12) { 1f }
     private var eqTypes = Array(12) { ParametricEqAudioProcessor.TYPE_PEAKING }
     private var eqEnabled = BooleanArray(12) { true }
+    private var compressorStrength = 0f
 
     private val eqReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -38,7 +39,8 @@ class MusicPlaybackService : MediaSessionService() {
             message.getFloatArrayExtra(EXTRA_EQ_QS)?.let { eqQs = it.copyOf() }
             message.getStringArrayExtra(EXTRA_EQ_TYPES)?.let { eqTypes = it }
             message.getBooleanArrayExtra(EXTRA_EQ_ENABLED)?.let { eqEnabled = it }
-            parametricEq.setParameters(eqGains, eqQs, eqTypes, eqEnabled)
+            if (message.hasExtra(EXTRA_COMPRESSOR_STRENGTH)) compressorStrength = message.getFloatExtra(EXTRA_COMPRESSOR_STRENGTH, compressorStrength)
+            parametricEq.setParameters(eqGains, eqQs, eqTypes, eqEnabled, compressorStrength)
             if (message.hasExtra(EXTRA_BASS_STRENGTH)) bassStrength = message.getFloatExtra(EXTRA_BASS_STRENGTH, bassStrength)
             if (message.hasExtra(EXTRA_VIRTUALIZER_STRENGTH)) virtualizerStrength = message.getFloatExtra(EXTRA_VIRTUALIZER_STRENGTH, virtualizerStrength)
             if (message.hasExtra(EXTRA_REVERB_PRESET)) reverbPreset = message.getIntExtra(EXTRA_REVERB_PRESET, reverbPreset)
@@ -112,6 +114,7 @@ class MusicPlaybackService : MediaSessionService() {
         const val EXTRA_EQ_QS = "extra_eq_qs"
         const val EXTRA_EQ_TYPES = "extra_eq_types"
         const val EXTRA_EQ_ENABLED = "extra_eq_enabled"
+        const val EXTRA_COMPRESSOR_STRENGTH = "extra_compressor_strength"
         const val EXTRA_BASS_STRENGTH = "extra_bass_strength"
         const val EXTRA_VIRTUALIZER_STRENGTH = "extra_virtualizer_strength"
         const val EXTRA_REVERB_PRESET = "extra_reverb_preset"
