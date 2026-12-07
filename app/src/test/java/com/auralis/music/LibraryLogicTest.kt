@@ -147,6 +147,13 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun boundedRecentIdParsingHonorsExplicitQueueLimits() {
+        assertEquals(listOf("a", "b"), LibraryLogic.parseBoundedIdList("a,b,c", maximumItems = 2, maximumCharacters = 100))
+        assertEquals(listOf("a"), LibraryLogic.parseBoundedIdList("a,b,c", maximumItems = 5, maximumCharacters = 1))
+        assertEquals(emptyList<String>(), LibraryLogic.parseBoundedIdList("a,b", maximumItems = 5, maximumCharacters = 0))
+    }
+
+    @Test
     fun encodedBrowserIdsRequireExpectedPrefixAndStayWithinBounds() {
         assertEquals("YWJj", LibraryLogic.boundedEncodedPayload("playlist:YWJj", "playlist:", 8))
         assertEquals(null, LibraryLogic.boundedEncodedPayload("folder:YWJj", "playlist:", 8))
