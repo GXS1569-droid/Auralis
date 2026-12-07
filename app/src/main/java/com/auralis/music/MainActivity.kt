@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
     private var repeatMode by mutableIntStateOf(Player.REPEAT_MODE_OFF)
     private var playbackSpeed by mutableFloatStateOf(1f)
     private var sleepTimerMinutes by mutableIntStateOf(0)
+    private var lastPositionSavedMs = 0L
     private var sleepTimerJob: Job? = null
     private var libraryMessage by mutableStateOf("Grant audio access to scan this device.")
     private var controller by mutableStateOf<MediaController?>(null)
@@ -202,6 +203,10 @@ class MainActivity : ComponentActivity() {
                         val player = controller
                         positionMs = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
                         durationMs = player?.duration?.takeIf { it > 0L } ?: 0L
+                        if (!isPlaying || positionMs - lastPositionSavedMs >= 10_000L) {
+                            preferences.edit().putLong("last_position_ms", positionMs).apply()
+                            lastPositionSavedMs = positionMs
+                        }
                     },
                     onSeek = { value -> controller?.seekTo(value) },
                     onNext = { controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() } },
