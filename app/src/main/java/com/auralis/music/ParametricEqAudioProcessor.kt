@@ -55,14 +55,29 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
         return inputAudioFormat
     }
 
+    private var visualizer = FloatArray(VISUALIZER_BANDS)
+    private val visualizerSums = DoubleArray(VISUALIZER_BANDS)
+    private val visualizerCounts = IntArray(VISUALIZER_BANDS)
+
+    @Synchronized
+    fun visualizerLevels(): FloatArray = visualizer.copyOf()
+
     @Synchronized
     override fun queueInput(inputBuffer: java.nio.ByteBuffer) {
         val bytes = inputBuffer.remaining()
         if (bytes == 0 || channelCount <= 0) return
+        val bytesPerSample = if (isFloatPcm) 4 else 2
+        val frameCount = bytes / (bytesPerSample * channelCount)
+        if (frameCount <= 0) return
+        visualizerSums.fill(0.0)
+        visualizerCounts.fill(0)
         val output = replaceOutputBuffer(bytes)
+        var frame = 0
         while (inputBuffer.hasRemaining()) {
+            var framePower = 0.0
             for (channel in 0 until channelCount) {
                 var value = if (isFloatPcm) inputBuffer.getFloat() else inputBuffer.getShort().toFloat() / 32768f
+                framePower += value.toDouble() * value.toDouble()
                 for (band in filters.indices) value = filters[band][channel].process(value)
                 if (compressorStrength > 0f) {
                     val magnitude = abs(value)
@@ -80,6 +95,15 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
                 if (isFloatPcm) output.putFloat(value)
                 else output.putShort((value * 32767f).roundToInt().toShort())
             }
+            val bucket = (frame.toLong() * VISUALIZER_BANDS / frameCount).toInt().coerceIn(0, VISUALIZER_BANDS - 1)
+            visualizerSums[bucket] += framePower / channelCount
+            visualizerCounts[bucket]++
+            frame++
+        }
+        for (index in visualizer.indices) {
+            val measured = if (visualizerCounts[index] == 0) 0f
+                else kotlin.math.sqrt(visualizerSums[index] / visualizerCounts[index]).toFloat().coerceIn(0f, 1f)
+            visualizer[index] = maxOf(measured, visualizer[index] * 0.72f)
         }
         output.flip()
     }
@@ -107,9 +131,11 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
         channelCount = 0
         envelope = FloatArray(2)
         filters = emptyArray()
+        visualizer.fill(0f)
     }
 
     companion object {
+        const val VISUALIZER_BANDS = 24
         const val TYPE_PEAKING = "PEAKING"
         const val TYPE_LOW_SHELF = "LOW_SHELF"
         const val TYPE_HIGH_SHELF = "HIGH_SHELF"
