@@ -48,7 +48,7 @@ class LibraryLogicTest {
     fun parsesTimestampedLyricsAndSortsByTime() {
         assertEquals(
             listOf(TimedLyricLine(12_340L, "First"), TimedLyricLine(25_670L, "Second")),
-            LibraryLogic.parseTimedLyrics("[00:25.67]Second\\n[00:12.34]First")
+            LibraryLogic.parseTimedLyrics("[00:25.67]Second\n[00:12.34]First")
         )
     }
 
@@ -62,7 +62,7 @@ class LibraryLogicTest {
 
     @Test
     fun ignoresPlainTextAndMetadataLinesInTimedLyricsParser() {
-        assertEquals(emptyList<TimedLyricLine>(), LibraryLogic.parseTimedLyrics("Plain lyrics\\n[ar:Artist]"))
+        assertEquals(emptyList<TimedLyricLine>(), LibraryLogic.parseTimedLyrics("Plain lyrics\n[ar:Artist]"))
     }
 
     @Test
