@@ -501,11 +501,20 @@ private fun LibraryScreen(
 
 @Composable
 private fun AudioLabScreen(
-    eqGains: List<Float>, onEqChange: (List<Float>) -> Unit,
+    eqGains: List<Float>, eqQs: List<Float>, eqTypes: List<String>, eqEnabled: List<Boolean>,
+    onEqConfigChange: (List<Float>, List<Float>, List<String>, List<Boolean>) -> Unit,
     bassStrength: Float, virtualizerStrength: Float, reverbPreset: Int,
     onEffectsChange: (Float, Float, Int) -> Unit
 ) {
-    val frequencies = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
+    val frequencies = listOf("31.5", "63", "125", "250", "500", "1k", "2k", "4k", "6k", "8k", "12k", "16k")
+    val filterTypes = listOf(
+        ParametricEqAudioProcessor.TYPE_PEAKING,
+        ParametricEqAudioProcessor.TYPE_LOW_SHELF,
+        ParametricEqAudioProcessor.TYPE_HIGH_SHELF,
+        ParametricEqAudioProcessor.TYPE_LOW_PASS,
+        ParametricEqAudioProcessor.TYPE_BAND_PASS,
+        ParametricEqAudioProcessor.TYPE_NOTCH
+    )
     val reverbs = listOf(
         "Off" to PresetReverb.PRESET_NONE.toInt(),
         "Room" to PresetReverb.PRESET_SMALLROOM.toInt(),
@@ -516,43 +525,64 @@ private fun AudioLabScreen(
     )
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Audio Lab", color = Color.White, fontSize = 22.sp)
-        Text("Playback-linked Android audio effects • settings saved locally", color = Color(0xFFD0D9EA), fontSize = 12.sp)
+        Text("12-band PCM parametric EQ • gain, Q, filter type and bypass per band", color = Color(0xFFD0D9EA), fontSize = 12.sp)
         GlassPanel {
-            Text("Graphic equalizer", color = Color.White)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf("Flat", "Bass", "Vocal", "Treble").forEach { preset ->
                     TextButton(onClick = {
-                        val values = when (preset) {
-                            "Bass" -> listOf(5f, 4f, 3f, 1f, 0f, 0f, 0f, 1f, 2f, 2f)
-                            "Vocal" -> listOf(-2f, -1f, 0f, 2f, 3f, 3f, 2f, 1f, 0f, -1f)
-                            "Treble" -> listOf(2f, 1f, 0f, 0f, -1f, 0f, 2f, 3f, 4f, 4f)
-                            else -> List(10) { 0f }
+                        val gains = when (preset) {
+                            "Bass" -> listOf(5f, 4f, 3f, 1f, 0f, 0f, 0f, 0f, 1f, 2f, 2f, 2f)
+                            "Vocal" -> listOf(-2f, -1f, 0f, 2f, 3f, 3f, 2f, 1f, 0f, 0f, -1f, -1f)
+                            "Treble" -> listOf(2f, 1f, 0f, 0f, -1f, 0f, 1f, 2f, 3f, 4f, 4f, 4f)
+                            else -> List(12) { 0f }
                         }
-                        onEqChange(values)
+                        onEqConfigChange(gains, List(12) { 1f }, List(12) { ParametricEqAudioProcessor.TYPE_PEAKING }, List(12) { true })
                     }) { Text(preset, fontSize = 11.sp) }
                 }
             }
-            frequencies.forEachIndexed { index, frequency ->
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text(frequency, color = Color(0xFFB9C5DD), fontSize = 10.sp, modifier = Modifier.width(34.dp))
-                    Slider(modifier = Modifier.weight(1f), value = eqGains[index],
-                        onValueChange = { value -> onEqChange(eqGains.toMutableList().also { it[index] = value }) },
-                        valueRange = -10f..10f)
-                    Text("${eqGains[index].toInt()} dB", color = Color.White, fontSize = 10.sp, modifier = Modifier.width(42.dp))
+            eqGains.indices.forEach { index ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text(frequencies[index], color = Color(0xFFB9C5DD), fontSize = 11.sp, modifier = Modifier.width(40.dp))
+                        TextButton(onClick = {
+                            val next = (filterTypes.indexOf(eqTypes[index]).coerceAtLeast(0) + 1) % filterTypes.size
+                            onEqConfigChange(eqGains, eqQs, eqTypes.toMutableList().also { it[index] = filterTypes[next] }, eqEnabled)
+                        }) { Text(eqTypes[index].replace("_", " "), fontSize = 9.sp) }
+                        Spacer(Modifier.weight(1f))
+                        Checkbox(checked = eqEnabled[index], onCheckedChange = { checked ->
+                            onEqConfigChange(eqGains, eqQs, eqTypes, eqEnabled.toMutableList().also { it[index] = checked })
+                        })
+                        Text("On", color = Color.White, fontSize = 10.sp)
+                    }
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text("Gain", color = Color(0xFFB9C5DD), fontSize = 10.sp, modifier = Modifier.width(40.dp))
+                        Slider(modifier = Modifier.weight(1f), value = eqGains[index],
+                            onValueChange = { value -> onEqConfigChange(eqGains.toMutableList().also { it[index] = value }, eqQs, eqTypes, eqEnabled) },
+                            valueRange = -12f..12f)
+                        Text("\${eqGains[index].toInt()} dB", color = Color.White, fontSize = 10.sp, modifier = Modifier.width(42.dp))
+                    }
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text("Q", color = Color(0xFFB9C5DD), fontSize = 10.sp, modifier = Modifier.width(40.dp))
+                        Slider(modifier = Modifier.weight(1f), value = eqQs[index],
+                            onValueChange = { value -> onEqConfigChange(eqGains, eqQs.toMutableList().also { it[index] = value }, eqTypes, eqEnabled) },
+                            valueRange = 0.2f..10f)
+                        Text(String.format("%.1f", eqQs[index]), color = Color.White, fontSize = 10.sp, modifier = Modifier.width(42.dp))
+                    }
                 }
+                Divider(color = Color.White.copy(alpha = 0.12f))
             }
-            Text("Android exposes a device-specific number of EQ bands; these controls are mapped to the available bands.",
+            Text("Changes are processed in the PCM playback pipeline. Output quality still needs device testing.",
                 color = Color(0xFFB9C5DD), fontSize = 11.sp)
         }
         GlassPanel {
             Text("Bass boost", color = Color.White)
             Slider(value = bassStrength, onValueChange = { onEffectsChange(it, virtualizerStrength, reverbPreset) }, valueRange = 0f..1f)
-            Text("${(bassStrength * 100).toInt()}%", color = Color(0xFFB9C5DD), fontSize = 11.sp)
+            Text("\${(bassStrength * 100).toInt()}%", color = Color(0xFFB9C5DD), fontSize = 11.sp)
         }
         GlassPanel {
             Text("Stereo widening", color = Color.White)
             Slider(value = virtualizerStrength, onValueChange = { onEffectsChange(bassStrength, it, reverbPreset) }, valueRange = 0f..1f)
-            Text("${(virtualizerStrength * 100).toInt()}%", color = Color(0xFFB9C5DD), fontSize = 11.sp)
+            Text("\${(virtualizerStrength * 100).toInt()}%", color = Color(0xFFB9C5DD), fontSize = 11.sp)
         }
         GlassPanel {
             Text("Preset reverb", color = Color.White)
@@ -563,12 +593,7 @@ private fun AudioLabScreen(
                         label = { Text(label) })
                 }
             }
-            Text("These effects use Android's audio-effect engine and depend on device support.", color = Color(0xFFB9C5DD), fontSize = 11.sp)
-        }
-        GlassPanel {
-            Text("Parametric EQ & compressor", color = Color.White)
-            Text("A dedicated parametric DSP chain with editable frequency, Q, filter types and compression remains in development.",
-                color = Color(0xFFB9C5DD), fontSize = 12.sp)
+            Text("Bass boost, stereo widening and reverb use Android's device audio-effect engine.", color = Color(0xFFB9C5DD), fontSize = 11.sp)
         }
     }
 }
