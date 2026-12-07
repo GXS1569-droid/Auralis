@@ -11,6 +11,7 @@ A customizable Android music player with a glass-inspired interface.
 - Album artwork loaded from the local media library and displayed in the player.
 - Adaptive player background accent sampled from album artwork.
 - Library search across track, artist and album names.
+- User-added HTTPS audio stream URLs, saved locally and played through Media3; HLS sources are supported when the server permits access.
 - Persistent playlists: create, add tracks, browse contents and play a playlist-specific queue.
 - Recently played history stored locally.
 - Playback-linked Android audio effects: graphic equalizer, bass boost, stereo virtualizer and preset reverb, with local settings persistence.
@@ -23,7 +24,7 @@ A customizable Android music player with a glass-inspired interface.
 - The built-in graphic EQ maps its controls to the device's available Equalizer bands. Hardware support and band response vary by device.
 - A custom parametric DSP engine with editable filter types/Q, a dedicated compressor and advanced effects is not implemented yet.
 - Full drag-and-drop widget editing, navigation rearrangement and broader layout presets remain in progress.
-- Online music providers are not connected yet. Integrations must use an authorized provider API and its approved playback flow; provider selection, credentials and terms are required before implementation.
+- Official online music-provider OAuth/API integrations are not connected yet. The current stream feature accepts direct HTTPS audio URLs only; provider catalogues, account sign-in and provider-specific playback require the provider API and credentials.
 - Background playback and audio-effect behavior still need real-device testing across Android versions and audio outputs.
 
 ## Build and verification
