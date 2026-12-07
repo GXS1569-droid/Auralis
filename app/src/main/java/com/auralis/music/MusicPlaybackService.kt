@@ -654,7 +654,7 @@ class MusicPlaybackService : MediaLibraryService() {
     private fun querySavedStreamItems(): List<MediaItem> {
         val stored = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
             .getStringSet("online_streams", emptySet()) ?: emptySet()
-        return stored.mapNotNull { encoded ->
+        return LibraryLogic.boundedSavedStreams(stored).mapNotNull { encoded ->
             try {
                 val decoded = String(Base64.decode(encoded, Base64.NO_WRAP), Charsets.UTF_8)
                 val parts = decoded.split("\n", limit = 2)
