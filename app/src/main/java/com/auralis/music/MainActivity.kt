@@ -37,6 +37,9 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlin.math.ln
+import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlinx.coroutines.withContext
 import androidx.core.content.ContextCompat
 import androidx.palette.graphics.Palette
@@ -47,6 +50,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 
+private val EQ_DEFAULT_FREQUENCIES = listOf(31.5f, 63f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 6000f, 8000f, 12000f, 16000f)
 private val LocalGlassAlpha = compositionLocalOf { 0.10f }
 private val LocalGlassRadius = compositionLocalOf { 22.dp }
 private val LocalGlassSpacing = compositionLocalOf { 7.dp }
@@ -67,6 +71,7 @@ class MainActivity : ComponentActivity() {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private val preferences by lazy { getSharedPreferences("auralis_preferences", MODE_PRIVATE) }
     private var eqGains by mutableStateOf(List(12) { index -> preferences.getFloat("eq_$index", 0f) })
+    private var eqFrequencies by mutableStateOf(List(12) { index -> preferences.getFloat("eq_frequency_$index", EQ_DEFAULT_FREQUENCIES[index]) })
     private var eqQs by mutableStateOf(List(12) { index -> preferences.getFloat("eq_q_$index", 1f) })
     private var eqTypes by mutableStateOf(List(12) { index -> preferences.getString("eq_type_$index", ParametricEqAudioProcessor.TYPE_PEAKING) ?: ParametricEqAudioProcessor.TYPE_PEAKING })
     private var eqEnabled by mutableStateOf(List(12) { index -> preferences.getBoolean("eq_enabled_$index", true) })
@@ -172,6 +177,7 @@ class MainActivity : ComponentActivity() {
                         sendAudioEffectsToService()
                     },
                     eqGains = eqGains,
+                    eqFrequencies = eqFrequencies,
                     eqQs = eqQs,
                     eqTypes = eqTypes,
                     eqEnabled = eqEnabled,
@@ -181,13 +187,15 @@ class MainActivity : ComponentActivity() {
                         preferences.edit().putFloat("compressor_strength", value).apply()
                         sendEqToService()
                     },
-                    onEqConfigChange = { gains, qs, types, enabled ->
+                    onEqConfigChange = { gains, frequencies, qs, types, enabled ->
                         eqGains = gains
+                        eqFrequencies = frequencies
                         eqQs = qs
                         eqTypes = types
                         eqEnabled = enabled
                         val editor = preferences.edit()
                         gains.forEachIndexed { index, value -> editor.putFloat("eq_$index", value) }
+                        frequencies.forEachIndexed { index, value -> editor.putFloat("eq_frequency_$index", value) }
                         qs.forEachIndexed { index, value -> editor.putFloat("eq_q_$index", value) }
                         types.forEachIndexed { index, value -> editor.putString("eq_type_$index", value) }
                         enabled.forEachIndexed { index, value -> editor.putBoolean("eq_enabled_$index", value) }
@@ -229,6 +237,7 @@ class MainActivity : ComponentActivity() {
     private fun sendEqToService() {
         sendBroadcast(Intent(MusicPlaybackService.ACTION_EQ_CHANGED).setPackage(packageName)
             .putExtra(MusicPlaybackService.EXTRA_EQ_GAINS, eqGains.toFloatArray())
+            .putExtra(MusicPlaybackService.EXTRA_EQ_FREQUENCIES, eqFrequencies.toFloatArray())
             .putExtra(MusicPlaybackService.EXTRA_EQ_QS, eqQs.toFloatArray())
             .putExtra(MusicPlaybackService.EXTRA_EQ_TYPES, eqTypes.toTypedArray())
             .putExtra(MusicPlaybackService.EXTRA_EQ_ENABLED, eqEnabled.toBooleanArray())
@@ -377,9 +386,9 @@ private fun AuralisApp(
     homeCardOrder: List<String>, onHomeCardOrderChange: (List<String>) -> Unit,
     bassStrength: Float, virtualizerStrength: Float, reverbPreset: Int,
     onEffectsChange: (Float, Float, Int) -> Unit,
-    eqGains: List<Float>, eqQs: List<Float>, eqTypes: List<String>, eqEnabled: List<Boolean>,
+    eqGains: List<Float>, eqFrequencies: List<Float>, eqQs: List<Float>, eqTypes: List<String>, eqEnabled: List<Boolean>,
     compressorStrength: Float, onCompressorChange: (Float) -> Unit,
-    onEqConfigChange: (List<Float>, List<Float>, List<String>, List<Boolean>) -> Unit
+    onEqConfigChange: (List<Float>, List<Float>, List<Float>, List<String>, List<Boolean>) -> Unit
 ) {
     var selectedTab by remember { mutableStateOf(AuralisTab.HOME) }
     var accentColor by remember { mutableStateOf(Color(0xFF6E83B8)) }
@@ -410,7 +419,7 @@ private fun AuralisApp(
                 when (selectedTab) {
                     AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard, homeCardOrder)
                     AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, onCreatePlaylist, onAddToPlaylist, onAddStream)
-                    AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqQs, eqTypes, eqEnabled, compressorStrength, onCompressorChange, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
+                    AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, compressorStrength, onCompressorChange, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
                     AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, panelSpacing, showArtworkCard, showRecentCard, homeCardOrder, onGlassChange, onPanelSpacingChange, onCardVisibilityChange, onHomeCardOrderChange)
                 }
             }
@@ -580,7 +589,7 @@ private fun AudioLabScreen(
                             "Treble" -> listOf(2f, 1f, 0f, 0f, -1f, 0f, 1f, 2f, 3f, 4f, 4f, 4f)
                             else -> List(12) { 0f }
                         }
-                        onEqConfigChange(gains, List(12) { 1f }, List(12) { ParametricEqAudioProcessor.TYPE_PEAKING }, List(12) { true })
+                        onEqConfigChange(gains, EQ_DEFAULT_FREQUENCIES, List(12) { 1f }, List(12) { ParametricEqAudioProcessor.TYPE_PEAKING }, List(12) { true })
                     }) { Text(preset, fontSize = 11.sp) }
                 }
             }
@@ -590,25 +599,25 @@ private fun AudioLabScreen(
                         Text(frequencies[index], color = Color(0xFFB9C5DD), fontSize = 11.sp, modifier = Modifier.width(40.dp))
                         TextButton(onClick = {
                             val next = (filterTypes.indexOf(eqTypes[index]).coerceAtLeast(0) + 1) % filterTypes.size
-                            onEqConfigChange(eqGains, eqQs, eqTypes.toMutableList().also { it[index] = filterTypes[next] }, eqEnabled)
+                            onEqConfigChange(eqGains, eqFrequencies, eqQs, eqTypes.toMutableList().also { it[index] = filterTypes[next] }, eqEnabled)
                         }) { Text(eqTypes[index].replace("_", " "), fontSize = 9.sp) }
                         Spacer(Modifier.weight(1f))
                         Checkbox(checked = eqEnabled[index], onCheckedChange = { checked ->
-                            onEqConfigChange(eqGains, eqQs, eqTypes, eqEnabled.toMutableList().also { it[index] = checked })
+                            onEqConfigChange(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled.toMutableList().also { it[index] = checked })
                         })
                         Text("On", color = Color.White, fontSize = 10.sp)
                     }
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Text("Gain", color = Color(0xFFB9C5DD), fontSize = 10.sp, modifier = Modifier.width(40.dp))
                         Slider(modifier = Modifier.weight(1f), value = eqGains[index],
-                            onValueChange = { value -> onEqConfigChange(eqGains.toMutableList().also { it[index] = value }, eqQs, eqTypes, eqEnabled) },
+                            onValueChange = { value -> onEqConfigChange(eqGains.toMutableList().also { it[index] = value }, eqFrequencies, eqQs, eqTypes, eqEnabled) },
                             valueRange = -12f..12f)
                         Text("\${eqGains[index].toInt()} dB", color = Color.White, fontSize = 10.sp, modifier = Modifier.width(42.dp))
                     }
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Text("Q", color = Color(0xFFB9C5DD), fontSize = 10.sp, modifier = Modifier.width(40.dp))
                         Slider(modifier = Modifier.weight(1f), value = eqQs[index],
-                            onValueChange = { value -> onEqConfigChange(eqGains, eqQs.toMutableList().also { it[index] = value }, eqTypes, eqEnabled) },
+                            onValueChange = { value -> onEqConfigChange(eqGains, eqFrequencies, eqQs.toMutableList().also { it[index] = value }, eqTypes, eqEnabled) },
                             valueRange = 0.2f..10f)
                         Text(String.format("%.1f", eqQs[index]), color = Color.White, fontSize = 10.sp, modifier = Modifier.width(42.dp))
                     }
