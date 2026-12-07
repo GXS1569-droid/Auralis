@@ -655,14 +655,16 @@ class MusicPlaybackService : MediaLibraryService() {
         val stored = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
             .getStringSet("online_streams", emptySet()) ?: emptySet()
         return LibraryLogic.boundedSavedStreams(stored).mapNotNull { encoded ->
+            if (encoded.length > 4096) return@mapNotNull null
             try {
                 val decoded = String(Base64.decode(encoded, Base64.NO_WRAP), Charsets.UTF_8)
                 val parts = decoded.split("\n", limit = 2)
                 if (parts.size != 2) return@mapNotNull null
                 val title = parts[0].trim().take(80)
                 val streamUrl = parts[1].trim()
+                if (title.isBlank() || streamUrl.length > 2048) return@mapNotNull null
                 val uri = Uri.parse(streamUrl)
-                if (title.isBlank() || uri.scheme != "https" || uri.host.isNullOrBlank()) return@mapNotNull null
+                if (uri.scheme != "https" || uri.host.isNullOrBlank()) return@mapNotNull null
                 val mediaId = LibraryLogic.streamMediaId(streamUrl)
                 MediaItem.Builder().setMediaId(mediaId.toString()).setUri(uri).setMediaMetadata(
                     MediaMetadata.Builder().setTitle(title).setArtist("Online stream").setAlbumTitle("Stream").setGenre("Online stream")
