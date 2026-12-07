@@ -510,10 +510,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun streamId(url: String): Long {
-        val hash = kotlin.math.abs(url.hashCode().toLong())
-        return -(if (hash == 0L) 1L else hash)
-    }
+    private fun streamId(url: String): Long = LibraryLogic.streamMediaId(url)
 
     private fun loadSavedStreams() {
         val stored = preferences.getStringSet("online_streams", emptySet()) ?: emptySet()
