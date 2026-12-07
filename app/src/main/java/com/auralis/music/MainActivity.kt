@@ -218,7 +218,7 @@ private fun AuralisApp(
     playlistNames: List<String>, onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit,
     recentTracks: List<LocalTrack>,
     shuffleEnabled: Boolean, repeatMode: Int, onShuffle: () -> Unit, onRepeat: () -> Unit,
-    glassAlpha, glassRadius: Float, onGlassChange: (Float, Float) -> Unit,
+    glassAlpha: Float, glassRadius: Float, onGlassChange: (Float, Float) -> Unit,
     eqGains: List<Float>, onEqChange: (List<Float>) -> Unit
 ) {
     var selectedTab by remember { mutableStateOf(AuralisTab.HOME) }
