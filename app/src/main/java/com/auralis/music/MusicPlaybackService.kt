@@ -421,9 +421,10 @@ class MusicPlaybackService : MediaLibraryService() {
                 val parts = decoded.split("\n", limit = 2)
                 if (parts.size != 2) return@mapNotNull null
                 val title = parts[0].trim().take(80)
-                val uri = Uri.parse(parts[1].trim())
+                val streamUrl = parts[1].trim()
+                val uri = Uri.parse(streamUrl)
                 if (title.isBlank() || uri.scheme != "https" || uri.host.isNullOrBlank()) return@mapNotNull null
-                val hash = kotlin.math.abs(uri.toString().hashCode().toLong())
+                val hash = kotlin.math.abs(streamUrl.hashCode().toLong())
                 val mediaId = -(if (hash == 0L) 1L else hash)
                 MediaItem.Builder().setMediaId(mediaId.toString()).setUri(uri).setMediaMetadata(
                     MediaMetadata.Builder().setTitle(title).setArtist("Online stream").setAlbumTitle("Stream")
