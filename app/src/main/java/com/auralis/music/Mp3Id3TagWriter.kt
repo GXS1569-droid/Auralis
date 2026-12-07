@@ -35,16 +35,35 @@ internal object Mp3Id3TagWriter {
             headerBytes += read
         }
 
-        val hasId3Header = headerBytes == 10 &&
+        val hasId3Prefix = headerBytes >= 3 &&
             header[0] == 'I'.code.toByte() &&
             header[1] == 'D'.code.toByte() &&
             header[2] == '3'.code.toByte()
+        require(!hasId3Prefix || headerBytes == 10) {
+            "The existing ID3 header is truncated."
+        }
+        val hasId3Header = hasId3Prefix && headerBytes == 10
 
         if (!hasId3Header) {
             if (headerBytes > 0) destination.write(header, 0, headerBytes)
         } else {
             val majorVersion = header[3].toInt() and 0xFF
-            require(majorVersion in 2..4) { "Unsupported ID3 version: 2.$majorVersion" }
+            val revision = header[4].toInt() and 0xFF
+            val flags = header[5].toInt() and 0xFF
+            require(majorVersion in 2..4 && revision != 0xFF) {
+                "Unsupported ID3 version: 2.$majorVersion.$revision"
+            }
+            val allowedFlags = when (majorVersion) {
+                2 -> 0xC0 // Unsynchronisation and compression.
+                3 -> 0xE0 // Unsynchronisation, extended header and experimental indicator.
+                else -> 0xF0 // Includes the v2.4 footer flag, rejected below.
+            }
+            require((flags and allowedFlags.inv()) == 0) {
+                "Existing ID3 tag contains reserved header flags."
+            }
+            require(!(majorVersion == 4 && (flags and 0x10) != 0)) {
+                "ID3v2.4 footer tags are not supported for safe replacement."
+            }
             val oldTagSize = decodeSynchsafe(header, 6)
             require(oldTagSize in 0..MAX_EXISTING_TAG_SIZE) { "Existing ID3 tag size is invalid." }
             skipFully(input, oldTagSize.toLong())
