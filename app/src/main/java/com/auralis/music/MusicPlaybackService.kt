@@ -26,6 +26,7 @@ import androidx.media3.session.MediaLibraryService.LibraryParams
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionError
+import androidx.media3.session.MediaSession.MediaItemsWithStartPosition
 import androidx.media3.exoplayer.ExoPlayer
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -75,7 +76,8 @@ class MusicPlaybackService : MediaLibraryService() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val title = mediaItem?.mediaMetadata?.title?.toString() ?: return
             getSharedPreferences("auralis_preferences", MODE_PRIVATE).edit()
-                .putString("widget_track_title", title).apply()
+                .putString("widget_track_title", title)
+                .putString("last_media_id", mediaItem.mediaId).apply()
             val manager = AppWidgetManager.getInstance(this@MusicPlaybackService)
             val component = ComponentName(this@MusicPlaybackService, AuralisWidgetProvider::class.java)
             val ids = manager.getAppWidgetIds(component)
@@ -160,6 +162,26 @@ class MusicPlaybackService : MediaLibraryService() {
                 }
                 session.notifySearchResultChanged(browser, query, count, params)
                 resultFuture.set(LibraryResult.ofVoid())
+            }
+            return resultFuture
+        }
+
+        @OptIn(UnstableApi::class)
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            isForPlayback: Boolean
+        ): ListenableFuture<MediaItemsWithStartPosition> {
+            val resultFuture = SettableFuture.create<MediaItemsWithStartPosition>()
+            libraryExecutor.execute {
+                val lastMediaId = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
+                    .getString("last_media_id", null)
+                val item = lastMediaId?.let { id -> queryLibraryItems().firstOrNull { it.mediaId == id } }
+                if (item != null) {
+                    resultFuture.set(MediaItemsWithStartPosition(listOf(item), 0, 0L))
+                } else {
+                    resultFuture.setException(IllegalStateException("No previous local track is available to resume."))
+                }
             }
             return resultFuture
         }
