@@ -147,6 +147,14 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun recentIdPreferenceParsingIsBoundedAndFiltersBlankEntries() {
+        assertEquals(listOf("1", "2", "3"), LibraryLogic.parseBoundedIdList("1,,2,3,"))
+        assertEquals(listOf("1", "2"), LibraryLogic.parseBoundedIdList("1,2,3", maximumItems = 2))
+        assertEquals(listOf("1"), LibraryLogic.parseBoundedIdList("1,2,3", maximumCharacters = 1))
+        assertEquals(emptyList<String>(), LibraryLogic.parseBoundedIdList("1,2", maximumItems = 0))
+    }
+
+    @Test
     fun playbackResumeQueuePreservesRepeatedTracksAndOrderWhileFilteringStaleIds() {
         assertEquals(
             listOf("b", "a", "b"),
