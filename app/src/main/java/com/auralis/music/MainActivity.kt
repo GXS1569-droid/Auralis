@@ -70,26 +70,28 @@ class MainActivity : ComponentActivity() {
     private var controller by mutableStateOf<MediaController?>(null)
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private val preferences by lazy { getSharedPreferences("auralis_preferences", MODE_PRIVATE) }
-    private var eqGains by mutableStateOf(List(12) { index -> preferences.getFloat("eq_$index", 0f) })
-    private var eqFrequencies by mutableStateOf(List(12) { index -> preferences.getFloat("eq_frequency_$index", EQ_DEFAULT_FREQUENCIES[index]) })
-    private var eqQs by mutableStateOf(List(12) { index -> preferences.getFloat("eq_q_$index", 1f) })
-    private var eqTypes by mutableStateOf(List(12) { index -> preferences.getString("eq_type_$index", ParametricEqAudioProcessor.TYPE_PEAKING) ?: ParametricEqAudioProcessor.TYPE_PEAKING })
-    private var eqEnabled by mutableStateOf(List(12) { index -> preferences.getBoolean("eq_enabled_$index", true) })
-    private var compressorStrength by mutableFloatStateOf(preferences.getFloat("compressor_strength", 0f))
-    private var bassStrength by mutableFloatStateOf(preferences.getFloat("bass_strength", 0f))
-    private var virtualizerStrength by mutableFloatStateOf(preferences.getFloat("virtualizer_strength", 0f))
-    private var reverbPreset by mutableIntStateOf(preferences.getInt("reverb_preset", PresetReverb.PRESET_NONE.toInt()))
-    private var glassAlpha by mutableFloatStateOf(preferences.getFloat("glass_alpha", 0.10f))
-    private var glassRadius by mutableFloatStateOf(preferences.getFloat("glass_radius", 22f))
-    private var panelSpacing by mutableFloatStateOf(preferences.getFloat("panel_spacing", 7f))
-    private var showArtworkCard by mutableStateOf(preferences.getBoolean("show_artwork_card", true))
-    private var showRecentCard by mutableStateOf(preferences.getBoolean("show_recent_card", true))
-    private var homeCardOrder by mutableStateOf(preferences.getString("home_card_order", "artwork,recent")!!.split(",").filter { it in setOf("artwork", "recent") }.let { if (it.size == 2) it else listOf("artwork", "recent") })
-    private var tabOrder by mutableStateOf(preferences.getString("tab_order", "HOME,LIBRARY,AUDIO_LAB,CUSTOMIZE")!!.split(",").filter { key -> AuralisTab.entries.any { it.name == key } }.let { if (it.size == AuralisTab.entries.size) it else AuralisTab.entries.map { it.name } })
-    private var playlistNames by mutableStateOf(preferences.getStringSet("playlist_names", emptySet())?.toList()?.sorted() ?: emptyList())
+    // Activity fields are initialized before Android attaches the base Context.
+    // Keep preference-backed state at safe defaults and load it from onCreate().
+    private var eqGains by mutableStateOf(List(12) { 0f })
+    private var eqFrequencies by mutableStateOf(EQ_DEFAULT_FREQUENCIES)
+    private var eqQs by mutableStateOf(List(12) { 1f })
+    private var eqTypes by mutableStateOf(List(12) { ParametricEqAudioProcessor.TYPE_PEAKING })
+    private var eqEnabled by mutableStateOf(List(12) { true })
+    private var compressorStrength by mutableFloatStateOf(0f)
+    private var bassStrength by mutableFloatStateOf(0f)
+    private var virtualizerStrength by mutableFloatStateOf(0f)
+    private var reverbPreset by mutableIntStateOf(PresetReverb.PRESET_NONE.toInt())
+    private var glassAlpha by mutableFloatStateOf(0.10f)
+    private var glassRadius by mutableFloatStateOf(22f)
+    private var panelSpacing by mutableFloatStateOf(7f)
+    private var showArtworkCard by mutableStateOf(true)
+    private var showRecentCard by mutableStateOf(true)
+    private var homeCardOrder by mutableStateOf(listOf("artwork", "recent"))
+    private var tabOrder by mutableStateOf(AuralisTab.entries.map { it.name })
+    private var playlistNames by mutableStateOf(emptyList<String>())
     private var playlistRevision by mutableIntStateOf(0)
     private val playlistContents: Map<String, Set<String>> get() { playlistRevision; return playlistNames.associateWith { preferences.getStringSet("playlist_$it", emptySet()) ?: emptySet() } }
-    private var recentTrackIds by mutableStateOf(preferences.getString("recent_track_ids", "")?.split(",")?.filter { it.isNotBlank() } ?: emptyList())
+    private var recentTrackIds by mutableStateOf(emptyList<String>())
     private val recentTracks: List<LocalTrack> get() = recentTrackIds.mapNotNull { id -> tracks.firstOrNull { it.id.toString() == id } }
 
     private val audioPermission get() =
@@ -112,8 +114,34 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun loadPreferences() {
+        eqGains = List(12) { index -> preferences.getFloat("eq_$index", 0f) }
+        eqFrequencies = List(12) { index -> preferences.getFloat("eq_frequency_$index", EQ_DEFAULT_FREQUENCIES[index]) }
+        eqQs = List(12) { index -> preferences.getFloat("eq_q_$index", 1f) }
+        eqTypes = List(12) { index -> preferences.getString("eq_type_$index", ParametricEqAudioProcessor.TYPE_PEAKING) ?: ParametricEqAudioProcessor.TYPE_PEAKING }
+        eqEnabled = List(12) { index -> preferences.getBoolean("eq_enabled_$index", true) }
+        compressorStrength = preferences.getFloat("compressor_strength", 0f)
+        bassStrength = preferences.getFloat("bass_strength", 0f)
+        virtualizerStrength = preferences.getFloat("virtualizer_strength", 0f)
+        reverbPreset = preferences.getInt("reverb_preset", PresetReverb.PRESET_NONE.toInt())
+        glassAlpha = preferences.getFloat("glass_alpha", 0.10f)
+        glassRadius = preferences.getFloat("glass_radius", 22f)
+        panelSpacing = preferences.getFloat("panel_spacing", 7f)
+        showArtworkCard = preferences.getBoolean("show_artwork_card", true)
+        showRecentCard = preferences.getBoolean("show_recent_card", true)
+        homeCardOrder = preferences.getString("home_card_order", "artwork,recent")
+            .orEmpty().split(",").filter { it in setOf("artwork", "recent") }
+            .let { if (it.size == 2) it else listOf("artwork", "recent") }
+        tabOrder = preferences.getString("tab_order", "HOME,LIBRARY,AUDIO_LAB,CUSTOMIZE")
+            .orEmpty().split(",").filter { key -> AuralisTab.entries.any { it.name == key } }
+            .let { if (it.size == AuralisTab.entries.size) it else AuralisTab.entries.map { it.name } }
+        playlistNames = preferences.getStringSet("playlist_names", emptySet())?.toList()?.sorted() ?: emptyList()
+        recentTrackIds = preferences.getString("recent_track_ids", "")?.split(",")?.filter { it.isNotBlank() } ?: emptyList()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        loadPreferences()
         loadSavedStreams()
         connectPlaybackService()
         setContent {
