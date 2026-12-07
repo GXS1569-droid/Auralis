@@ -67,13 +67,19 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
         val bytes = inputBuffer.remaining()
         if (bytes == 0 || channelCount <= 0) return
         val bytesPerSample = if (isFloatPcm) 4 else 2
-        val frameCount = bytes / (bytesPerSample * channelCount)
-        if (frameCount <= 0) return
+        val bytesPerFrame = bytesPerSample * channelCount
+        val frameCount = LibraryLogic.completePcmFrameCount(bytes, bytesPerFrame)
+        val output = replaceOutputBuffer(bytes)
+        if (frameCount == 0) {
+            // Preserve a short/incomplete frame rather than leaving the input unconsumed.
+            output.put(inputBuffer)
+            output.flip()
+            return
+        }
         visualizerSums.fill(0.0)
         visualizerCounts.fill(0)
-        val output = replaceOutputBuffer(bytes)
         var frame = 0
-        while (inputBuffer.hasRemaining()) {
+        while (frame < frameCount) {
             var framePower = 0.0
             for (channel in 0 until channelCount) {
                 var value = if (isFloatPcm) inputBuffer.getFloat() else inputBuffer.getShort().toFloat() / 32768f
@@ -100,6 +106,8 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
             visualizerCounts[bucket]++
             frame++
         }
+        // A malformed or partial trailing frame is copied unchanged; never read past it.
+        if (inputBuffer.hasRemaining()) output.put(inputBuffer)
         for (index in visualizer.indices) {
             val measured = if (visualizerCounts[index] == 0) 0f
                 else kotlin.math.sqrt(visualizerSums[index] / visualizerCounts[index]).toFloat().coerceIn(0f, 1f)
