@@ -332,7 +332,7 @@ class MusicPlaybackService : MediaLibraryService() {
     private fun queryLibraryItems(): List<MediaItem> {
         val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
             else Manifest.permission.READ_EXTERNAL_STORAGE
-        if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) return emptyList()
+        if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) return querySavedStreamItems()
         return try {
             val projection = arrayOf(
                 android.provider.MediaStore.Audio.Media._ID,
@@ -371,7 +371,7 @@ class MusicPlaybackService : MediaLibraryService() {
                 }
             }
             result + querySavedStreamItems()
-        } catch (_: Exception) { emptyList() }
+        } catch (_: Exception) { querySavedStreamItems() }
     }
 
     private fun querySavedStreamItems(): List<MediaItem> {
