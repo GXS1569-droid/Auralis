@@ -192,6 +192,8 @@ class MainActivity : ComponentActivity() {
             .let { if (it.size == AuralisTab.entries.size) it else AuralisTab.entries.map { it.name } }
         playlistNames = preferences.getStringSet("playlist_names", emptySet())?.toList()?.sorted() ?: emptyList()
         favoriteTrackIds = preferences.getStringSet("favorite_track_ids", emptySet()) ?: emptySet()
+        val timerRemaining = preferences.getLong("sleep_timer_deadline_ms", 0L) - System.currentTimeMillis()
+        sleepTimerMinutes = if (timerRemaining > 0L) ((timerRemaining + 59_999L) / 60_000L).toInt() else 0
         recentTrackIds = preferences.getString("recent_track_ids", "")?.split(",")?.filter { it.isNotBlank() } ?: emptyList()
     }
 
