@@ -133,6 +133,22 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun orderedAvailableIdsPreservesOrderAndRemovesUnknownAndDuplicates() {
+        assertEquals(
+            listOf("b", "a"),
+            LibraryLogic.orderedAvailableIds(listOf("b", "missing", "a", "b", ""), setOf("a", "b", "c"))
+        )
+    }
+
+    @Test
+    fun orderedAvailableIdsHonorsLimitAndEmptyLimit() {
+        val requested = listOf("c", "b", "a")
+        val available = setOf("a", "b", "c")
+        assertEquals(listOf("c", "b"), LibraryLogic.orderedAvailableIds(requested, available, 2))
+        assertEquals(emptyList<String>(), LibraryLogic.orderedAvailableIds(requested, available, 0))
+    }
+
+    @Test
     fun mostPlayedRankingSortsByCountAndBreaksTiesById() {
         assertEquals(
             listOf("track-b", "track-a", "track-c"),
