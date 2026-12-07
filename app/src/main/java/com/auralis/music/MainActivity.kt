@@ -913,7 +913,7 @@ private fun LibraryScreen(
             OutlinedTextField(value = newPlaylist, onValueChange = { newPlaylist = it }, modifier = Modifier.weight(1f), singleLine = true, label = { Text("New playlist") })
             TextButton(onClick = { onCreatePlaylist(newPlaylist); newPlaylist = "" }, enabled = newPlaylist.isNotBlank()) { Text("Create") }
         }
-        if (playlistNames.isNotEmpty()) {
+        if (tracks.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected = selectedPlaylist.isBlank(), onClick = { selectedPlaylist = "" }, label = { Text("All songs") })
                 FilterChip(selected = selectedPlaylist == "__favorites__", onClick = { selectedPlaylist = "__favorites__" }, label = { Text("★ Favorites (${favoriteTrackIds.size})") })
@@ -941,7 +941,7 @@ private fun LibraryScreen(
         }
         if (tracks.isEmpty()) GlassPanel { Text("Your songs will appear here after scanning.", color = Color.White) }
         else if (visibleTracks.isEmpty()) Text(
-            if (selectedPlaylist.isNotBlank()) "This playlist is empty. Add tracks with + Playlist." else "No matching tracks.",
+            if (selectedPlaylist == "__favorites__") "No favorite tracks yet. Tap ☆ beside a song to save it." else if (selectedPlaylist.isNotBlank()) "This playlist is empty. Add tracks with + Playlist." else "No matching tracks.",
             color = Color(0xFFB9C5DD)
         )
         else if (browseMode == "Songs") LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
