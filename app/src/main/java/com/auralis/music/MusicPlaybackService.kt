@@ -157,7 +157,7 @@ class MusicPlaybackService : MediaLibraryService() {
             val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
             val playCountKey = "track_play_count_${item.mediaId}"
             preferences.edit()
-                .putInt(playCountKey, (preferences.getInt(playCountKey, 0) + 1).coerceAtMost(Int.MAX_VALUE))
+                .putInt(playCountKey, (preferences.getInt(playCountKey, 0).toLong() + 1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
                 .putString("widget_track_title", title)
                 .apply()
             refreshWidget()
