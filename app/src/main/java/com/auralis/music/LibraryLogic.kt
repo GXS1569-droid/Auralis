@@ -13,8 +13,12 @@ internal object LibraryLogic {
     }
 
     fun streamMediaId(url: String): Long {
-        val hash = kotlin.math.abs(url.hashCode().toLong())
-        return -(if (hash == 0L) 1L else hash)
+        // 64-bit FNV-1a avoids the frequent collisions of String.hashCode() for saved streams.
+        var hash = -3750763034362895579L
+        for (byte in url.toByteArray(Charsets.UTF_8)) {
+            hash = (hash xor (byte.toLong() and 0xFFL)) * 1099511628211L
+        }
+        return -((hash and Long.MAX_VALUE).coerceAtLeast(1L))
     }
 
     fun parseTimedLyrics(raw: String): List<TimedLyricLine> {
