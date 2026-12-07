@@ -82,7 +82,9 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
         while (frame < frameCount) {
             var framePower = 0.0
             for (channel in 0 until channelCount) {
-                var value = if (isFloatPcm) inputBuffer.getFloat() else inputBuffer.getShort().toFloat() / 32768f
+                var value = LibraryLogic.finitePcmSample(
+                    if (isFloatPcm) inputBuffer.getFloat() else inputBuffer.getShort().toFloat() / 32768f
+                )
                 framePower += value.toDouble() * value.toDouble()
                 for (band in filters.indices) value = filters[band][channel].process(value)
                 if (compressorStrength > 0f) {
@@ -97,7 +99,9 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
                         value *= 10.0.pow((compressedDb - levelDb) / 20.0).toFloat()
                     }
                 }
-                value = value.coerceIn(-1f, 1f)
+                // A corrupt float sample or unstable intermediate must not poison filter state
+                // or leak NaN/Infinity into the downstream audio sink.
+                value = LibraryLogic.finitePcmSample(value).coerceIn(-1f, 1f)
                 if (isFloatPcm) output.putFloat(value)
                 else output.putShort((value * 32767f).roundToInt().toShort())
             }
