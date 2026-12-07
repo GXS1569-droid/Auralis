@@ -11,7 +11,15 @@ class LibraryLogicTest {
         val streams = setOf("url-c", "url-a", "url-b")
         assertEquals(setOf("url-a", "url-b"), LibraryLogic.boundedSavedStreams(streams, 2))
         assertEquals(emptySet<String>(), LibraryLogic.boundedSavedStreams(streams, -1))
+        assertEquals(emptySet<String>(), LibraryLogic.boundedSavedStreams(streams, 0))
         assertEquals(streams, LibraryLogic.boundedSavedStreams(streams, 10))
+    }
+
+    @Test
+    fun boundedSavedStreamsKeepsOnlyTheEarliestEntriesWhileIterating() {
+        val streams = (1..10_000).map { "stream-" + it.toString().padStart(5, '0') }.reversed().toSet()
+        val expected = (1..200).map { "stream-" + it.toString().padStart(5, '0') }.toSet()
+        assertEquals(expected, LibraryLogic.boundedSavedStreams(streams))
     }
 
     @Test
