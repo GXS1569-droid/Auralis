@@ -528,6 +528,22 @@ private fun EqualizerScreen(
                 Text("RESET FLAT", color = Color(0xFF8DEBFF))
             }
         }
+        val presets = listOf(
+            "Flat" to List(12) { 0f },
+            "Bass" to listOf(5f, 4f, 3f, 1.5f, 0f, -1f, -1f, 0f, 1f, 1.5f, 2f, 2f),
+            "Vocal" to listOf(-2f, -1f, 0f, 1f, 2f, 3f, 3f, 2f, 1f, 0f, -1f, -1f),
+            "Bright" to listOf(-1f, -1f, -1f, 0f, 1f, 1f, 2f, 3f, 3f, 2f, 2f, 1f),
+            "Warm" to listOf(3f, 2f, 1f, 1f, 0f, -1f, -1f, 0f, 1f, 1f, 0f, -1f)
+        )
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            presets.forEach { (name, values) ->
+                FilterChip(
+                    selected = gains == values,
+                    onClick = { onConfigChange(values, frequencies, qs, types, enabled) },
+                    label = { Text(name) }
+                )
+            }
+        }
         gains.forEachIndexed { index, gain ->
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(labels[index], color = Color(0xFFB8C2D8), fontSize = 11.sp, modifier = Modifier.width(34.dp))
