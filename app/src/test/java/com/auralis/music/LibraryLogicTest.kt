@@ -5,6 +5,20 @@ import org.junit.Test
 
 class LibraryLogicTest {
     @Test
+    fun visualizerBucketsCoverTheFullRangeAndStayInBounds() {
+        assertEquals(0, LibraryLogic.visualizerBucket(0, 240, 24))
+        assertEquals(23, LibraryLogic.visualizerBucket(239, 240, 24))
+        assertEquals(12, LibraryLogic.visualizerBucket(120, 240, 24))
+    }
+
+    @Test
+    fun visualizerBucketHandlesInvalidInputsAndClampsFrameIndex() {
+        assertEquals(0, LibraryLogic.visualizerBucket(0, 0, 24))
+        assertEquals(0, LibraryLogic.visualizerBucket(-3, 10, 24))
+        assertEquals(23, LibraryLogic.visualizerBucket(10, 10, 24))
+    }
+
+    @Test
     fun savedStreamMediaIdsAreStableNegativeAndNonZero() {
         val url = "https://example.com/audio.mp3"
         val first = LibraryLogic.streamMediaId(url)
