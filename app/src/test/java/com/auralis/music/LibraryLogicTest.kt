@@ -24,6 +24,21 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun mostPlayedRankingSortsByCountAndBreaksTiesById() {
+        assertEquals(
+            listOf("track-b", "track-a", "track-c"),
+            LibraryLogic.rankedMostPlayedIds(
+                mapOf("track-a" to 4, "track-b" to 7, "track-c" to 4, "unplayed" to 0, "" to 9)
+            )
+        )
+    }
+
+    @Test
+    fun mostPlayedRankingIgnoresNegativeAndZeroCounts() {
+        assertEquals(listOf("track-a"), LibraryLogic.rankedMostPlayedIds(mapOf("track-a" to 1, "track-b" to 0, "track-c" to -1)))
+    }
+
+    @Test
     fun playlistQueueFollowsLibraryOrder() {
         assertEquals(listOf("track-1", "track-3"),
             LibraryLogic.playlistQueue(listOf("track-1", "track-2", "track-3"), setOf("track-3", "track-1")))
