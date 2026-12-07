@@ -1,0 +1,47 @@
+# AURALIS implementation status
+
+This document tracks code-level scope separately from build and device verification.
+
+## Stage 1 — Stable foundation
+
+- MediaStore local music scanning and permission handling.
+- Media3 playback service and background media session.
+- Recent history, playlists and saved preferences.
+- Unit tests for recent-history and playlist queue logic.
+
+**Verification:** Stage 1 was built and its unit tests passed before it was merged to `main`. That result does not validate later feature-branch changes.
+
+## Stage 2 — Complete interface and library
+
+- Six main tabs: Home, Library, Player, Equalizer, Audio Lab and Settings.
+- Library views for Songs, Albums, Artists, Folders and Genres.
+- Selecting an album, artist, folder or genre queues that group.
+- Player queue overview, transport controls and playback progress.
+
+## Stage 3 — Advanced audio and playback
+
+- Existing 12-band parametric PCM EQ, compressor and Android bass/reverb/virtualizer effects.
+- EQ presets: Flat, Bass, Vocal, Bright and Warm.
+- Playback-speed controls from 0.75× to 2×, saved in preferences.
+- Actual DSP output remains dependent on the device audio path and must be tested on hardware.
+
+## Stage 4 — Music management
+
+- Custom playlists, recent history and persistent Favorites filter.
+- Per-track lyrics editor; lyrics are user-provided and saved locally.
+- Per-track title/artist/album overrides; these change AURALIS display metadata only and do not rewrite embedded audio-file tags.
+- Sleep timer options that pause playback while the activity process remains alive.
+
+## Stage 5 — Android integration and release readiness
+
+- MediaLibraryService exposes a paged local-song browse tree and title/artist/album search to compatible media browsers.
+- Media session notification tap-through, audio focus handling and pause-on-headset-disconnect.
+- Home-screen widget with app launch and play/pause controls.
+- Cleartext network traffic is disabled; the in-app stream form accepts HTTPS URLs only.
+
+## Remaining work and verification
+
+- Build and run unit tests for the current feature branch before merging.
+- Test Android Auto/media-browser browsing, widget actions, notification/lock-screen controls, Bluetooth/headset behavior and audio effects on real devices.
+- Embedded file-tag writing, custom album-art editing, visualizers and crossfade are not included in this batch.
+- A signed release build and store/distribution checks are still separate release tasks.
