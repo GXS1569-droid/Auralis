@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
     private var libraryMessage by mutableStateOf("Grant audio access to scan this device.")
     private var controller by mutableStateOf<MediaController?>(null)
     private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var pendingPlaybackAction: (() -> Unit)? = null
     private var pendingArtworkTrackId by mutableStateOf<Long?>(null)
     private var pendingMp3Export: Mp3ExportRequest? = null
     private val mp3ExportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("audio/mpeg")) { destination ->
@@ -160,6 +161,14 @@ class MainActivity : ComponentActivity() {
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) loadLocalTracks()
         else libraryMessage = "Audio permission was not granted. Enable it in Android settings to browse music."
+    }
+
+    private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        // Notification permission affects drawer visibility, not whether the user may play audio.
+        // Continue the action they explicitly requested even when permission is denied.
+        val continuePlayback = pendingPlaybackAction
+        pendingPlaybackAction = null
+        continuePlayback?.invoke()
     }
 
     private val artworkPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -797,6 +806,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun playTrack(index: Int, playlist: String? = null, selectedQueueIds: List<Long>? = null) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !preferences.getBoolean("notification_permission_prompted", false)
+        ) {
+            // Ask only in response to an explicit play action, never at app launch.
+            // A denial must not block playback; resume the requested action either way.
+            preferences.edit().putBoolean("notification_permission_prompted", true).apply()
+            pendingPlaybackAction = { playTrack(index, playlist, selectedQueueIds) }
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
         val player = controller ?: return
         val selectedTrack = tracks.getOrNull(index) ?: return
         val queueTracks = selectedQueueIds?.let { ids ->
