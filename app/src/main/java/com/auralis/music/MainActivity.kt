@@ -34,6 +34,9 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 
+private val LocalGlassAlpha = compositionLocalOf { 0.10f }
+private val LocalGlassRadius = compositionLocalOf { 22.dp }
+
 private data class LocalTrack(val id: Long, val title: String, val artist: String, val album: String, val uri: Uri)
 
 class MainActivity : ComponentActivity() {
@@ -47,6 +50,8 @@ class MainActivity : ComponentActivity() {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private val preferences by lazy { getSharedPreferences("auralis_preferences", MODE_PRIVATE) }
     private var eqGains by mutableStateOf(List(10) { index -> preferences.getFloat("eq_$index", 0f) })
+    private var glassAlpha by mutableFloatStateOf(preferences.getFloat("glass_alpha", 0.10f))
+    private var glassRadius by mutableFloatStateOf(preferences.getFloat("glass_radius", 22f))
 
     private val audioPermission get() =
         if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
@@ -82,6 +87,13 @@ class MainActivity : ComponentActivity() {
                     repeatMode = repeatMode,
                     onShuffle = { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } },
                     onRepeat = { controller?.let { it.repeatMode = if (it.repeatMode == Player.REPEAT_MODE_OFF) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF } },
+                    glassAlpha = glassAlpha,
+                    glassRadius = glassRadius,
+                    onGlassChange = { alpha, radius ->
+                        glassAlpha = alpha
+                        glassRadius = radius
+                        preferences.edit().putFloat("glass_alpha", alpha).putFloat("glass_radius", radius).apply()
+                    },
                     eqGains = eqGains,
                     onEqChange = { values ->
                         eqGains = values
@@ -177,10 +189,12 @@ private fun AuralisApp(
     tracks: List<LocalTrack>, currentTrack: LocalTrack?, isPlaying: Boolean, libraryMessage: String,
     onScan: () -> Unit, onPlay: (Int) -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit,
     shuffleEnabled: Boolean, repeatMode: Int, onShuffle: () -> Unit, onRepeat: () -> Unit,
+    glassAlpha: Float, glassRadius: Float, onGlassChange: (Float, Float) -> Unit,
     eqGains: List<Float>, onEqChange: (List<Float>) -> Unit
 ) {
     var selectedTab by remember { mutableStateOf(AuralisTab.HOME) }
     val background = Brush.verticalGradient(listOf(Color(0xFF17233B), Color(0xFF101522), Color(0xFF241A35)))
+    CompositionLocalProvider(LocalGlassAlpha provides glassAlpha, LocalGlassRadius provides glassRadius.dp) {
     Surface(Modifier.fillMaxSize(), color = Color(0xFF101522)) {
         Column(Modifier.fillMaxSize().background(background).padding(18.dp)) {
             Text("AURALIS", color = Color.White, fontSize = 28.sp)
@@ -199,7 +213,7 @@ private fun AuralisApp(
                     AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size)
                     AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay)
                     AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, onEqChange)
-                    AuralisTab.CUSTOMIZE -> CustomizeScreen()
+                    AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, onGlassChange)
                 }
             }
             GlassPanel {
@@ -214,6 +228,7 @@ private fun AuralisApp(
                 }
             }
         }
+    }
     }
 }
 
@@ -300,20 +315,22 @@ private fun AudioLabScreen(eqGains: List<Float>, onEqChange: (List<Float>) -> Un
 }
 
 @Composable
-private fun CustomizeScreen() {
-    var glass by remember { mutableFloatStateOf(0.65f) }
+private fun CustomizeScreen(glassAlpha: Float, glassRadius: Float, onChange: (Float, Float) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Customize", color = Color.White, fontSize = 22.sp)
         GlassPanel {
             Text("Glass transparency", color = Color.White)
-            Slider(value = glass, onValueChange = { glass = it })
-            Text("Full layout editing and saved preferences planned.", color = Color(0xFFB9C5DD))
+            Text("Glass opacity", color = Color(0xFFB9C5DD), fontSize = 12.sp)
+            Slider(value = glassAlpha, onValueChange = { onChange(it, glassRadius) }, valueRange = 0.04f..0.24f)
+            Text("Panel corner radius", color = Color(0xFFB9C5DD), fontSize = 12.sp)
+            Slider(value = glassRadius, onValueChange = { onChange(glassAlpha, it) }, valueRange = 10f..32f)
+            Text("These appearance settings are saved on this device and apply live across panels.", color = Color(0xFFB9C5DD))
         }
     }
 }
 
 @Composable
 private fun GlassPanel(content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().background(Color.White.copy(alpha = 0.10f), RoundedCornerShape(22.dp)).padding(16.dp),
+    Column(Modifier.fillMaxWidth().background(Color.White.copy(alpha = LocalGlassAlpha.current), RoundedCornerShape(LocalGlassRadius.current)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp), content = { content() })
 }
