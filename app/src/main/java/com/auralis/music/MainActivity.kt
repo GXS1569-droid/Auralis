@@ -93,13 +93,13 @@ class MainActivity : ComponentActivity() {
                 if (mimeType != "audio/mpeg" && !looksLikeMp3) {
                     libraryMessage = "Embedded tag export currently supports MP3 audio files only."
                 } else {
+                    val artworkBytes = request.track.artworkUri?.let(::readArtworkBytes)
+                    val artworkMimeType = request.track.artworkUri?.let(contentResolver::getType)
                     val source = contentResolver.openInputStream(request.track.uri)
                         ?: throw IllegalStateException("The source audio file could not be opened.")
                     val output = contentResolver.openOutputStream(destination, "w")
                         ?: throw IllegalStateException("The destination file could not be created.")
                     source.use { input -> output.use { stream ->
-                        val artworkBytes = request.track.artworkUri?.let(::readArtworkBytes)
-                        val artworkMimeType = request.track.artworkUri?.let(contentResolver::getType)
                         Mp3Id3TagWriter.writeTaggedCopy(
                             input, stream, request.title, request.artist, request.album,
                             artworkBytes, artworkMimeType
