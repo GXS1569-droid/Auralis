@@ -21,7 +21,7 @@ This document tracks code-level scope separately from build and device verificat
 ## Stage 3 — Advanced audio and playback
 
 - Existing 12-band parametric PCM EQ, compressor and Android bass/reverb/virtualizer effects.
-- EQ presets: Flat, Bass, Vocal, Bright and Warm.
+- EQ presets: Flat, Bass, Vocal, Bright and Warm; each of the 12 bands can be independently enabled or bypassed.
 - Playback-speed controls from 0.75× to 2×, saved in preferences.
 - Actual DSP output remains dependent on the device audio path and must be tested on hardware.
 
