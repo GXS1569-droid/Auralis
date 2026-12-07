@@ -324,6 +324,15 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun folderPathsAreDistinctSortedAndBounded() {
+        assertEquals(
+            listOf("Music/A/", "Music/B/"),
+            LibraryLogic.boundedFolderPaths(listOf("Music/B/", "Music/A/", "Music/A/", "", "x".repeat(8_193)))
+        )
+        assertEquals(emptyList<String>(), LibraryLogic.boundedFolderPaths(listOf("Music/"), maximumItems = 0))
+    }
+
+    @Test
     fun playlistNamesAreTrimmedDeduplicatedAndBounded() {
         assertEquals(
             listOf("Alpha", "Beta"),
