@@ -3,6 +3,9 @@ package com.auralis.music
 internal data class TimedLyricLine(val timestampMs: Long, val text: String)
 
 internal object LibraryLogic {
+    fun completePcmFrameCount(byteCount: Int, bytesPerFrame: Int): Int =
+        if (byteCount <= 0 || bytesPerFrame <= 0) 0 else byteCount / bytesPerFrame
+
     fun visualizerBucket(frameIndex: Int, frameCount: Int, bandCount: Int = ParametricEqAudioProcessor.VISUALIZER_BANDS): Int {
         if (frameCount <= 0 || bandCount <= 0) return 0
         if (frameIndex >= frameCount) return bandCount - 1
