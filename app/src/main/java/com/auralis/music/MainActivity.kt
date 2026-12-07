@@ -620,7 +620,7 @@ private fun AudioLabScreen(
                         Slider(modifier = Modifier.weight(1f), value = eqGains[index],
                             onValueChange = { value -> onEqConfigChange(eqGains.toMutableList().also { it[index] = value }, eqFrequencies, eqQs, eqTypes, eqEnabled) },
                             valueRange = -12f..12f)
-                        Text("\${eqGains[index].toInt()} dB", color = Color.White, fontSize = 10.sp, modifier = Modifier.width(42.dp))
+                        Text("${eqGains[index].toInt()} dB", color = Color.White, fontSize = 10.sp, modifier = Modifier.width(42.dp))
                     }
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Text("Q", color = Color(0xFFB9C5DD), fontSize = 10.sp, modifier = Modifier.width(40.dp))
@@ -641,19 +641,14 @@ private fun AudioLabScreen(
             Text("Amount: ${(compressorStrength * 100).toInt()}% • fixed -18 dB threshold", color = Color(0xFFB9C5DD), fontSize = 11.sp)
         }
         GlassPanel {
-            Text("Compressor", color = Color.White)
-            Slider(value = compressorStrength, onValueChange = onCompressorChange, valueRange = 0f..1f)
-            Text("Amount: ${(compressorStrength * 100).toInt()}% • fixed -18 dB threshold", color = Color(0xFFB9C5DD), fontSize = 11.sp)
-        }
-        GlassPanel {
             Text("Bass boost", color = Color.White)
             Slider(value = bassStrength, onValueChange = { onEffectsChange(it, virtualizerStrength, reverbPreset) }, valueRange = 0f..1f)
-            Text("\${(bassStrength * 100).toInt()}%", color = Color(0xFFB9C5DD), fontSize = 11.sp)
+            Text("${(bassStrength * 100).toInt()}%", color = Color(0xFFB9C5DD), fontSize = 11.sp)
         }
         GlassPanel {
             Text("Stereo widening", color = Color.White)
             Slider(value = virtualizerStrength, onValueChange = { onEffectsChange(bassStrength, it, reverbPreset) }, valueRange = 0f..1f)
-            Text("\${(virtualizerStrength * 100).toInt()}%", color = Color(0xFFB9C5DD), fontSize = 11.sp)
+            Text("${(virtualizerStrength * 100).toInt()}%", color = Color(0xFFB9C5DD), fontSize = 11.sp)
         }
         GlassPanel {
             Text("Preset reverb", color = Color.White)
