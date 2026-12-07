@@ -24,7 +24,7 @@ This document tracks code-level scope separately from build and device verificat
 - 12-band parametric PCM EQ with frequency, gain, Q, filter-type and individual band bypass controls; compressor and Android bass/reverb/virtualizer effects.
 - EQ presets: Flat, Bass, Vocal, Bright and Warm; each of the 12 bands can be independently enabled or bypassed.
 - Playback-speed controls from 0.75× to 2×, saved in preferences.
-- Audio Lab includes a 24-bar live visualizer fed by PCM samples inside the playback audio processor; low-rate package-scoped updates reach the UI without requesting microphone permission.
+- Audio Lab includes a 24-bar live visualizer fed by PCM samples inside the playback audio processor; low-rate package-scoped updates reach the UI without requesting microphone permission. PCM processing now calculates complete frame boundaries and preserves any incomplete trailing bytes instead of reading beyond the buffer.
 - Actual DSP output remains dependent on the device audio path and must be tested on hardware. True crossfade is not implemented.
 
 ## Stage 4 — Music management
@@ -40,7 +40,7 @@ This document tracks code-level scope separately from build and device verificat
 - MediaLibraryService exposes a paged Songs/Albums/Artists/Genres/Folders/Playlists/Favorites/Recently played/Most played browse hierarchy, title/artist/album search, media-ID resolution and saved-queue playback resumption to compatible media browsers. Favorites and recent items are derived from the same saved IDs used by the in-app library; Most played is ranked by persisted track-start counts. Folder entries use MediaStore relative paths on Android 10+ and file paths on older supported versions. Saved playlists expose their current track membership to compatible media browsers. Browser search, media-item resolution and playback-resumption callbacks now complete their futures with empty/error results on failures instead of leaving pending requests unresolved.
 - Android Auto media-app descriptor and media-browser search metadata are declared in the manifest/resources.
 - Media browsers receive the app's saved title, artist, album and artwork overrides.
-- Saved HTTPS streams are also listed for compatible media browsers, including when local audio permission has not been granted.
+- Saved HTTPS streams are also listed for compatible media browsers, including when local audio permission has not been granted; their stable negative media IDs use a 64-bit FNV-1a hash to reduce collisions between different stream URLs.
 - Media3 media-button receiver is registered for system and headset resumption requests.
 - Shuffle, repeat and playback speed are restored during media-session resumption.
 - Media session notification tap-through, audio focus handling and pause-on-headset-disconnect.
