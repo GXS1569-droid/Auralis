@@ -27,6 +27,20 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun selectedGroupQueuePreservesGroupOrderAndDropsMissingIds() {
+        assertEquals(listOf("track-3", "track-1"),
+            LibraryLogic.selectedQueue(
+                listOf("track-1", "track-2", "track-3"),
+                listOf("track-3", "missing", "track-1", "track-3")
+            ))
+    }
+
+    @Test
+    fun emptySelectedGroupProducesEmptyQueue() {
+        assertEquals(emptyList<String>(), LibraryLogic.selectedQueue(listOf("a", "b"), emptyList()))
+    }
+
+    @Test
     fun emptyPlaylistProducesEmptyQueue() {
         assertEquals(emptyList<String>(), LibraryLogic.playlistQueue(listOf("a", "b"), emptySet()))
     }
