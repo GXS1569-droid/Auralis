@@ -101,21 +101,18 @@ class MusicPlaybackService : MediaLibraryService() {
 
     private val playerListener = object : Player.Listener {
         override fun onAudioSessionIdChanged(audioSessionId: Int) { attachEffects(audioSessionId) }
-        override fun onIsPlayingChanged(isPlaying: Boolean) { if (!isPlaying) persistPlaybackState() }
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            persistPlaybackState()
+            getSharedPreferences("auralis_preferences", MODE_PRIVATE).edit().putBoolean("widget_is_playing", isPlaying).apply()
+            refreshWidget()
+        }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val title = mediaItem?.mediaMetadata?.title?.toString() ?: return
             persistPlaybackState(resetPosition = true)
             getSharedPreferences("auralis_preferences", MODE_PRIVATE).edit()
                 .putString("widget_track_title", title).apply()
-            val manager = AppWidgetManager.getInstance(this@MusicPlaybackService)
-            val component = ComponentName(this@MusicPlaybackService, AuralisWidgetProvider::class.java)
-            val ids = manager.getAppWidgetIds(component)
-            if (ids.isNotEmpty()) {
-                sendBroadcast(Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
-                    .setComponent(component)
-                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids))
-            }
+            refreshWidget()
         }
     }
 
@@ -306,6 +303,17 @@ class MusicPlaybackService : MediaLibraryService() {
                 resultFuture.set(LibraryResult.ofItemList(ImmutableList.copyOf(pageItems), params))
             }
             return resultFuture
+        }
+    }
+
+    private fun refreshWidget() {
+        val manager = AppWidgetManager.getInstance(this)
+        val component = ComponentName(this, AuralisWidgetProvider::class.java)
+        val ids = manager.getAppWidgetIds(component)
+        if (ids.isNotEmpty()) {
+            sendBroadcast(Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+                .setComponent(component)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids))
         }
     }
 
