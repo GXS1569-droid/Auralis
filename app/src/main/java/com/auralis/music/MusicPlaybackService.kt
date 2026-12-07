@@ -207,8 +207,12 @@ class MusicPlaybackService : MediaLibraryService() {
             persistPlaybackState(resetPosition = true)
             val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
             val playCountKey = "track_play_count_${item.mediaId}"
+            val recentIds = preferences.getString("recent_track_ids", "")
+                .orEmpty().split(',').filter(String::isNotBlank)
+            val updatedRecentIds = LibraryLogic.updatedRecentIds(item.mediaId, recentIds)
             preferences.edit()
                 .putInt(playCountKey, (preferences.getInt(playCountKey, 0).toLong() + 1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+                .putString("recent_track_ids", updatedRecentIds.joinToString(","))
                 .putString("widget_track_title", title)
                 .apply()
             refreshWidget()
