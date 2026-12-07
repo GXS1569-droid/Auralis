@@ -32,7 +32,7 @@ This document tracks code-level scope separately from build and device verificat
 - Per-track lyrics editor; user-supplied LRC-style timestamps are highlighted during playback and can be tapped to seek; plain-text lyrics remain supported.
 - Per-track title/artist/album overrides; these change AURALIS display metadata only and do not rewrite embedded audio-file tags.
 - Per-track custom artwork picker with persisted document URI access.
-- 15/30/45/60-minute sleep timer owned by the playback service, with a persisted deadline and UI reset notification.
+- 15/30/45/60-minute sleep timer owned by the playback service, with a persisted deadline, restoration of the remaining duration when the service restarts, and a UI reset notification. The timer cannot fire while Android has fully stopped the service process; this is not an exact-alarm guarantee.
 
 ## Stage 5 — Android integration and release readiness
 
