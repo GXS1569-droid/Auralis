@@ -45,6 +45,25 @@ class LibraryLogicTest {
         assertEquals(emptyList<String>(), LibraryLogic.playlistQueue(listOf("a", "b"), emptySet()))
     }
     @Test
+    fun removingUpcomingQueueItemKeepsCurrentAndOtherItems() {
+        assertEquals(listOf("a", "b", "d"),
+            LibraryLogic.removeUpcomingQueueItem(listOf("a", "b", "c", "d"), 2, 1))
+    }
+
+    @Test
+    fun cannotRemoveCurrentOrEarlierQueueItem() {
+        val queue = listOf("a", "b", "c")
+        assertEquals(queue, LibraryLogic.removeUpcomingQueueItem(queue, 1, 1))
+        assertEquals(queue, LibraryLogic.removeUpcomingQueueItem(queue, 0, 1))
+    }
+
+    @Test
+    fun outOfRangeQueueRemovalIsIgnored() {
+        val queue = listOf("a", "b")
+        assertEquals(queue, LibraryLogic.removeUpcomingQueueItem(queue, 5, 0))
+    }
+
+    @Test
     fun blankRecentTrackDoesNotChangeHistory() {
         assertEquals(listOf("a", "b"), LibraryLogic.updatedRecentIds(" ", listOf("a", "b")))
     }
