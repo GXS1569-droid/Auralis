@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
     private val tracks = mutableStateListOf<LocalTrack>()
     private val onlineTracks = mutableStateListOf<LocalTrack>()
     private var currentTrack by mutableStateOf<LocalTrack?>(null)
+    private var currentLyrics by mutableStateOf("")
     private var playbackQueue by mutableStateOf<List<LocalTrack>>(emptyList())
     private var isPlaying by mutableStateOf(false)
     private var positionMs by mutableLongStateOf(0L)
@@ -116,6 +117,7 @@ class MainActivity : ComponentActivity() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val track = mediaItem?.mediaId?.toLongOrNull()?.let { id -> tracks.firstOrNull { it.id == id } }
             currentTrack = track
+            currentLyrics = mediaItem?.mediaId?.let { preferences.getString("lyrics_$it", "") }.orEmpty()
             track?.let { recordRecentTrack(it) }
         }
     }
@@ -167,6 +169,13 @@ class MainActivity : ComponentActivity() {
                     positionMs = positionMs,
                     durationMs = durationMs,
                     queueTracks = playbackQueue,
+                    lyricsText = currentLyrics,
+                    onSaveLyrics = { value ->
+                        currentTrack?.let { track ->
+                            preferences.edit().putString("lyrics_${track.id}", value).apply()
+                            currentLyrics = value
+                        }
+                    },
                     playbackSpeed = playbackSpeed,
                     onPlaybackSpeedChange = { speed ->
                         playbackSpeed = speed
@@ -275,6 +284,7 @@ class MainActivity : ComponentActivity() {
                 currentTrack = connectedController.currentMediaItem?.mediaId?.toLongOrNull()?.let { id ->
                     tracks.firstOrNull { it.id == id }
                 }
+                currentLyrics = connectedController.currentMediaItem?.mediaId?.let { preferences.getString("lyrics_$it", "") }.orEmpty()
                 sendEqToService()
                 sendAudioEffectsToService()
             } catch (_: Exception) {
@@ -475,6 +485,7 @@ private fun PlayerScreen(
     track: LocalTrack?, isPlaying: Boolean, positionMs: Long, durationMs: Long,
     onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit, onSeek: (Long) -> Unit,
     queueTracks: List<LocalTrack>, playbackSpeed: Float, onPlaybackSpeedChange: (Float) -> Unit,
+    lyricsText: String, onSaveLyrics: (String) -> Unit,
     shuffleEnabled: Boolean, repeatMode: Int, onShuffle: () -> Unit, onRepeat: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
@@ -509,6 +520,44 @@ private fun PlayerScreen(
                 FilterChip(selected = playbackSpeed == speed, onClick = { onPlaybackSpeedChange(speed) },
                     label = { Text(String.format(java.util.Locale.US, "%.2fx", speed)) })
             }
+        }
+        var showLyricsEditor by remember { mutableStateOf(false) }
+        var lyricsDraft by remember(lyricsText) { mutableStateOf(lyricsText) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text("LYRICS", color = Color(0xFF8DEBFF), fontSize = 11.sp, letterSpacing = 1.5.sp)
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { lyricsDraft = lyricsText; showLyricsEditor = true }) {
+                Text(if (lyricsText.isBlank()) "ADD LYRICS" else "EDIT LYRICS", color = Color(0xFF8DEBFF))
+            }
+        }
+        if (lyricsText.isBlank()) {
+            Text("Add synced or plain-text lyrics for this track. Lyrics are saved on this device.",
+                color = Color(0xFF9DA9C2), fontSize = 11.sp)
+        } else {
+            GlassPanel {
+                Text(lyricsText, color = Color(0xFFE4EAF5), fontSize = 13.sp)
+            }
+        }
+        if (showLyricsEditor) {
+            AlertDialog(
+                onDismissRequest = { showLyricsEditor = false },
+                title = { Text("Track lyrics") },
+                text = {
+                    OutlinedTextField(
+                        value = lyricsDraft,
+                        onValueChange = { lyricsDraft = it },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp),
+                        placeholder = { Text("Paste or type lyrics you have permission to store…") },
+                        minLines = 6
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { onSaveLyrics(lyricsDraft); showLyricsEditor = false }) { Text("Save") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showLyricsEditor = false }) { Text("Cancel") }
+                }
+            )
         }
         Spacer(Modifier.height(24.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -589,6 +638,7 @@ private fun AuralisApp(
     onScan: () -> Unit, onPlay: (Int, String?) -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit,
     positionMs: Long, durationMs: Long, onProgressTick: () -> Unit, onSeek: (Long) -> Unit,
     queueTracks: List<LocalTrack>, playbackSpeed: Float, onPlaybackSpeedChange: (Float) -> Unit,
+    lyricsText: String, onSaveLyrics: (String) -> Unit,
     playlistNames: List<String>, playlistContents: Map<String, Set<String>>, onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit, onAddStream: (String, String) -> Boolean,
     recentTracks: List<LocalTrack>,
     shuffleEnabled: Boolean, repeatMode: Int, onShuffle: () -> Unit, onRepeat: () -> Unit,
@@ -672,7 +722,7 @@ private fun AuralisApp(
                     when (selectedTab) {
                         AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard, homeCardOrder)
                         AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, onCreatePlaylist, onAddToPlaylist, onAddStream)
-                        AuralisTab.PLAYER -> PlayerScreen(currentTrack, isPlaying, positionMs, durationMs, onToggle, onNext, onPrevious, onSeek, queueTracks, playbackSpeed, onPlaybackSpeedChange, shuffleEnabled, repeatMode, onShuffle, onRepeat)
+                        AuralisTab.PLAYER -> PlayerScreen(currentTrack, isPlaying, positionMs, durationMs, onToggle, onNext, onPrevious, onSeek, queueTracks, playbackSpeed, onPlaybackSpeedChange, lyricsText, onSaveLyrics, shuffleEnabled, repeatMode, onShuffle, onRepeat)
                         AuralisTab.EQUALIZER -> EqualizerScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, onEqConfigChange)
                         AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, compressorStrength, onCompressorChange, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
                         AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, panelSpacing, showArtworkCard, showRecentCard, homeCardOrder, tabOrder, onGlassChange, onPanelSpacingChange, onCardVisibilityChange, onHomeCardOrderChange, onTabOrderChange)
