@@ -216,11 +216,11 @@ class MusicPlaybackService : MediaLibraryService() {
                         }
                         parentId == MOST_PLAYED_ID -> {
                             val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
-                            songs.sortedByDescending { item ->
-                                preferences.getInt("track_play_count_${item.mediaId}", 0)
-                            }.filter { item ->
-                                preferences.getInt("track_play_count_${item.mediaId}", 0) > 0
+                            val counts = songs.associate { item ->
+                                item.mediaId to preferences.getInt("track_play_count_${item.mediaId}", 0)
                             }
+                            val songsById = songs.associateBy { it.mediaId }
+                            LibraryLogic.rankedMostPlayedIds(counts).mapNotNull(songsById::get)
                         }
                         parentId == PLAYLISTS_ID -> {
                             val names = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
