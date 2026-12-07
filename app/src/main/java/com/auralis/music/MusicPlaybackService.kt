@@ -183,11 +183,13 @@ class MusicPlaybackService : MediaLibraryService() {
                     .split(",").filter { it.isNotBlank() }
                 val restoredQueue = savedQueueIds.mapNotNull { itemsById[it] }
                 val lastMediaId = preferences.getString("last_media_id", null)
-                val startIndex = restoredQueue.indexOfFirst { it.mediaId == lastMediaId }
-                    .takeIf { it >= 0 } ?: preferences.getInt("last_queue_index", 0).coerceIn(0, (restoredQueue.size - 1).coerceAtLeast(0))
-                val queue = if (restoredQueue.isNotEmpty()) restoredQueue else {
+                val queue = if (restoredQueue.isNotEmpty() && restoredQueue.any { it.mediaId == lastMediaId }) {
+                    restoredQueue
+                } else {
                     listOfNotNull(lastMediaId?.let { itemsById[it] })
                 }
+                val startIndex = queue.indexOfFirst { it.mediaId == lastMediaId }
+                    .takeIf { it >= 0 } ?: preferences.getInt("last_queue_index", 0).coerceIn(0, (queue.size - 1).coerceAtLeast(0))
                 if (queue.isNotEmpty()) {
                     val safeStartIndex = startIndex.coerceIn(0, queue.lastIndex)
                     val lastPosition = if (isForPlayback) preferences.getLong("last_position_ms", 0L).coerceAtLeast(0L) else 0L
