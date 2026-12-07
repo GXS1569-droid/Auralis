@@ -1,6 +1,8 @@
 package com.auralis.music
 
 import android.Manifest
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -11,6 +13,7 @@ import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -25,8 +28,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -38,7 +45,7 @@ import com.google.common.util.concurrent.ListenableFuture
 private val LocalGlassAlpha = compositionLocalOf { 0.10f }
 private val LocalGlassRadius = compositionLocalOf { 22.dp }
 
-private data class LocalTrack(val id: Long, val title: String, val artist: String, val album: String, val uri: Uri)
+private data class LocalTrack(val id: Long, val title: String, val artist: String, val album: String, val artworkUri: Uri?, val uri: Uri)
 
 class MainActivity : ComponentActivity() {
     private val tracks = mutableStateListOf<LocalTrack>()
@@ -146,7 +153,7 @@ class MainActivity : ComponentActivity() {
 
     private fun loadLocalTracks() {
         val result = mutableListOf<LocalTrack>()
-        val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM)
+        val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.ALBUM_ID)
         contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection,
             "${MediaStore.Audio.Media.IS_MUSIC} != 0", null,
             "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC")?.use { cursor ->
@@ -154,11 +161,13 @@ class MainActivity : ComponentActivity() {
             val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
             val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
             val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+            val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idCol)
                 result += LocalTrack(id, cursor.getString(titleCol) ?: "Unknown title",
                     cursor.getString(artistCol)?.takeUnless { it == "<unknown>" } ?: "Unknown artist",
                     cursor.getString(albumCol) ?: "Unknown album",
+                    cursor.getLong(albumIdCol).takeIf { it > 0 }?.let { Uri.parse("content://media/external/audio/albumart/$it") },
                     Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString()))
             }
         }
@@ -246,8 +255,13 @@ private fun AuralisApp(
                 }
             }
             GlassPanel {
-                Text(currentTrack?.title ?: "Nothing playing", color = Color.White)
-                Text(currentTrack?.artist ?: "Choose a song from Library", color = Color(0xFFB9C5DD), fontSize = 12.sp)
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AlbumArtwork(currentTrack?.artworkUri, Modifier.size(52.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(currentTrack?.title ?: "Nothing playing", color = Color.White)
+                        Text(currentTrack?.artist ?: "Choose a song from Library", color = Color(0xFFB9C5DD), fontSize = 12.sp)
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = onPrevious) { Text("Previous") }
                     Button(onClick = onToggle) { Text(if (isPlaying) "Pause" else "Play") }
@@ -272,6 +286,11 @@ private fun HomeScreen(currentTrack: LocalTrack?, count: Int, recentTracks: List
             Text("Your music", color = Color.White, fontSize = 18.sp)
             Text("$count local tracks available", color = Color(0xFFB9C5DD))
             Text(currentTrack?.let { "Selected: ${it.title}" } ?: "Open Library to start listening.", color = Color(0xFFB9C5DD))
+            if (currentTrack != null) {
+                AlbumArtwork(currentTrack.artworkUri, Modifier.fillMaxWidth().height(190.dp))
+                Text(currentTrack.title, color = Color.White, fontSize = 18.sp)
+                Text(currentTrack.artist, color = Color(0xFFB9C5DD))
+            }
         }
         GlassPanel {
             Text("Recently played", color = Color.White, fontSize = 18.sp)
@@ -383,6 +402,29 @@ private fun CustomizeScreen(glassAlpha: Float, glassRadius: Float, onChange: (Fl
             Text("Panel corner radius", color = Color(0xFFB9C5DD), fontSize = 12.sp)
             Slider(value = glassRadius, onValueChange = { onChange(glassAlpha, it) }, valueRange = 10f..32f)
             Text("These appearance settings are saved on this device and apply live across panels.", color = Color(0xFFB9C5DD))
+        }
+    }
+}
+
+@Composable
+private fun AlbumArtwork(uri: Uri?, modifier: Modifier = Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val bitmap by produceState<Bitmap?>(initialValue = null, key1 = uri) {
+        value = if (uri == null) null else withContext(Dispatchers.IO) {
+            try {
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+    if (bitmap != null) {
+        Image(bitmap = bitmap!!.asImageBitmap(), contentDescription = "Album artwork",
+            modifier = modifier, contentScale = ContentScale.Crop)
+    } else {
+        Box(modifier.background(Color(0xFF293750), RoundedCornerShape(18.dp)),
+            contentAlignment = androidx.compose.ui.Alignment.Center) {
+            Text("♪", color = Color(0xFFD0D9EA), fontSize = 34.sp)
         }
     }
 }
