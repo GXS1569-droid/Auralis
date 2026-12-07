@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets
  * The original source stream is never modified.
  */
 internal object Mp3Id3TagWriter {
+    private const val MAX_EXISTING_TAG_SIZE = 256 * 1024 * 1024
     fun writeTaggedCopy(
         source: InputStream,
         destination: OutputStream,
@@ -34,7 +35,10 @@ internal object Mp3Id3TagWriter {
         if (!hasId3Header) {
             if (headerBytes > 0) destination.write(header, 0, headerBytes)
         } else {
+            val majorVersion = header[3].toInt() and 0xFF
+            require(majorVersion in 2..4) { "Unsupported ID3 version: 2.$majorVersion" }
             val oldTagSize = decodeSynchsafe(header, 6)
+            require(oldTagSize in 0..MAX_EXISTING_TAG_SIZE) { "Existing ID3 tag size is invalid." }
             skipFully(input, oldTagSize.toLong())
         }
 
@@ -93,7 +97,9 @@ internal object Mp3Id3TagWriter {
             if (skipped > 0L) {
                 remaining -= skipped
             } else {
-                if (input.read() < 0) break
+                if (input.read() < 0) {
+                    throw IllegalArgumentException("The existing ID3 tag is truncated.")
+                }
                 remaining--
             }
         }
