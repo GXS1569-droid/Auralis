@@ -2,6 +2,7 @@ package com.auralis.music
 
 import android.Manifest
 import android.content.ComponentName
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -13,6 +14,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +43,8 @@ class MainActivity : ComponentActivity() {
     private var libraryMessage by mutableStateOf("Grant audio access to scan this device.")
     private var controller by mutableStateOf<MediaController?>(null)
     private var controllerFuture: ListenableFuture<MediaController>? = null
+    private val preferences by lazy { getSharedPreferences("auralis_preferences", MODE_PRIVATE) }
+    private var eqGains by mutableStateOf(List(10) { index -> preferences.getFloat("eq_$index", 0f) })
 
     private val audioPermission get() =
         if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
@@ -68,7 +73,13 @@ class MainActivity : ComponentActivity() {
                     onPlay = { playTrack(it) },
                     onToggle = { controller?.let { if (it.isPlaying) it.pause() else it.play() } },
                     onNext = { controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() } },
-                    onPrevious = { controller?.let { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() } }
+                    onPrevious = { controller?.let { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() } },
+                    eqGains = eqGains,
+                    onEqChange = { values ->
+                        eqGains = values
+                        values.forEachIndexed { index, value -> preferences.edit().putFloat("eq_$index", value).apply() }
+                        sendEqToService()
+                    }
                 )
             }
         }
@@ -84,10 +95,16 @@ class MainActivity : ComponentActivity() {
                 controller?.addListener(playerListener)
                 isPlaying = controller?.isPlaying == true
                 currentTrack = controller?.currentMediaItemIndex?.let { tracks.getOrNull(it) }
+                sendEqToService()
             } catch (_: Exception) {
                 libraryMessage = "Playback service could not connect. Restart the app and try again."
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun sendEqToService() {
+        sendBroadcast(Intent(MusicPlaybackService.ACTION_EQ_CHANGED).setPackage(packageName)
+            .putExtra(MusicPlaybackService.EXTRA_EQ_GAINS, eqGains.toFloatArray()))
     }
 
     private fun hasAudioPermission() =
@@ -148,7 +165,8 @@ private enum class AuralisTab(val label: String) { HOME("Home"), LIBRARY("Librar
 @Composable
 private fun AuralisApp(
     tracks: List<LocalTrack>, currentTrack: LocalTrack?, isPlaying: Boolean, libraryMessage: String,
-    onScan: () -> Unit, onPlay: (Int) -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit
+    onScan: () -> Unit, onPlay: (Int) -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit,
+    eqGains: List<Float>, onEqChange: (List<Float>) -> Unit
 ) {
     var selectedTab by remember { mutableStateOf(AuralisTab.HOME) }
     val background = Brush.verticalGradient(listOf(Color(0xFF17233B), Color(0xFF101522), Color(0xFF241A35)))
@@ -169,7 +187,7 @@ private fun AuralisApp(
                 when (selectedTab) {
                     AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size)
                     AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay)
-                    AuralisTab.AUDIO_LAB -> AudioLabScreen()
+                    AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, onEqChange)
                     AuralisTab.CUSTOMIZE -> CustomizeScreen()
                 }
             }
@@ -222,26 +240,53 @@ private fun LibraryScreen(tracks: List<LocalTrack>, message: String, onScan: () 
 }
 
 @Composable
-private fun AudioLabScreen() {
-    var eq by remember { mutableFloatStateOf(0f) }
-    var tone by remember { mutableFloatStateOf(0f) }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+private fun AudioLabScreen(eqGains: List<Float>, onEqChange: (List<Float>) -> Unit) {
+    val frequencies = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
+    var enabled by remember { mutableStateOf(true) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Audio Lab", color = Color.White, fontSize = 22.sp)
-        Text("DSP is not connected to playback yet.", color = Color(0xFFD0D9EA), fontSize = 12.sp)
+        Text("System graphic equalizer • saved on this device", color = Color(0xFFD0D9EA), fontSize = 12.sp)
         GlassPanel {
-            Text("12-band graphic EQ", color = Color.White)
-            Slider(value = eq, onValueChange = { eq = it }, valueRange = -1f..1f)
-            Text("12 frequency bands planned", color = Color(0xFFB9C5DD))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("10-band graphic EQ", color = Color.White)
+                Switch(checked = enabled, onCheckedChange = { enabled = it
+                    onEqChange(if (it) eqGains else List(10) { 0f })
+                })
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf("Flat", "Bass", "Vocal", "Treble").forEach { preset ->
+                    TextButton(onClick = {
+                        val values = when (preset) {
+                            "Bass" -> listOf(5f, 4f, 3f, 1f, 0f, 0f, 0f, 1f, 2f, 2f)
+                            "Vocal" -> listOf(-2f, -1f, 0f, 2f, 3f, 3f, 2f, 1f, 0f, -1f)
+                            "Treble" -> listOf(2f, 1f, 0f, 0f, -1f, 0f, 2f, 3f, 4f, 4f)
+                            else -> List(10) { 0f }
+                        }
+                        enabled = true
+                        onEqChange(values)
+                    }) { Text(preset, fontSize = 11.sp) }
+                }
+            }
+            frequencies.forEachIndexed { index, frequency ->
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(frequency, color = Color(0xFFB9C5DD), fontSize = 10.sp, modifier = Modifier.width(34.dp))
+                    Slider(
+                        modifier = Modifier.weight(1f),
+                        value = eqGains[index],
+                        enabled = enabled,
+                        onValueChange = { value -> onEqChange(eqGains.toMutableList().also { it[index] = value }) },
+                        valueRange = -10f..10f
+                    )
+                    Text("${eqGains[index].toInt()} dB", color = Color.White, fontSize = 10.sp, modifier = Modifier.width(42.dp))
+                }
+            }
+            Text("Available bands and frequency response depend on the Android device's audio-effect implementation.",
+                color = Color(0xFFB9C5DD), fontSize = 11.sp)
         }
         GlassPanel {
-            Text("12-band parametric EQ", color = Color.White)
-            Text("Peaking, low/high shelf, low-pass, band-pass and notch filters.", color = Color(0xFFB9C5DD))
-            Text("Frequency, gain, Q and per-band bypass planned.", color = Color(0xFFB9C5DD))
-        }
-        GlassPanel {
-            Text("Tone control", color = Color.White)
-            Slider(value = tone, onValueChange = { tone = it }, valueRange = -1f..1f)
-            Text("Effects, reverb and compressor planned.", color = Color(0xFFB9C5DD))
+            Text("Parametric EQ & studio effects", color = Color.White)
+            Text("Per-band frequency, Q, filter types, reverb and compression are not yet implemented. This panel stays marked as planned until a dedicated DSP chain is integrated.",
+                color = Color(0xFFB9C5DD), fontSize = 12.sp)
         }
     }
 }
