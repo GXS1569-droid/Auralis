@@ -147,6 +147,13 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun preferenceStringSetsAreBoundedAndRejectInvalidEntries() {
+        assertEquals(setOf("a", "b"), LibraryLogic.boundedPreferenceStrings(setOf("b", "a", "", "x".repeat(513))))
+        assertEquals(setOf("a"), LibraryLogic.boundedPreferenceStrings(setOf("b", "a"), maximumItems = 1))
+        assertEquals(emptySet<String>(), LibraryLogic.boundedPreferenceStrings(setOf("a"), maximumItems = 0))
+    }
+
+    @Test
     fun recentIdPreferenceParsingIsBoundedAndFiltersBlankEntries() {
         assertEquals(listOf("1", "2", "3"), LibraryLogic.parseBoundedIdList("1,,2,3,"))
         assertEquals(listOf("1", "2"), LibraryLogic.parseBoundedIdList("1,2,3", maximumItems = 2))
