@@ -180,11 +180,11 @@ class MusicPlaybackService : MediaLibraryService() {
                             .map { (artist, _) -> browsableItem("artist:$artist", artist) }
                         parentId.startsWith("album:") -> {
                             val album = parentId.removePrefix("album:")
-                            songs.filter { it.mediaMetadata.albumTitle?.toString() == album }
+                            songs.filter { it.mediaMetadata.albumTitle?.toString().orEmpty().ifBlank { "Unknown album" } == album }
                         }
                         parentId.startsWith("artist:") -> {
                             val artist = parentId.removePrefix("artist:")
-                            songs.filter { it.mediaMetadata.artist?.toString() == artist }
+                            songs.filter { it.mediaMetadata.artist?.toString().orEmpty().ifBlank { "Unknown artist" } == artist }
                         }
                         else -> emptyList()
                     }
