@@ -8,6 +8,9 @@ internal object LibraryLogic {
 
     fun finitePcmSample(value: Float): Float = if (value.isFinite()) value else 0f
 
+    fun safeBrowserPageSize(requested: Int, maximum: Int = 500): Int =
+        requested.coerceIn(1, maximum.coerceAtLeast(1))
+
     fun visualizerBucket(frameIndex: Int, frameCount: Int, bandCount: Int = ParametricEqAudioProcessor.VISUALIZER_BANDS): Int {
         if (frameCount <= 0 || bandCount <= 0) return 0
         if (frameIndex >= frameCount) return bandCount - 1
