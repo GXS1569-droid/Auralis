@@ -1057,6 +1057,7 @@ private fun LibraryScreen(
     var streamUrl by remember { mutableStateOf("") }
     var streamError by remember { mutableStateOf("") }
     var editingTrackIndex by remember { mutableIntStateOf(-1) }
+    var addingTrackIndex by remember { mutableIntStateOf(-1) }
     var editTitle by remember { mutableStateOf("") }
     var editArtist by remember { mutableStateOf("") }
     var editAlbum by remember { mutableStateOf("") }
@@ -1130,6 +1131,7 @@ private fun LibraryScreen(
                         }) { Text("EDIT") }
                         TextButton(onClick = { onPickArtwork(track.id) }) { Text("ART") }
                         TextButton(onClick = { onToggleFavorite(track.id) }) { Text(if (track.id.toString() in favoriteTrackIds) "★" else "☆") }
+                        if (playlistNames.isNotEmpty()) TextButton(onClick = { addingTrackIndex = originalIndex }) { Text("LIST") }
                         if (activePlaylist != null) TextButton(onClick = { onAddToPlaylist(originalIndex, activePlaylist) }) { Text("+ Playlist") }
                     }
                 }
@@ -1157,6 +1159,26 @@ private fun LibraryScreen(
                     }
                 }
             }
+        }
+        if (addingTrackIndex >= 0) {
+            AlertDialog(
+                onDismissRequest = { addingTrackIndex = -1 },
+                title = { Text("Add to playlist") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        playlistNames.forEach { name ->
+                            TextButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    onAddToPlaylist(addingTrackIndex, name)
+                                    addingTrackIndex = -1
+                                }
+                            ) { Text(name, color = Color.White) }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { addingTrackIndex = -1 }) { Text("Close") } }
+            )
         }
         if (editingTrackIndex >= 0) {
             AlertDialog(
