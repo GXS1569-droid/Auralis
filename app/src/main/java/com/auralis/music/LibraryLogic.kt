@@ -101,6 +101,12 @@ internal object LibraryLogic {
             .toList()
     }
 
+    fun boundedEncodedPayload(mediaId: String, prefix: String, maximumPayloadLength: Int): String? {
+        if (prefix.isEmpty() || maximumPayloadLength < 0 || !mediaId.startsWith(prefix)) return null
+        val payload = mediaId.removePrefix(prefix)
+        return payload.takeIf { it.isNotEmpty() && it.length <= maximumPayloadLength }
+    }
+
     fun boundedPreferenceStrings(values: Set<String>, maximumItems: Int = 10_000, maximumItemLength: Int = 512): Set<String> {
         if (maximumItems <= 0 || maximumItemLength <= 0) return emptySet()
         return values.asSequence()
