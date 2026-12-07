@@ -312,12 +312,18 @@ class MusicPlaybackService : MediaLibraryService() {
                 val albumColumn = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.ALBUM)
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idColumn)
-                    val title = cursor.getString(titleColumn)?.takeIf(String::isNotBlank) ?: "Unknown title"
-                    val artist = cursor.getString(artistColumn)?.takeUnless { it.isNullOrBlank() || it == "<unknown>" } ?: "Unknown artist"
-                    val album = cursor.getString(albumColumn)?.takeIf(String::isNotBlank) ?: "Unknown album"
+                    val defaultTitle = cursor.getString(titleColumn)?.takeIf(String::isNotBlank) ?: "Unknown title"
+                    val defaultArtist = cursor.getString(artistColumn)?.takeUnless { it.isNullOrBlank() || it == "<unknown>" } ?: "Unknown artist"
+                    val defaultAlbum = cursor.getString(albumColumn)?.takeIf(String::isNotBlank) ?: "Unknown album"
+                    val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
+                    val title = preferences.getString("track_title_$id", defaultTitle) ?: defaultTitle
+                    val artist = preferences.getString("track_artist_$id", defaultArtist) ?: defaultArtist
+                    val album = preferences.getString("track_album_$id", defaultAlbum) ?: defaultAlbum
+                    val artwork = preferences.getString("track_artwork_$id", null)?.let(Uri::parse)
                     val uri = Uri.withAppendedPath(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString())
                     result += MediaItem.Builder().setMediaId(id.toString()).setUri(uri).setMediaMetadata(
                         MediaMetadata.Builder().setTitle(title).setArtist(artist).setAlbumTitle(album)
+                            .setArtworkUri(artwork)
                             .setIsBrowsable(false).setIsPlayable(true).build()
                     ).build()
                 }
