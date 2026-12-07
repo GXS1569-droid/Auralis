@@ -1047,7 +1047,7 @@ private fun LibraryScreen(
                 val (originalIndex, track) = pair
                 GlassPanel {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).clickable { onPlay(originalIndex, activePlaylist, null) }) {
+                        Column(Modifier.weight(1f).clickable { onPlay(originalIndex, activePlaylist, if (selectedPlaylist == "__favorites__") visibleTracks.map { it.second.id } else null) }) {
                             Text(track.title, color = Color.White)
                             Text("${track.artist} • ${track.album}", color = Color(0xFFB9C5DD), fontSize = 12.sp)
                         }
