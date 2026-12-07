@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
     private var repeatMode by mutableIntStateOf(Player.REPEAT_MODE_OFF)
     private var playbackSpeed by mutableFloatStateOf(1f)
     private var sleepTimerMinutes by mutableIntStateOf(0)
+    private var visualizerLevels by mutableStateOf(List(ParametricEqAudioProcessor.VISUALIZER_BANDS) { 0f })
     private var lastPositionSavedMs = 0L
     private var libraryMessage by mutableStateOf("Grant audio access to scan this device.")
     private var controller by mutableStateOf<MediaController?>(null)
@@ -83,6 +84,12 @@ class MainActivity : ComponentActivity() {
     private val sleepTimerFinishedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, intent: Intent?) {
             sleepTimerMinutes = 0
+        }
+    }
+    private val visualizerUpdateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            val levels = intent?.getFloatArrayExtra(MusicPlaybackService.EXTRA_VISUALIZER_LEVELS) ?: return
+            visualizerLevels = levels.map { it.coerceIn(0f, 1f) }
         }
     }
     private val preferences by lazy { getSharedPreferences("auralis_preferences", MODE_PRIVATE) }
@@ -207,6 +214,12 @@ class MainActivity : ComponentActivity() {
         else {
             @Suppress("DEPRECATION")
             registerReceiver(sleepTimerFinishedReceiver, sleepFinishedFilter)
+        }
+        val visualizerFilter = IntentFilter(MusicPlaybackService.ACTION_VISUALIZER_UPDATE)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(visualizerUpdateReceiver, visualizerFilter, android.content.Context.RECEIVER_NOT_EXPORTED)
+        else {
+            @Suppress("DEPRECATION")
+            registerReceiver(visualizerUpdateReceiver, visualizerFilter)
         }
         loadPreferences()
         loadSavedStreams()
@@ -348,7 +361,8 @@ class MainActivity : ComponentActivity() {
                         enabled.forEachIndexed { index, value -> editor.putBoolean("eq_enabled_$index", value) }
                         editor.apply()
                         sendEqToService()
-                    }
+                    },
+                    visualizerLevels = visualizerLevels
                 )
             }
         }
@@ -732,6 +746,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         try { unregisterReceiver(sleepTimerFinishedReceiver) } catch (_: Exception) {}
+        try { unregisterReceiver(visualizerUpdateReceiver) } catch (_: Exception) {}
         controller?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controller = null
@@ -973,7 +988,8 @@ private fun AuralisApp(
     onEffectsChange: (Float, Float, Int) -> Unit,
     eqGains: List<Float>, eqFrequencies: List<Float>, eqQs: List<Float>, eqTypes: List<String>, eqEnabled: List<Boolean>,
     compressorStrength: Float, onCompressorChange: (Float) -> Unit,
-    onEqConfigChange: (List<Float>, List<Float>, List<Float>, List<String>, List<Boolean>) -> Unit
+    onEqConfigChange: (List<Float>, List<Float>, List<Float>, List<String>, List<Boolean>) -> Unit,
+    visualizerLevels: List<Float> = emptyList()
 ) {
     var selectedTab by remember { mutableStateOf(AuralisTab.HOME) }
     var accentColor by remember { mutableStateOf(Color(0xFF8A72FF)) }
@@ -1046,7 +1062,7 @@ private fun AuralisApp(
                         AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, favoriteTrackIds, recentTrackIds, mostPlayedTrackIds, onToggleFavorite, onEditTrack, onPickArtwork, onCreatePlaylist, onAddToPlaylist, onRemoveFromPlaylist, onAddStream)
                         AuralisTab.PLAYER -> PlayerScreen(currentTrack, isPlaying, positionMs, durationMs, onToggle, onNext, onPrevious, onSeek, onPlayQueueTrack, onRemoveQueueTrack, queueTracks, playbackSpeed, onPlaybackSpeedChange, sleepTimerMinutes, onSleepTimerChange, lyricsText, onSaveLyrics, shuffleEnabled, repeatMode, onShuffle, onRepeat)
                         AuralisTab.EQUALIZER -> EqualizerScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, onEqConfigChange)
-                        AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, compressorStrength, onCompressorChange, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
+                        AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, compressorStrength, onCompressorChange, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange, visualizerLevels)
                         AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, panelSpacing, showArtworkCard, showRecentCard, homeCardOrder, tabOrder, onGlassChange, onPanelSpacingChange, onCardVisibilityChange, onHomeCardOrderChange, onTabOrderChange)
                     }
                 }
@@ -1390,7 +1406,7 @@ private fun AudioLabScreen(
     compressorStrength: Float, onCompressorChange: (Float) -> Unit,
     onEqConfigChange: (List<Float>, List<Float>, List<Float>, List<String>, List<Boolean>) -> Unit,
     bassStrength: Float, virtualizerStrength: Float, reverbPreset: Int,
-    onEffectsChange: (Float, Float, Int) -> Unit
+    onEffectsChange: (Float, Float, Int) -> Unit, visualizerLevels: List<Float>
 ) {
     val filterTypes = listOf(
         ParametricEqAudioProcessor.TYPE_PEAKING,
@@ -1411,6 +1427,21 @@ private fun AudioLabScreen(
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Audio Lab", color = Color.White, fontSize = 22.sp)
         Text("12-band PCM parametric EQ • frequency, gain, Q, filter type and bypass per band", color = Color(0xFFD0D9EA), fontSize = 12.sp)
+        GlassPanel {
+            Text("LIVE PCM VISUALIZER", color = Color(0xFF86E7F0), fontSize = 9.sp, letterSpacing = 1.6.sp)
+            Row(Modifier.fillMaxWidth().height(76.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                visualizerLevels.forEachIndexed { index, level ->
+                    Box(
+                        Modifier.weight(1f).height((6f + level * 68f).dp)
+                            .background(
+                                Brush.verticalGradient(listOf(Color(0xFF8C65FF), Color(0xFF63E6FF))),
+                                RoundedCornerShape(3.dp)
+                            )
+                    )
+                }
+            }
+            Text("Real-time levels from the PCM playback stream", color = Color(0xFF9DA9C2), fontSize = 10.sp)
+        }
         GlassPanel {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf("Flat", "Bass", "Vocal", "Treble").forEach { preset ->
