@@ -95,6 +95,12 @@ internal object LibraryLogic {
             .toList()
     }
 
+    fun availableQueueIds(requestedIds: List<String>, availableIds: Set<String>, maximum: Int = 5_000): List<String> =
+        if (maximum <= 0) emptyList() else requestedIds.asSequence()
+            .filter { it.isNotBlank() && it in availableIds }
+            .take(maximum)
+            .toList()
+
     fun orderedAvailableIds(requestedIds: List<String>, availableIds: Set<String>, limit: Int = Int.MAX_VALUE): List<String> {
         if (limit <= 0) return emptyList()
         return requestedIds.asSequence()
