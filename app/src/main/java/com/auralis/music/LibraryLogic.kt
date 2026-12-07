@@ -101,6 +101,15 @@ internal object LibraryLogic {
             .toList()
     }
 
+    fun boundedPreferenceStrings(values: Set<String>, maximumItems: Int = 10_000, maximumItemLength: Int = 512): Set<String> {
+        if (maximumItems <= 0 || maximumItemLength <= 0) return emptySet()
+        return values.asSequence()
+            .filter { it.isNotBlank() && it.length <= maximumItemLength }
+            .sorted()
+            .take(maximumItems)
+            .toSet()
+    }
+
     fun parseBoundedIdList(encoded: String, maximumItems: Int = 500, maximumCharacters: Int = 32_768): List<String> {
         if (maximumItems <= 0 || maximumCharacters <= 0 || encoded.isEmpty()) return emptyList()
         return encoded.take(maximumCharacters)
