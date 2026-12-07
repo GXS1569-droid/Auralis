@@ -154,6 +154,16 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun browserIdentifiersAndRequestBatchesAreBounded() {
+        assertTrue(LibraryLogic.isSafeBrowserIdentifier("songs"))
+        assertFalse(LibraryLogic.isSafeBrowserIdentifier(""))
+        assertFalse(LibraryLogic.isSafeBrowserIdentifier("x".repeat(8_193)))
+        assertEquals(0, LibraryLogic.safeBrowserRequestCount(-1))
+        assertEquals(500, LibraryLogic.safeBrowserRequestCount(900))
+        assertEquals(12, LibraryLogic.safeBrowserRequestCount(12))
+    }
+
+    @Test
     fun encodedBrowserIdsRequireExpectedPrefixAndStayWithinBounds() {
         assertEquals("YWJj", LibraryLogic.boundedEncodedPayload("playlist:YWJj", "playlist:", 8))
         assertEquals(null, LibraryLogic.boundedEncodedPayload("folder:YWJj", "playlist:", 8))
