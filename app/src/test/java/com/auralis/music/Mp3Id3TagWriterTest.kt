@@ -245,6 +245,48 @@ class Mp3Id3TagWriterTest {
         }
     }
 
+
+    @Test
+    fun rejectsTruncatedExistingId3HeaderBeforeWritingOutput() {
+        val output = ByteArrayOutputStream()
+        try {
+            Mp3Id3TagWriter.writeTaggedCopy(
+                ByteArrayInputStream(byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 3, 0)),
+                output, "Title", "Artist", "Album"
+            )
+            throw AssertionError("Expected truncated ID3 header to be rejected")
+        } catch (error: IllegalArgumentException) {
+            assertTrue(error.message.orEmpty().contains("header is truncated"))
+        }
+        assertEquals(0, output.size())
+    }
+
+    @Test
+    fun rejectsReservedExistingId3HeaderFlags() {
+        val header = byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 3, 0, 0x10, 0, 0, 0, 0)
+        val output = ByteArrayOutputStream()
+        try {
+            Mp3Id3TagWriter.writeTaggedCopy(ByteArrayInputStream(header), output, "Title", "Artist", "Album")
+            throw AssertionError("Expected reserved ID3 flags to be rejected")
+        } catch (error: IllegalArgumentException) {
+            assertTrue(error.message.orEmpty().contains("reserved"))
+        }
+        assertEquals(0, output.size())
+    }
+
+    @Test
+    fun rejectsId3v24FooterFlagInsteadOfDroppingFooterSilently() {
+        val header = byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 4, 0, 0x10, 0, 0, 0, 0)
+        val output = ByteArrayOutputStream()
+        try {
+            Mp3Id3TagWriter.writeTaggedCopy(ByteArrayInputStream(header), output, "Title", "Artist", "Album")
+            throw AssertionError("Expected footer-tag replacement to be rejected")
+        } catch (error: IllegalArgumentException) {
+            assertTrue(error.message.orEmpty().contains("footer"))
+        }
+        assertEquals(0, output.size())
+    }
+
     private fun decodeSynchsafe(bytes: ByteArray, offset: Int): Int =
         ((bytes[offset].toInt() and 0x7F) shl 21) or
             ((bytes[offset + 1].toInt() and 0x7F) shl 14) or
