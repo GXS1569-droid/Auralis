@@ -115,17 +115,38 @@ class MusicPlaybackService : MediaLibraryService() {
             val resultFuture = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
             libraryExecutor.execute {
                 try {
-                    if (parentId != ROOT_ID) {
-                        resultFuture.set(LibraryResult.ofItemList(ImmutableList.of(), params))
-                    } else {
-                        val items = queryLibraryItems()
-                        val safePageSize = pageSize.coerceAtLeast(1)
-                        val start = (page.toLong().coerceAtLeast(0L) * safePageSize)
-                            .coerceAtMost(items.size.toLong()).toInt()
-                        val end = (start.toLong() + safePageSize).coerceAtMost(items.size.toLong()).toInt()
-                        val pageItems = if (start < end) items.subList(start, end) else emptyList()
-                        resultFuture.set(LibraryResult.ofItemList(ImmutableList.copyOf(pageItems), params))
+                    val songs = queryLibraryItems()
+                    val children = when {
+                        parentId == ROOT_ID -> listOf(
+                            browsableItem(SONGS_ID, "Songs"),
+                            browsableItem(ALBUMS_ID, "Albums"),
+                            browsableItem(ARTISTS_ID, "Artists")
+                        )
+                        parentId == SONGS_ID -> songs
+                        parentId == ALBUMS_ID -> songs.groupBy { it.mediaMetadata.albumTitle?.toString().orEmpty().ifBlank { "Unknown album" } }
+                            .toSortedMap(String.CASE_INSENSITIVE_ORDER)
+                            .map { (album, tracks) ->
+                                browsableItem("album:$album", album, tracks.firstOrNull()?.mediaMetadata?.artist?.toString())
+                            }
+                        parentId == ARTISTS_ID -> songs.groupBy { it.mediaMetadata.artist?.toString().orEmpty().ifBlank { "Unknown artist" } }
+                            .toSortedMap(String.CASE_INSENSITIVE_ORDER)
+                            .map { (artist, _) -> browsableItem("artist:$artist", artist) }
+                        parentId.startsWith("album:") -> {
+                            val album = parentId.removePrefix("album:")
+                            songs.filter { it.mediaMetadata.albumTitle?.toString() == album }
+                        }
+                        parentId.startsWith("artist:") -> {
+                            val artist = parentId.removePrefix("artist:")
+                            songs.filter { it.mediaMetadata.artist?.toString() == artist }
+                        }
+                        else -> emptyList()
                     }
+                    val safePageSize = pageSize.coerceAtLeast(1)
+                    val start = (page.toLong().coerceAtLeast(0L) * safePageSize)
+                        .coerceAtMost(children.size.toLong()).toInt()
+                    val end = (start.toLong() + safePageSize).coerceAtMost(children.size.toLong()).toInt()
+                    val pageItems = if (start < end) children.subList(start, end) else emptyList()
+                    resultFuture.set(LibraryResult.ofItemList(ImmutableList.copyOf(pageItems), params))
                 } catch (_: Exception) {
                     resultFuture.set(LibraryResult.ofItemList(ImmutableList.of(), params))
                 }
@@ -141,7 +162,20 @@ class MusicPlaybackService : MediaLibraryService() {
         ): ListenableFuture<LibraryResult<MediaItem>> {
             val resultFuture = SettableFuture.create<LibraryResult<MediaItem>>()
             libraryExecutor.execute {
-                val item = queryLibraryItems().firstOrNull { it.mediaId == mediaId }
+                val item = when (mediaId) {
+                    ROOT_ID -> browsableItem(ROOT_ID, "AURALIS")
+                    SONGS_ID -> browsableItem(SONGS_ID, "Songs")
+                    ALBUMS_ID -> browsableItem(ALBUMS_ID, "Albums")
+                    ARTISTS_ID -> browsableItem(ARTISTS_ID, "Artists")
+                    else -> {
+                        val songs = queryLibraryItems()
+                        when {
+                            mediaId.startsWith("album:") -> browsableItem(mediaId, mediaId.removePrefix("album:"))
+                            mediaId.startsWith("artist:") -> browsableItem(mediaId, mediaId.removePrefix("artist:"))
+                            else -> songs.firstOrNull { it.mediaId == mediaId }
+                        }
+                    }
+                }
                 if (item != null) resultFuture.set(LibraryResult.ofItem(item, null))
                 else resultFuture.set(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
             }
@@ -246,6 +280,12 @@ class MusicPlaybackService : MediaLibraryService() {
             return resultFuture
         }
     }
+
+    private fun browsableItem(mediaId: String, title: String, subtitle: String? = null): MediaItem =
+        MediaItem.Builder().setMediaId(mediaId).setMediaMetadata(
+            MediaMetadata.Builder().setTitle(title).setArtist(subtitle)
+                .setIsBrowsable(true).setIsPlayable(false).build()
+        ).build()
 
     private fun queryLibraryItems(): List<MediaItem> {
         val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
@@ -359,6 +399,9 @@ class MusicPlaybackService : MediaLibraryService() {
 
     companion object {
         private const val ROOT_ID = "auralis_root"
+        private const val SONGS_ID = "auralis_songs"
+        private const val ALBUMS_ID = "auralis_albums"
+        private const val ARTISTS_ID = "auralis_artists"
         const val ACTION_EQ_CHANGED = "com.auralis.music.ACTION_EQ_CHANGED"
         const val EXTRA_EQ_GAINS = "extra_eq_gains"
         const val EXTRA_EQ_QS = "extra_eq_qs"
