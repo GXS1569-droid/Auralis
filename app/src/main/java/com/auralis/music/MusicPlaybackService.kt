@@ -448,7 +448,7 @@ class MusicPlaybackService : MediaLibraryService() {
                         val resume = MediaItemsWithStartPosition(resumeItems, resumeIndex, lastPosition)
                         // ExoPlayer is application-looper confined; this callback's library executor
                         // must not mutate player state directly.
-                        serviceHandler.post {
+                        val posted = serviceHandler.post {
                             try {
                                 if (isForPlayback) {
                                     mediaSession.player.repeatMode = preferences.getInt(
@@ -464,6 +464,9 @@ class MusicPlaybackService : MediaLibraryService() {
                             } catch (error: Exception) {
                                 resultFuture.setException(error)
                             }
+                        }
+                        if (!posted) {
+                            resultFuture.setException(IllegalStateException("Playback service is shutting down."))
                         }
                     }
                 } catch (error: Exception) {
