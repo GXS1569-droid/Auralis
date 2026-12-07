@@ -61,6 +61,7 @@ private val LocalGlassRadius = compositionLocalOf { 22.dp }
 private val LocalGlassSpacing = compositionLocalOf { 7.dp }
 
 private data class LocalTrack(val id: Long, val title: String, val artist: String, val album: String, val artworkUri: Uri?, val uri: Uri, val folder: String = "Unknown folder", val genre: String = "Unknown genre")
+private data class Mp3ExportRequest(val track: LocalTrack, val title: String, val artist: String, val album: String)
 
 class MainActivity : ComponentActivity() {
     private val tracks = mutableStateListOf<LocalTrack>()
@@ -81,6 +82,31 @@ class MainActivity : ComponentActivity() {
     private var controller by mutableStateOf<MediaController?>(null)
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var pendingArtworkTrackId by mutableStateOf<Long?>(null)
+    private var pendingMp3Export: Mp3ExportRequest? = null
+    private val mp3ExportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("audio/mpeg")) { destination ->
+        val request = pendingMp3Export
+        pendingMp3Export = null
+        if (destination != null && request != null) {
+            try {
+                val mimeType = contentResolver.getType(request.track.uri)
+                val looksLikeMp3 = request.track.uri.toString().substringBefore('?').endsWith(".mp3", true)
+                if (mimeType != "audio/mpeg" && !looksLikeMp3) {
+                    libraryMessage = "Embedded tag export currently supports MP3 audio files only."
+                } else {
+                    val source = contentResolver.openInputStream(request.track.uri)
+                        ?: throw IllegalStateException("The source audio file could not be opened.")
+                    val output = contentResolver.openOutputStream(destination, "w")
+                        ?: throw IllegalStateException("The destination file could not be created.")
+                    source.use { input -> output.use { stream ->
+                        Mp3Id3TagWriter.writeTaggedCopy(input, stream, request.title, request.artist, request.album)
+                    } }
+                    libraryMessage = "Tagged MP3 copy exported. Your original file was not changed."
+                }
+            } catch (error: Exception) {
+                libraryMessage = "MP3 tag export failed: ${error.message ?: "file access was denied"}"
+            }
+        }
+    }
     private val sleepTimerFinishedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, intent: Intent?) {
             sleepTimerMinutes = 0
@@ -362,11 +388,25 @@ class MainActivity : ComponentActivity() {
                         editor.apply()
                         sendEqToService()
                     },
-                    visualizerLevels = visualizerLevels
+                    visualizerLevels = visualizerLevels,
+                    onExportMp3 = { track, title, artist, album -> exportMp3Copy(track, title, artist, album) }
                 )
             }
         }
         if (hasAudioPermission()) loadLocalTracks()
+    }
+
+    private fun exportMp3Copy(track: LocalTrack, title: String, artist: String, album: String) {
+        val mimeType = contentResolver.getType(track.uri)
+        val looksLikeMp3 = track.uri.toString().substringBefore('?').endsWith(".mp3", true)
+        if (mimeType != "audio/mpeg" && !looksLikeMp3) {
+            libraryMessage = "Embedded tag export currently supports MP3 audio files only."
+            return
+        }
+        pendingMp3Export = Mp3ExportRequest(track, title.trim(), artist.trim(), album.trim())
+        val safeName = title.trim().ifBlank { track.title }
+            .replace(Regex("[\\\\/:*?\"<>|]"), "_").take(80).ifBlank { "AURALIS track" }
+        mp3ExportLauncher.launch("$safeName.mp3")
     }
 
     private fun connectPlaybackService() {
@@ -989,7 +1029,8 @@ private fun AuralisApp(
     eqGains: List<Float>, eqFrequencies: List<Float>, eqQs: List<Float>, eqTypes: List<String>, eqEnabled: List<Boolean>,
     compressorStrength: Float, onCompressorChange: (Float) -> Unit,
     onEqConfigChange: (List<Float>, List<Float>, List<Float>, List<String>, List<Boolean>) -> Unit,
-    visualizerLevels: List<Float> = emptyList()
+    visualizerLevels: List<Float> = emptyList(),
+    onExportMp3: (LocalTrack, String, String, String) -> Unit = { _, _, _, _ -> }
 ) {
     var selectedTab by remember { mutableStateOf(AuralisTab.HOME) }
     var accentColor by remember { mutableStateOf(Color(0xFF8A72FF)) }
@@ -1059,7 +1100,7 @@ private fun AuralisApp(
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (selectedTab) {
                         AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard, homeCardOrder)
-                        AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, favoriteTrackIds, recentTrackIds, mostPlayedTrackIds, onToggleFavorite, onEditTrack, onPickArtwork, onCreatePlaylist, onAddToPlaylist, onRemoveFromPlaylist, onAddStream)
+                        AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, favoriteTrackIds, recentTrackIds, mostPlayedTrackIds, onToggleFavorite, onEditTrack, onPickArtwork, onCreatePlaylist, onAddToPlaylist, onRemoveFromPlaylist, onAddStream, onExportMp3)
                         AuralisTab.PLAYER -> PlayerScreen(currentTrack, isPlaying, positionMs, durationMs, onToggle, onNext, onPrevious, onSeek, onPlayQueueTrack, onRemoveQueueTrack, queueTracks, playbackSpeed, onPlaybackSpeedChange, sleepTimerMinutes, onSleepTimerChange, lyricsText, onSaveLyrics, shuffleEnabled, repeatMode, onShuffle, onRepeat)
                         AuralisTab.EQUALIZER -> EqualizerScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, onEqConfigChange)
                         AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, compressorStrength, onCompressorChange, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange, visualizerLevels)
@@ -1178,7 +1219,8 @@ private fun LibraryScreen(
     onPickArtwork: (Long) -> Unit,
     onCreatePlaylist: (String) -> Unit, onRenamePlaylist: (String, String) -> Unit, onDeletePlaylist: (String) -> Unit,
     onAddToPlaylist: (Int, String) -> Unit, onRemoveFromPlaylist: (Int, String) -> Unit,
-    onAddStream: (String, String) -> Boolean
+    onAddStream: (String, String) -> Boolean,
+    onExportMp3: (LocalTrack, String, String, String) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
     var browseMode by remember { mutableStateOf("Songs") }
@@ -1381,11 +1423,19 @@ private fun LibraryScreen(
                 title = { Text("Edit track details") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("These are AURALIS-only metadata overrides; the original audio file tags are not changed.",
+                        Text("Save changes for AURALIS, or export a new MP3 with embedded ID3 tags. The source file is never overwritten.",
                             color = Color(0xFF9DA9C2), fontSize = 11.sp)
                         OutlinedTextField(value = editTitle, onValueChange = { editTitle = it }, label = { Text("Title") }, singleLine = true)
                         OutlinedTextField(value = editArtist, onValueChange = { editArtist = it }, label = { Text("Artist") }, singleLine = true)
                         OutlinedTextField(value = editAlbum, onValueChange = { editAlbum = it }, label = { Text("Album") }, singleLine = true)
+                        TextButton(
+                            onClick = {
+                                tracks.getOrNull(editingTrackIndex)?.let { track ->
+                                    onExportMp3(track, editTitle, editArtist, editAlbum)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("EXPORT TAGGED MP3 COPY") }
                     }
                 },
                 confirmButton = {
