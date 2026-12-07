@@ -1,0 +1,84 @@
+# AURALIS five-stage implementation audit
+
+This checklist is the source of truth for the progress chart.
+
+## Counting rules
+
+- Each checklist row is one equally weighted deliverable.
+- `[x]` means the deliverable is implemented in repository code or its required test coverage is authored, as applicable.
+- `[ ]` means missing, incomplete, or awaiting the required validation.
+- Stage percentage = completed rows / total rows × 100, rounded to the nearest whole percent.
+- A test file being authored does not mean the tests have been executed. Current feature-branch build/test validation, physical-device checks, and release checks remain separate deliverables.
+- Percentages measure completion of the agreed five-stage scope, not release readiness. No build, test, CI run, or merge is started as part of this audit.
+
+## Stage 1 — Stable foundation
+
+- [x] Scan local audio through MediaStore, with supported Android-version handling.
+- [x] Request and handle the required local-audio permissions.
+- [x] Provide Media3-backed playback through the playback service.
+- [x] Support background playback and a media session.
+- [x] Persist playback-related preferences and recent-history state.
+- [x] Support saved playlists and safe queue operations with unit-test coverage.
+- [ ] Re-run build and unit tests against the current feature-branch tip.
+- [ ] Complete physical-device scanning, playback, and background-resume checks.
+
+**Audit result: 6 / 8 = 75%.**
+
+## Stage 2 — Complete interface and library
+
+- [x] Provide the six agreed destinations: Home, Library, Player, Equalizer, Audio Lab, and Settings.
+- [x] Provide Songs, Albums, Artists, Folders, and Genres library views.
+- [x] Queue the selected album, artist, folder, or genre collection.
+- [x] Provide player transport, progress, queue overview, direct selection, and safe upcoming-item removal.
+- [x] Support playlist creation, track assignment/removal, rename, and confirmed deletion.
+- [x] Support interface customization for appearance, card visibility/order, spacing, and navigation order.
+- [ ] Complete a focused accessibility and small-screen interaction review.
+- [ ] Build and visually verify the current interface on supported Android devices.
+
+**Audit result: 6 / 8 = 75%.**
+
+## Stage 3 — Advanced audio and playback
+
+- [x] Implement the 12-band parametric PCM equalizer with per-band controls and bypass.
+- [x] Provide the Flat, Bass, Vocal, Bright, and Warm EQ presets.
+- [x] Integrate compressor, bass, reverb, and virtualizer/stereo effects.
+- [x] Persist and restore playback speed controls.
+- [x] Provide the PCM-fed Audio Lab visualizer without microphone permission.
+- [x] Add PCM-boundary and non-finite-value safeguards with authored unit-test coverage.
+- [ ] Implement genuine crossfade between simultaneously playing tracks.
+- [ ] Verify gapless transitions and DSP behavior on actual supported device audio paths.
+
+**Audit result: 6 / 8 = 75%.**
+
+## Stage 4 — Music management
+
+- [x] Support Favorites, Recently played, and Most played collections with deterministic ordering.
+- [x] Support plain lyrics and timestamped LRC display, highlighting, and seek interaction.
+- [x] Support per-track title, artist, and album display-metadata overrides.
+- [x] Support per-track custom artwork selection and persisted URI access.
+- [x] Export tagged MP3 copies with validated ID3 metadata and supported JPEG/PNG cover art, without overwriting the source.
+- [x] Provide a playback-service-owned sleep timer with persisted deadline and restart restoration.
+- [ ] Extend embedded tag writing beyond the currently supported MP3/ID3 workflow.
+- [ ] Execute the current feature-branch unit tests and verify metadata/artwork/timer flows at runtime.
+
+**Audit result: 6 / 8 = 75%.**
+
+## Stage 5 — Android integration and release readiness
+
+- [x] Expose the media-library browse hierarchy and paged collections to compatible media browsers.
+- [x] Support bounded media-browser search, media-item resolution, and saved collection lookup.
+- [x] Declare Android Auto media-app metadata and searchable media-browser metadata.
+- [x] Integrate the media session with system notification and lock-screen controls.
+- [x] Handle audio focus and pause on headset disconnect.
+- [x] Provide a home-screen widget with app launch and playback toggle/state.
+- [x] Restore saved queue, current item, position, repeat, shuffle, and playback speed.
+- [x] Restrict saved network streams to HTTPS and disable cleartext traffic.
+- [ ] Complete physical Android Auto, widget, notification/lock-screen, and Bluetooth/headset checks.
+- [ ] Add and verify an Android 13+ notification-permission flow where required.
+- [ ] Produce and verify a signed release build and distribution-readiness checks.
+
+**Audit result: 8 / 11 = 73%.**
+
+## Audit boundary
+
+This audit is based on source and test-file inspection on `stage-2/interface-completion`, plus the existing implementation-status record. It does not claim that newly authored tests pass, that current-branch code builds, or that device integrations work. Those checks remain explicitly open above.
