@@ -141,6 +141,28 @@ class Mp3Id3TagWriterTest {
     }
 
     @Test
+    fun rejectsOversizedMetadataBeforeConsumingSourceOrWritingOutput() {
+        val source = ByteArrayInputStream(byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 1, 2, 3))
+        val output = ByteArrayOutputStream()
+
+        try {
+            Mp3Id3TagWriter.writeTaggedCopy(
+                source,
+                output,
+                "A".repeat(16 * 1024 + 1),
+                "Artist",
+                "Album"
+            )
+            throw AssertionError("Expected oversized metadata to be rejected")
+        } catch (error: IllegalArgumentException) {
+            assertTrue(error.message.orEmpty().contains("16,384"))
+        }
+
+        assertEquals(5, source.available())
+        assertEquals(0, output.size())
+    }
+
+    @Test
     fun replacesExistingId3TagInsteadOfNestingIt() {
         val oldTagBody = byteArrayOf(1, 2, 3, 4)
         val oldHeader = byteArrayOf(
