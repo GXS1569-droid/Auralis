@@ -11,12 +11,16 @@ import java.nio.charset.StandardCharsets
  */
 internal object Mp3Id3TagWriter {
     private const val MAX_EXISTING_TAG_SIZE = 256 * 1024 * 1024
+    private const val MAX_ARTWORK_SIZE = 16 * 1024 * 1024
+    private val PNG_SIGNATURE = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
     fun writeTaggedCopy(
         source: InputStream,
         destination: OutputStream,
         title: String,
         artist: String,
-        album: String
+        album: String,
+        artworkBytes: ByteArray? = null,
+        artworkMimeType: String? = null
     ) {
         val input = if (source is BufferedInputStream) source else BufferedInputStream(source)
         val header = ByteArray(10)
@@ -42,7 +46,7 @@ internal object Mp3Id3TagWriter {
             skipFully(input, oldTagSize.toLong())
         }
 
-        val frames = buildFrames(title, artist, album)
+        val frames = buildFrames(title, artist, album, artworkBytes, artworkMimeType)
         destination.write(byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 3, 0, 0))
         destination.write(encodeSynchsafe(frames.size))
         destination.write(frames)
@@ -50,12 +54,76 @@ internal object Mp3Id3TagWriter {
         destination.flush()
     }
 
-    private fun buildFrames(title: String, artist: String, album: String): ByteArray {
+    private fun buildFrames(
+        title: String,
+        artist: String,
+        album: String,
+        artworkBytes: ByteArray?,
+        artworkMimeType: String?
+    ): ByteArray {
         val output = java.io.ByteArrayOutputStream()
-        writeFrame(output, "TIT2", title)
-        writeFrame(output, "TPE1", artist)
-        writeFrame(output, "TALB", album)
+        writeTextFrame(output, "TIT2", title)
+        writeTextFrame(output, "TPE1", artist)
+        writeTextFrame(output, "TALB", album)
+        if (artworkBytes != null) writeArtworkFrame(output, artworkBytes, artworkMimeType)
         return output.toByteArray()
+    }
+
+    private fun writeTextFrame(output: OutputStream, id: String, value: String) {
+        val text = value.toByteArray(StandardCharsets.UTF_16LE)
+        val body = ByteArray(text.size + 3)
+        body[0] = 1
+        body[1] = 0xFF.toByte()
+        body[2] = 0xFE.toByte()
+        text.copyInto(body, 3)
+        writeRawFrame(output, id, body)
+    }
+
+    private fun writeArtworkFrame(output: OutputStream, image: ByteArray, requestedMimeType: String?) {
+        require(image.isNotEmpty() && image.size <= MAX_ARTWORK_SIZE) {
+            "Artwork must be between 1 byte and 16 MB."
+        }
+        val mime = when (requestedMimeType?.lowercase()) {
+            "image/jpeg", "image/jpg" -> "image/jpeg"
+            "image/png" -> "image/png"
+            null, "" -> when {
+                image.size >= 3 && image[0] == 0xFF.toByte() && image[1] == 0xD8.toByte() && image[2] == 0xFF.toByte() -> "image/jpeg"
+                image.size >= 8 && image.copyOfRange(0, 8).contentEquals(PNG_SIGNATURE) -> "image/png"
+                else -> throw IllegalArgumentException("Artwork must be a JPEG or PNG image.")
+            }
+            else -> throw IllegalArgumentException("Only JPEG and PNG artwork can be embedded.")
+        }
+        if (mime == "image/jpeg") {
+            require(image.size >= 3 && image[0] == 0xFF.toByte() && image[1] == 0xD8.toByte() && image[2] == 0xFF.toByte()) {
+                "Artwork content does not match its JPEG type."
+            }
+        } else {
+            require(image.size >= 8 && image.copyOfRange(0, 8).contentEquals(PNG_SIGNATURE)) {
+                "Artwork content does not match its PNG type."
+            }
+        }
+        val mimeBytes = mime.toByteArray(StandardCharsets.ISO_8859_1)
+        val body = ByteArray(1 + mimeBytes.size + 1 + 1 + 1 + image.size)
+        body[0] = 0 // ISO-8859-1 encoding for MIME and empty description.
+        mimeBytes.copyInto(body, 1)
+        body[1 + mimeBytes.size] = 0
+        body[2 + mimeBytes.size] = 3 // Front cover.
+        body[3 + mimeBytes.size] = 0 // Empty description terminator.
+        image.copyInto(body, 4 + mimeBytes.size)
+        writeRawFrame(output, "APIC", body)
+    }
+
+    private fun writeRawFrame(output: OutputStream, id: String, body: ByteArray) {
+        output.write(id.toByteArray(StandardCharsets.US_ASCII))
+        output.write(byteArrayOf(
+            (body.size ushr 24).toByte(),
+            (body.size ushr 16).toByte(),
+            (body.size ushr 8).toByte(),
+            body.size.toByte(),
+            0,
+            0
+        ))
+        output.write(body)
     }
 
     private fun writeFrame(output: OutputStream, id: String, value: String) {
