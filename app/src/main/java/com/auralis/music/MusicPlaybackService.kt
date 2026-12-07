@@ -1,26 +1,39 @@
 package com.auralis.music
 
+import android.Manifest
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Virtualizer
 import android.media.audiofx.PresetReverb
+import android.net.Uri
 import android.os.Build
-import android.app.PendingIntent
 import androidx.media3.common.Player
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
+import androidx.media3.session.MediaLibraryService.LibraryParams
+import androidx.media3.session.MediaLibraryService.LibraryResult
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionError
+import androidx.media3.exoplayer.ExoPlayer
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 
 @UnstableApi
-class MusicPlaybackService : MediaSessionService() {
-    private var mediaSession: MediaSession? = null
+class MusicPlaybackService : MediaLibraryService() {
+    private var mediaLibrarySession: MediaLibrarySession? = null
     private var bassBoost: BassBoost? = null
     private var virtualizer: Virtualizer? = null
     private var presetReverb: PresetReverb? = null
@@ -39,8 +52,7 @@ class MusicPlaybackService : MediaSessionService() {
     private val eqReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val message = intent ?: return
-            val values = message.getFloatArrayExtra(EXTRA_EQ_GAINS)
-            if (values != null) eqGains = values.copyOf()
+            message.getFloatArrayExtra(EXTRA_EQ_GAINS)?.let { eqGains = it.copyOf() }
             message.getFloatArrayExtra(EXTRA_EQ_QS)?.let { eqQs = it.copyOf() }
             message.getFloatArrayExtra(EXTRA_EQ_FREQUENCIES)?.let { eqFrequencies = it.copyOf() }
             message.getStringArrayExtra(EXTRA_EQ_TYPES)?.let { eqTypes = it }
@@ -55,16 +67,14 @@ class MusicPlaybackService : MediaSessionService() {
     }
 
     private val playerListener = object : Player.Listener {
-        override fun onAudioSessionIdChanged(audioSessionId: Int) {
-            attachEffects(audioSessionId)
-        }
+        override fun onAudioSessionIdChanged(audioSessionId: Int) { attachEffects(audioSessionId) }
 
-        override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val title = mediaItem?.mediaMetadata?.title?.toString() ?: return
-            getSharedPreferences("auralis_preferences", MODE_PRIVATE)
-                .edit().putString("widget_track_title", title).apply()
+            getSharedPreferences("auralis_preferences", MODE_PRIVATE).edit()
+                .putString("widget_track_title", title).apply()
             val manager = AppWidgetManager.getInstance(this@MusicPlaybackService)
-            val component = android.content.ComponentName(this@MusicPlaybackService, AuralisWidgetProvider::class.java)
+            val component = ComponentName(this@MusicPlaybackService, AuralisWidgetProvider::class.java)
             val ids = manager.getAppWidgetIds(component)
             if (ids.isNotEmpty()) {
                 sendBroadcast(Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
@@ -74,18 +84,100 @@ class MusicPlaybackService : MediaSessionService() {
         }
     }
 
+    private val libraryCallback = object : MediaLibrarySession.Callback {
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val root = MediaItem.Builder().setMediaId(ROOT_ID).setMediaMetadata(
+                MediaMetadata.Builder().setTitle("AURALIS")
+                    .setIsBrowsable(true).setIsPlayable(false).build()
+            ).build()
+            return Futures.immediateFuture(LibraryResult.ofItem(root, params))
+        }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            if (parentId != ROOT_ID) {
+                return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.of(), params))
+            }
+            val items = queryLibraryItems()
+            val safePageSize = pageSize.coerceAtLeast(1)
+            val start = (page.toLong().coerceAtLeast(0L) * safePageSize)
+                .coerceAtMost(items.size.toLong()).toInt()
+            val end = (start + safePageSize).coerceAtMost(items.size)
+            val pageItems = if (start < end) items.subList(start, end) else emptyList()
+            return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(pageItems), params))
+        }
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val item = queryLibraryItems().firstOrNull { it.mediaId == mediaId }
+            return if (item != null) Futures.immediateFuture(LibraryResult.ofItem(item, null))
+            else Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
+        }
+    }
+
+    private fun queryLibraryItems(): List<MediaItem> {
+        val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+            else Manifest.permission.READ_EXTERNAL_STORAGE
+        if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) return emptyList()
+        return try {
+            val projection = arrayOf(
+                android.provider.MediaStore.Audio.Media._ID,
+                android.provider.MediaStore.Audio.Media.TITLE,
+                android.provider.MediaStore.Audio.Media.ARTIST,
+                android.provider.MediaStore.Audio.Media.ALBUM
+            )
+            val result = mutableListOf<MediaItem>()
+            contentResolver.query(
+                android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                "${android.provider.MediaStore.Audio.Media.IS_MUSIC} != 0",
+                null,
+                "${android.provider.MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+            )?.use { cursor ->
+                val idColumn = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media._ID)
+                val titleColumn = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.TITLE)
+                val artistColumn = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.ARTIST)
+                val albumColumn = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.ALBUM)
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idColumn)
+                    val title = cursor.getString(titleColumn)?.takeIf(String::isNotBlank) ?: "Unknown title"
+                    val artist = cursor.getString(artistColumn)?.takeUnless { it.isNullOrBlank() || it == "<unknown>" } ?: "Unknown artist"
+                    val album = cursor.getString(albumColumn)?.takeIf(String::isNotBlank) ?: "Unknown album"
+                    val uri = Uri.withAppendedPath(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString())
+                    result += MediaItem.Builder().setMediaId(id.toString()).setUri(uri).setMediaMetadata(
+                        MediaMetadata.Builder().setTitle(title).setArtist(artist).setAlbumTitle(album)
+                            .setIsBrowsable(false).setIsPlayable(true).build()
+                    ).build()
+                }
+            }
+            result
+        } catch (_: Exception) { emptyList() }
+    }
+
     override fun onCreate() {
         super.onCreate()
         val player = ExoPlayer.Builder(this, AuralisRenderersFactory(this, parametricEq)).build()
         player.setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(C.USAGE_MEDIA)
-                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                .build(),
+            AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
             true
         )
         player.setHandleAudioBecomingNoisy(true)
         player.addListener(playerListener)
+
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -93,9 +185,9 @@ class MusicPlaybackService : MediaSessionService() {
             this, 0, openAppIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        mediaSession = MediaSession.Builder(this, player)
-            .setSessionActivity(sessionActivity)
-            .build()
+        mediaLibrarySession = MediaLibrarySession.Builder(this, player, libraryCallback)
+            .setSessionActivity(sessionActivity).build()
+
         val filter = IntentFilter(ACTION_EQ_CHANGED)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(eqReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else {
@@ -126,11 +218,11 @@ class MusicPlaybackService : MediaSessionService() {
         try { presetReverb?.let { it.preset = reverbPreset.toShort(); it.enabled = reverbPreset != PresetReverb.PRESET_NONE.toInt() } } catch (_: Exception) {}
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaLibrarySession
 
     override fun onDestroy() {
         try { unregisterReceiver(eqReceiver) } catch (_: Exception) {}
-        mediaSession?.run {
+        mediaLibrarySession?.run {
             player.removeListener(playerListener)
             bassBoost?.release()
             bassBoost = null
@@ -141,11 +233,12 @@ class MusicPlaybackService : MediaSessionService() {
             player.release()
             release()
         }
-        mediaSession = null
+        mediaLibrarySession = null
         super.onDestroy()
     }
 
     companion object {
+        private const val ROOT_ID = "auralis_root"
         const val ACTION_EQ_CHANGED = "com.auralis.music.ACTION_EQ_CHANGED"
         const val EXTRA_EQ_GAINS = "extra_eq_gains"
         const val EXTRA_EQ_QS = "extra_eq_qs"
