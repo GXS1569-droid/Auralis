@@ -30,4 +30,19 @@ class LibraryLogicTest {
     fun emptyPlaylistProducesEmptyQueue() {
         assertEquals(emptyList<String>(), LibraryLogic.playlistQueue(listOf("a", "b"), emptySet()))
     }
+    @Test
+    fun blankRecentTrackDoesNotChangeHistory() {
+        assertEquals(listOf("a", "b"), LibraryLogic.updatedRecentIds(" ", listOf("a", "b")))
+    }
+
+    @Test
+    fun zeroRecentLimitReturnsEmptyHistory() {
+        assertEquals(emptyList<String>(), LibraryLogic.updatedRecentIds("new", listOf("a", "b"), 0))
+    }
+
+    @Test
+    fun recentTrackIsMovedToFrontOnlyOnce() {
+        assertEquals(listOf("b", "a", "c"), LibraryLogic.updatedRecentIds("b", listOf("a", "b", "c", "b")))
+    }
+
 }
