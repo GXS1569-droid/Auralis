@@ -25,6 +25,7 @@ This document tracks code-level scope separately from build and device verificat
 - EQ presets: Flat, Bass, Vocal, Bright and Warm; each of the 12 bands can be independently enabled or bypassed.
 - Playback-speed controls from 0.75× to 2×, saved in preferences.
 - Audio Lab includes a 24-bar live visualizer fed by PCM samples inside the playback audio processor; low-rate package-scoped updates reach the UI without requesting microphone permission. PCM processing now calculates complete frame boundaries and preserves any incomplete trailing bytes instead of reading beyond the buffer.
+- Float PCM input and post-DSP samples are checked for NaN/Infinity; non-finite values are silenced so malformed samples cannot contaminate filter state or reach the audio sink. A pure helper test covers all non-finite cases and a normal finite sample.
 - Actual DSP output remains dependent on the device audio path and must be tested on hardware. True crossfade is not implemented.
 
 ## Stage 4 — Music management
@@ -51,5 +52,5 @@ This document tracks code-level scope separately from build and device verificat
 
 - Build and run unit tests for the current feature branch before merging; the new queue-removal tests have been added but not executed.
 - Test Android Auto/media-browser browsing, widget actions, notification/lock-screen controls, Bluetooth/headset behavior and audio effects on real devices.
-- Embedded tag export is limited to MP3/ID3v2.3 and creates a separate copy, including supported JPEG/PNG cover art; other audio formats are not writable yet. True crossfade remains unfinished. The live PCM visualizer and MP3 tag writer need runtime/build verification.
+- Embedded tag export is limited to MP3/ID3v2.3 and creates a separate copy, including supported JPEG/PNG cover art; other audio formats are not writable yet. Source streams are scoped so they are closed even when destination creation fails. True crossfade remains unfinished. The live PCM visualizer and MP3 tag writer need runtime/build verification.
 - A signed release build and store/distribution checks are still separate release tasks.
