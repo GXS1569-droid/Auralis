@@ -50,7 +50,7 @@ internal object Mp3Id3TagWriter {
             val majorVersion = header[3].toInt() and 0xFF
             val revision = header[4].toInt() and 0xFF
             val flags = header[5].toInt() and 0xFF
-            require(majorVersion in 2..4 && revision != 0xFF) {
+            require(majorVersion in 2..4 && revision == 0) {
                 "Unsupported ID3 version: 2.$majorVersion.$revision"
             }
             val allowedFlags = when (majorVersion) {
