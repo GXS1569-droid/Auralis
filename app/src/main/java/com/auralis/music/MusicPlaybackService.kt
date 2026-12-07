@@ -297,13 +297,17 @@ class MusicPlaybackService : MediaLibraryService() {
         ): ListenableFuture<LibraryResult<Void>> {
             val resultFuture = SettableFuture.create<LibraryResult<Void>>()
             libraryExecutor.execute {
-                val count = queryLibraryItems().count { item ->
-                    val metadata = item.mediaMetadata
-                    metadata.title?.toString()?.contains(query, true) == true ||
-                        metadata.artist?.toString()?.contains(query, true) == true ||
-                        metadata.albumTitle?.toString()?.contains(query, true) == true
+                try {
+                    val count = queryLibraryItems().count { item ->
+                        val metadata = item.mediaMetadata
+                        metadata.title?.toString()?.contains(query, true) == true ||
+                            metadata.artist?.toString()?.contains(query, true) == true ||
+                            metadata.albumTitle?.toString()?.contains(query, true) == true
+                    }
+                    session.notifySearchResultChanged(browser, query, count, params)
+                } catch (_: Exception) {
+                    // Report an empty search result rather than leaving the browser future unresolved.
                 }
-                session.notifySearchResultChanged(browser, query, count, params)
                 resultFuture.set(LibraryResult.ofVoid())
             }
             return resultFuture
@@ -316,12 +320,16 @@ class MusicPlaybackService : MediaLibraryService() {
         ): ListenableFuture<List<MediaItem>> {
             val resultFuture = SettableFuture.create<List<MediaItem>>()
             libraryExecutor.execute {
-                val libraryItems = queryLibraryItems()
-                val resolvedItems = mediaItems.mapNotNull { requested ->
-                    if (requested.localConfiguration != null) requested
-                    else libraryItems.firstOrNull { it.mediaId == requested.mediaId }
+                try {
+                    val libraryItems = queryLibraryItems()
+                    val resolvedItems = mediaItems.mapNotNull { requested ->
+                        if (requested.localConfiguration != null) requested
+                        else libraryItems.firstOrNull { it.mediaId == requested.mediaId }
+                    }
+                    resultFuture.set(resolvedItems)
+                } catch (_: Exception) {
+                    resultFuture.set(emptyList())
                 }
-                resultFuture.set(resolvedItems)
             }
             return resultFuture
         }
@@ -379,18 +387,22 @@ class MusicPlaybackService : MediaLibraryService() {
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
             val resultFuture = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
             libraryExecutor.execute {
-                val matches = queryLibraryItems().filter { item ->
-                    val metadata = item.mediaMetadata
-                    metadata.title?.toString()?.contains(query, true) == true ||
-                        metadata.artist?.toString()?.contains(query, true) == true ||
-                        metadata.albumTitle?.toString()?.contains(query, true) == true
+                try {
+                    val matches = queryLibraryItems().filter { item ->
+                        val metadata = item.mediaMetadata
+                        metadata.title?.toString()?.contains(query, true) == true ||
+                            metadata.artist?.toString()?.contains(query, true) == true ||
+                            metadata.albumTitle?.toString()?.contains(query, true) == true
+                    }
+                    val safePageSize = pageSize.coerceAtLeast(1)
+                    val start = (page.toLong().coerceAtLeast(0L) * safePageSize)
+                        .coerceAtMost(matches.size.toLong()).toInt()
+                    val end = (start.toLong() + safePageSize).coerceAtMost(matches.size.toLong()).toInt()
+                    val pageItems = if (start < end) matches.subList(start, end) else emptyList()
+                    resultFuture.set(LibraryResult.ofItemList(ImmutableList.copyOf(pageItems), params))
+                } catch (_: Exception) {
+                    resultFuture.set(LibraryResult.ofItemList(ImmutableList.of(), params))
                 }
-                val safePageSize = pageSize.coerceAtLeast(1)
-                val start = (page.toLong().coerceAtLeast(0L) * safePageSize)
-                    .coerceAtMost(matches.size.toLong()).toInt()
-                val end = (start.toLong() + safePageSize).coerceAtMost(matches.size.toLong()).toInt()
-                val pageItems = if (start < end) matches.subList(start, end) else emptyList()
-                resultFuture.set(LibraryResult.ofItemList(ImmutableList.copyOf(pageItems), params))
             }
             return resultFuture
         }
