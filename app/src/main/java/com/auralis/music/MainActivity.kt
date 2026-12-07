@@ -554,8 +554,10 @@ class MainActivity : ComponentActivity() {
     private fun playTrack(index: Int, playlist: String? = null, selectedQueueIds: List<Long>? = null) {
         val player = controller ?: return
         val selectedTrack = tracks.getOrNull(index) ?: return
-        val queueTracks = selectedQueueIds?.let { ids -> ids.mapNotNull { id -> tracks.firstOrNull { it.id == id } } }
-            ?: run {
+        val queueTracks = selectedQueueIds?.let { ids ->
+            LibraryLogic.selectedQueue(tracks.map { it.id.toString() }, ids.map { it.toString() })
+                .mapNotNull { id -> tracks.firstOrNull { it.id.toString() == id } }
+        } ?: run {
                 val queueIds = if (playlist.isNullOrBlank()) tracks.map { it.id.toString() }
                     else LibraryLogic.playlistQueue(tracks.map { it.id.toString() }, playlistContents[playlist] ?: emptySet())
                 val queueIdSet = queueIds.toSet()
