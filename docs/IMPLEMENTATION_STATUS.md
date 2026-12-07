@@ -32,11 +32,11 @@ This document tracks code-level scope separately from build and device verificat
 - Per-track lyrics editor; user-supplied LRC-style timestamps are highlighted during playback and can be tapped to seek; plain-text lyrics remain supported.
 - Per-track title/artist/album overrides; these change AURALIS display metadata only and do not rewrite embedded audio-file tags.
 - Per-track custom artwork picker with persisted document URI access.
-- 15/30/45/60-minute sleep timer owned by the playback service, with a persisted deadline, restoration of the remaining duration when the service restarts, and a UI reset notification. The timer cannot fire while Android has fully stopped the service process; this is not an exact-alarm guarantee.
+- 15/30/45/60-minute sleep timer owned by the playback service, with a persisted deadline, restoration of the remaining duration when the service restarts, cancellation of pending callbacks when cleared, and a UI reset notification. The timer cannot fire while Android has fully stopped the service process; this is not an exact-alarm guarantee.
 
 ## Stage 5 — Android integration and release readiness
 
-- MediaLibraryService exposes a paged Songs/Albums/Artists/Genres/Folders/Playlists browse hierarchy, title/artist/album search, media-ID resolution and saved-queue playback resumption to compatible media browsers. Folder entries use MediaStore relative paths on Android 10+ and file paths on older supported versions. Saved playlists expose their current track membership to compatible media browsers.
+- MediaLibraryService exposes a paged Songs/Albums/Artists/Genres/Folders/Playlists browse hierarchy, title/artist/album search, media-ID resolution and saved-queue playback resumption to compatible media browsers. Folder entries use MediaStore relative paths on Android 10+ and file paths on older supported versions. Saved playlists expose their current track membership to compatible media browsers. Browser search, media-item resolution and playback-resumption callbacks now complete their futures with empty/error results on failures instead of leaving pending requests unresolved.
 - Android Auto media-app descriptor and media-browser search metadata are declared in the manifest/resources.
 - Media browsers receive the app's saved title, artist, album and artwork overrides.
 - Saved HTTPS streams are also listed for compatible media browsers, including when local audio permission has not been granted.
