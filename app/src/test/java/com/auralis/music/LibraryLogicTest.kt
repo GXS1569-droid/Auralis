@@ -20,6 +20,16 @@ class LibraryLogicTest {
         assertEquals(0.375f, LibraryLogic.finitePcmSample(0.375f), 0f)
     }
 
+
+    @Test
+    fun dspParametersReplaceNonFiniteValuesWithSafeDefaultsAndClampFiniteValues() {
+        assertEquals(0f, LibraryLogic.finiteClamped(Float.NaN, -12f, 12f, 0f), 0f)
+        assertEquals(1f, LibraryLogic.finiteClamped(Float.POSITIVE_INFINITY, 0.2f, 10f, 1f), 0f)
+        assertEquals(1f, LibraryLogic.finiteClamped(Float.NEGATIVE_INFINITY, 0f, 1f, 1f), 0f)
+        assertEquals(-12f, LibraryLogic.finiteClamped(-20f, -12f, 12f, 0f), 0f)
+        assertEquals(8f, LibraryLogic.finiteClamped(8f, -12f, 12f, 0f), 0f)
+    }
+
     @Test
     fun browserPageSizeIsBoundedForInvalidAndOversizedRequests() {
         assertEquals(1, LibraryLogic.safeBrowserPageSize(0))
