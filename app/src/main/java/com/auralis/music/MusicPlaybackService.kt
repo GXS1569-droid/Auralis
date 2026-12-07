@@ -123,6 +123,19 @@ class MusicPlaybackService : MediaLibraryService() {
         if (deadline > 0L) scheduleSleepTimer(deadline)
     }
 
+    private val visualizerBroadcastRunnable = object : Runnable {
+        override fun run() {
+            val player = mediaLibrarySession?.player
+            if (player?.isPlaying == true) {
+                sendBroadcast(
+                    Intent(ACTION_VISUALIZER_UPDATE).setPackage(packageName)
+                        .putExtra(EXTRA_VISUALIZER_LEVELS, parametricEq.visualizerLevels())
+                )
+            }
+            serviceHandler.postDelayed(this, 100L)
+        }
+    }
+
     private val positionSaveRunnable = object : Runnable {
         override fun run() {
             persistPlaybackState()
@@ -606,6 +619,7 @@ class MusicPlaybackService : MediaLibraryService() {
         player.setHandleAudioBecomingNoisy(true)
         player.addListener(playerListener)
         serviceHandler.postDelayed(positionSaveRunnable, 10_000L)
+        serviceHandler.post(visualizerBroadcastRunnable)
 
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -663,6 +677,7 @@ class MusicPlaybackService : MediaLibraryService() {
         sleepTimerRunnable = null
         // Keep the deadline so a restarted service can restore the remaining timer.
         serviceHandler.removeCallbacks(positionSaveRunnable)
+        serviceHandler.removeCallbacks(visualizerBroadcastRunnable)
         persistPlaybackState()
         mediaLibrarySession?.run {
             player.removeListener(playerListener)
@@ -695,6 +710,8 @@ class MusicPlaybackService : MediaLibraryService() {
         private const val PLAYLIST_PREFIX = "playlist:"
         private const val EXTRA_FOLDER_PATH = "com.auralis.music.extra.FOLDER_PATH"
         const val ACTION_EQ_CHANGED = "com.auralis.music.ACTION_EQ_CHANGED"
+        const val ACTION_VISUALIZER_UPDATE = "com.auralis.music.ACTION_VISUALIZER_UPDATE"
+        const val EXTRA_VISUALIZER_LEVELS = "extra_visualizer_levels"
         const val ACTION_SLEEP_TIMER = "com.auralis.music.ACTION_SLEEP_TIMER"
         const val ACTION_SLEEP_TIMER_FINISHED = "com.auralis.music.ACTION_SLEEP_TIMER_FINISHED"
         const val EXTRA_SLEEP_TIMER_MINUTES = "extra_sleep_timer_minutes"
