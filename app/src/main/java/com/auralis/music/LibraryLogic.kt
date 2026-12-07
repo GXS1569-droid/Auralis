@@ -86,8 +86,13 @@ internal object LibraryLogic {
     }
 
     fun updatedRecentIds(currentId: String, previousIds: List<String>, limit: Int = 30): List<String> {
-        if (currentId.isBlank() || limit <= 0) return previousIds.take(limit.coerceAtLeast(0))
-        return (listOf(currentId) + previousIds.filterNot { it == currentId }).take(limit)
+        if (limit <= 0) return emptyList()
+        val orderedIds = if (currentId.isBlank()) previousIds else listOf(currentId) + previousIds
+        return orderedIds.asSequence()
+            .filter(String::isNotBlank)
+            .distinct()
+            .take(limit)
+            .toList()
     }
 
     fun playlistQueue(libraryIds: List<String>, playlistIds: Set<String>): List<String> =
