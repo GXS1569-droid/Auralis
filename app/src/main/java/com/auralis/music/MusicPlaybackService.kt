@@ -20,6 +20,7 @@ import android.os.Looper
 import androidx.media3.common.Player
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -101,6 +102,18 @@ class MusicPlaybackService : MediaLibraryService() {
 
     private val playerListener = object : Player.Listener {
         override fun onAudioSessionIdChanged(audioSessionId: Int) { attachEffects(audioSessionId) }
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            getSharedPreferences("auralis_preferences", MODE_PRIVATE).edit()
+                .putBoolean("shuffle_enabled", shuffleModeEnabled).apply()
+        }
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            getSharedPreferences("auralis_preferences", MODE_PRIVATE).edit()
+                .putInt("repeat_mode", repeatMode).apply()
+        }
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            getSharedPreferences("auralis_preferences", MODE_PRIVATE).edit()
+                .putFloat("playback_speed", playbackParameters.speed).apply()
+        }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             persistPlaybackState()
             getSharedPreferences("auralis_preferences", MODE_PRIVATE).edit().putBoolean("widget_is_playing", isPlaying).apply()
@@ -253,6 +266,14 @@ class MusicPlaybackService : MediaLibraryService() {
             val resultFuture = SettableFuture.create<MediaItemsWithStartPosition>()
             libraryExecutor.execute {
                 val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
+                if (isForPlayback) {
+                    mediaSession.player.repeatMode = preferences.getInt("repeat_mode", Player.REPEAT_MODE_OFF)
+                        .coerceIn(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL)
+                    mediaSession.player.shuffleModeEnabled = preferences.getBoolean("shuffle_enabled", false)
+                    mediaSession.player.playbackParameters = PlaybackParameters(
+                        preferences.getFloat("playback_speed", 1f).coerceIn(0.5f, 2f)
+                    )
+                }
                 val libraryItems = queryLibraryItems()
                 val itemsById = libraryItems.associateBy { it.mediaId }
                 val savedQueueIds = preferences.getString("last_queue_ids", "").orEmpty()
