@@ -268,7 +268,8 @@ class MainActivity : ComponentActivity() {
                         val remainingIds = LibraryLogic.removeUpcomingQueueItem(queueIds, index, currentIndex)
                         if (remainingIds.size != queueIds.size && index in 0 until player.mediaItemCount) {
                             player.removeMediaItem(index)
-                            playbackQueue = remainingIds.mapNotNull { id -> tracks.firstOrNull { it.id.toString() == id } }
+                            val knownTracks = tracks + onlineTracks
+                            playbackQueue = remainingIds.mapNotNull { id -> knownTracks.firstOrNull { it.id.toString() == id } }
                         }
                     } },
                     shuffleEnabled = shuffleEnabled,
@@ -586,9 +587,10 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshPlaybackQueue() {
         val player = controller ?: return
+        val knownTracks = tracks + onlineTracks
         playbackQueue = (0 until player.mediaItemCount).mapNotNull { index ->
             player.getMediaItemAt(index).mediaId.toLongOrNull()?.let { id ->
-                tracks.firstOrNull { it.id == id }
+                knownTracks.firstOrNull { it.id == id }
             }
         }
     }
