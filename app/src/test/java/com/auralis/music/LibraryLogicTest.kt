@@ -330,6 +330,10 @@ class LibraryLogicTest {
             LibraryLogic.boundedFolderPaths(listOf("Music/B/", "Music/A/", "Music/A/", "", "x".repeat(8_193)))
         )
         assertEquals(emptyList<String>(), LibraryLogic.boundedFolderPaths(listOf("Music/"), maximumItems = 0))
+        assertEquals(
+            listOf("A/", "a/", "B/"),
+            LibraryLogic.boundedFolderPaths(listOf("B/", "a/", "A/", "C/"), maximumItems = 3)
+        )
     }
 
     @Test
