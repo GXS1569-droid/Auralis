@@ -1,6 +1,7 @@
 package com.auralis.music
 
 import android.Manifest
+import android.appwidget.AppWidgetManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.audiofx.PresetReverb
@@ -122,7 +123,11 @@ class MainActivity : ComponentActivity() {
             val track = mediaItem?.mediaId?.toLongOrNull()?.let { id -> tracks.firstOrNull { it.id == id } }
             currentTrack = track
             currentLyrics = mediaItem?.mediaId?.let { preferences.getString("lyrics_$it", "") }.orEmpty()
-            track?.let { recordRecentTrack(it) }
+            track?.let {
+                preferences.edit().putString("widget_track_title", it.title).apply()
+                recordRecentTrack(it)
+                updateAuralisWidgets()
+            }
         }
     }
 
@@ -486,6 +491,17 @@ class MainActivity : ComponentActivity() {
         playlistRevision++
     }
 
+    private fun updateAuralisWidgets() {
+        val manager = AppWidgetManager.getInstance(this)
+        val component = ComponentName(this, AuralisWidgetProvider::class.java)
+        val ids = manager.getAppWidgetIds(component)
+        if (ids.isNotEmpty()) {
+            sendBroadcast(Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+                .setComponent(component)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids))
+        }
+    }
+
     private fun setSleepTimer(minutes: Int) {
         sleepTimerJob?.cancel()
         sleepTimerMinutes = minutes
@@ -531,6 +547,8 @@ class MainActivity : ComponentActivity() {
         player.prepare()
         player.play()
         currentTrack = tracks[index]
+        preferences.edit().putString("widget_track_title", selectedTrack.title).apply()
+        updateAuralisWidgets()
     }
 
     override fun onDestroy() {
