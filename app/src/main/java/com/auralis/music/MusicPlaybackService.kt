@@ -121,7 +121,8 @@ class MusicPlaybackService : MediaLibraryService() {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            val title = mediaItem?.mediaMetadata?.title?.toString() ?: return
+            val item = mediaItem ?: return
+            val title = item.mediaMetadata.title?.toString()?.takeIf(String::isNotBlank) ?: "Unknown track"
             persistPlaybackState(resetPosition = true)
             getSharedPreferences("auralis_preferences", MODE_PRIVATE).edit()
                 .putString("widget_track_title", title).apply()
