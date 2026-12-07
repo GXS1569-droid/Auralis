@@ -72,6 +72,55 @@ class Mp3Id3TagWriterTest {
     }
 
     @Test
+    fun embedsPngArtworkAndPreservesOriginalMpegPayload() {
+        val png = byteArrayOf(
+            0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+            1, 2, 3, 4
+        )
+        val audio = byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 10, 11, 12)
+        val output = ByteArrayOutputStream()
+
+        Mp3Id3TagWriter.writeTaggedCopy(
+            ByteArrayInputStream(audio),
+            output,
+            "PNG cover",
+            "Artist",
+            "Album",
+            png,
+            "image/png"
+        )
+
+        val result = output.toByteArray()
+        val tagSize = decodeSynchsafe(result, 6)
+        val tag = result.copyOfRange(10, 10 + tagSize)
+        val tagText = String(tag, StandardCharsets.ISO_8859_1)
+        assertTrue(tagText.contains("APIC"))
+        assertTrue(tagText.contains("image/png"))
+        assertTrue(tag.toList().windowed(png.size).any { it == png.toList() })
+        assertArrayEquals(audio, result.copyOfRange(10 + tagSize, result.size))
+    }
+
+    @Test
+    fun detectsArtworkMimeTypeFromImageSignatureWhenNotProvided() {
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 1, 2, 3)
+        val output = ByteArrayOutputStream()
+
+        Mp3Id3TagWriter.writeTaggedCopy(
+            ByteArrayInputStream(byteArrayOf(4, 5, 6)),
+            output,
+            "Title",
+            "Artist",
+            "Album",
+            jpeg
+        )
+
+        val result = output.toByteArray()
+        val tagSize = decodeSynchsafe(result, 6)
+        val tag = String(result, 10, tagSize, StandardCharsets.ISO_8859_1)
+        assertTrue(tag.contains("image/jpeg"))
+    }
+
+    @Test
     fun replacesExistingId3TagInsteadOfNestingIt() {
         val oldTagBody = byteArrayOf(1, 2, 3, 4)
         val oldHeader = byteArrayOf(
