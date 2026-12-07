@@ -167,7 +167,8 @@ class MusicPlaybackService : MediaLibraryService() {
                         parentId == ROOT_ID -> listOf(
                             browsableItem(SONGS_ID, "Songs"),
                             browsableItem(ALBUMS_ID, "Albums"),
-                            browsableItem(ARTISTS_ID, "Artists")
+                            browsableItem(ARTISTS_ID, "Artists"),
+                            browsableItem(GENRES_ID, "Genres")
                         )
                         parentId == SONGS_ID -> songs
                         parentId == ALBUMS_ID -> songs.groupBy { it.mediaMetadata.albumTitle?.toString().orEmpty().ifBlank { "Unknown album" } }
@@ -178,6 +179,13 @@ class MusicPlaybackService : MediaLibraryService() {
                         parentId == ARTISTS_ID -> songs.groupBy { it.mediaMetadata.artist?.toString().orEmpty().ifBlank { "Unknown artist" } }
                             .toSortedMap(String.CASE_INSENSITIVE_ORDER)
                             .map { (artist, _) -> browsableItem("artist:$artist", artist) }
+                        parentId == GENRES_ID -> songs.groupBy { it.mediaMetadata.genre?.toString().orEmpty().ifBlank { "Unknown genre" } }
+                            .toSortedMap(String.CASE_INSENSITIVE_ORDER)
+                            .map { (genre, _) -> browsableItem("genre:$genre", genre) }
+                        parentId.startsWith("genre:") -> {
+                            val genre = parentId.removePrefix("genre:")
+                            songs.filter { it.mediaMetadata.genre?.toString().orEmpty().ifBlank { "Unknown genre" } == genre }
+                        }
                         parentId.startsWith("album:") -> {
                             val album = parentId.removePrefix("album:")
                             songs.filter { it.mediaMetadata.albumTitle?.toString().orEmpty().ifBlank { "Unknown album" } == album }
@@ -214,11 +222,13 @@ class MusicPlaybackService : MediaLibraryService() {
                     SONGS_ID -> browsableItem(SONGS_ID, "Songs")
                     ALBUMS_ID -> browsableItem(ALBUMS_ID, "Albums")
                     ARTISTS_ID -> browsableItem(ARTISTS_ID, "Artists")
+                    GENRES_ID -> browsableItem(GENRES_ID, "Genres")
                     else -> {
                         val songs = queryLibraryItems()
                         when {
                             mediaId.startsWith("album:") -> browsableItem(mediaId, mediaId.removePrefix("album:"))
                             mediaId.startsWith("artist:") -> browsableItem(mediaId, mediaId.removePrefix("artist:"))
+                            mediaId.startsWith("genre:") -> browsableItem(mediaId, mediaId.removePrefix("genre:"))
                             else -> songs.firstOrNull { it.mediaId == mediaId }
                         }
                     }
@@ -378,6 +388,30 @@ class MusicPlaybackService : MediaLibraryService() {
                 android.provider.MediaStore.Audio.Media.ARTIST,
                 android.provider.MediaStore.Audio.Media.ALBUM
             )
+            val genresByAudioId = mutableMapOf<Long, String>()
+            try {
+                contentResolver.query(
+                    android.provider.MediaStore.Audio.Genres.EXTERNAL_CONTENT_URI,
+                    arrayOf(android.provider.MediaStore.Audio.Genres._ID, android.provider.MediaStore.Audio.Genres.NAME),
+                    null, null, android.provider.MediaStore.Audio.Genres.NAME
+                )?.use { genreCursor ->
+                    val genreIdColumn = genreCursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Genres._ID)
+                    val genreNameColumn = genreCursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Genres.NAME)
+                    while (genreCursor.moveToNext()) {
+                        val genreId = genreCursor.getLong(genreIdColumn)
+                        val genreName = genreCursor.getString(genreNameColumn)?.takeIf(String::isNotBlank) ?: "Unknown genre"
+                        val membersUri = android.provider.MediaStore.Audio.Genres.Members.getContentUri("external", genreId)
+                        contentResolver.query(
+                            membersUri,
+                            arrayOf(android.provider.MediaStore.Audio.Genres.Members.AUDIO_ID),
+                            null, null, null
+                        )?.use { memberCursor ->
+                            val audioIdColumn = memberCursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Genres.Members.AUDIO_ID)
+                            while (memberCursor.moveToNext()) genresByAudioId[memberCursor.getLong(audioIdColumn)] = genreName
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
             val result = mutableListOf<MediaItem>()
             contentResolver.query(
                 android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
@@ -403,6 +437,7 @@ class MusicPlaybackService : MediaLibraryService() {
                     val uri = Uri.withAppendedPath(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString())
                     result += MediaItem.Builder().setMediaId(id.toString()).setUri(uri).setMediaMetadata(
                         MediaMetadata.Builder().setTitle(title).setArtist(artist).setAlbumTitle(album)
+                            .setGenre(genresByAudioId[id] ?: "Unknown genre")
                             .setArtworkUri(artwork)
                             .setIsBrowsable(false).setIsPlayable(true).build()
                     ).build()
@@ -427,7 +462,7 @@ class MusicPlaybackService : MediaLibraryService() {
                 val hash = kotlin.math.abs(streamUrl.hashCode().toLong())
                 val mediaId = -(if (hash == 0L) 1L else hash)
                 MediaItem.Builder().setMediaId(mediaId.toString()).setUri(uri).setMediaMetadata(
-                    MediaMetadata.Builder().setTitle(title).setArtist("Online stream").setAlbumTitle("Stream")
+                    MediaMetadata.Builder().setTitle(title).setArtist("Online stream").setAlbumTitle("Stream").setGenre("Online stream")
                         .setIsBrowsable(false).setIsPlayable(true).build()
                 ).build()
             } catch (_: Exception) {
@@ -525,6 +560,7 @@ class MusicPlaybackService : MediaLibraryService() {
         private const val SONGS_ID = "auralis_songs"
         private const val ALBUMS_ID = "auralis_albums"
         private const val ARTISTS_ID = "auralis_artists"
+        private const val GENRES_ID = "auralis_genres"
         const val ACTION_EQ_CHANGED = "com.auralis.music.ACTION_EQ_CHANGED"
         const val ACTION_SLEEP_TIMER = "com.auralis.music.ACTION_SLEEP_TIMER"
         const val ACTION_SLEEP_TIMER_FINISHED = "com.auralis.music.ACTION_SLEEP_TIMER_FINISHED"
