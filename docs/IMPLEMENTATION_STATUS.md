@@ -41,7 +41,7 @@ This document tracks code-level scope separately from build and device verificat
 - Saved HTTPS streams are also listed for compatible media browsers, including when local audio permission has not been granted.
 - Media3 media-button receiver is registered for system and headset resumption requests.
 - Media session notification tap-through, audio focus handling and pause-on-headset-disconnect.
-- Home-screen widget with app launch and play/pause controls.
+- Home-screen widget with app launch and play/pause controls, including a live Play/Pause label refreshed from session state.
 - Cleartext network traffic is disabled; the in-app stream form accepts HTTPS URLs only.
 
 ## Remaining work and verification
