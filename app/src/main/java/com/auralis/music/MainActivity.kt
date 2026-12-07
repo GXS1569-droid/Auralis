@@ -448,7 +448,7 @@ private fun HomeScreen(
     currentTrack: LocalTrack?, count: Int, recentTracks: List<LocalTrack>,
     showArtworkCard: Boolean, showRecentCard: Boolean, homeCardOrder: List<String>
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         GlassPanel {
             Text("Welcome to AURALIS", color = Color.White, fontSize = 22.sp)
             Text("An adaptive, glass-inspired listening experience.", color = Color(0xFFD0D9EA))
@@ -525,7 +525,7 @@ private fun LibraryScreen(
             if (selectedPlaylist.isNotBlank()) "This playlist is empty. Add tracks with + Playlist." else "No matching tracks.",
             color = Color(0xFFB9C5DD)
         )
-        else LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             itemsIndexed(visibleTracks, key = { _, pair -> pair.second.id }) { _, pair ->
                 val (originalIndex, track) = pair
                 GlassPanel {
@@ -654,7 +654,7 @@ private fun AudioLabScreen(
 
 @Composable
 private fun CustomizeScreen(glassAlpha: Float, glassRadius: Float, panelSpacing: Float, showArtworkCard: Boolean, showRecentCard: Boolean, homeCardOrder: List<String>, onChange: (Float, Float) -> Unit, onSpacingChange: (Float) -> Unit, onCardVisibilityChange: (Boolean, Boolean) -> Unit, onHomeCardOrderChange: (List<String>) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Customize", color = Color.White, fontSize = 22.sp)
         GlassPanel {
             Text("Glass transparency", color = Color.White)
