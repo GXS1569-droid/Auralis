@@ -118,7 +118,7 @@ class MusicPlaybackService : MediaLibraryService() {
                         val safePageSize = pageSize.coerceAtLeast(1)
                         val start = (page.toLong().coerceAtLeast(0L) * safePageSize)
                             .coerceAtMost(items.size.toLong()).toInt()
-                        val end = (start + safePageSize).coerceAtMost(items.size)
+                        val end = (start.toLong() + safePageSize).coerceAtMost(items.size.toLong()).toInt()
                         val pageItems = if (start < end) items.subList(start, end) else emptyList()
                         resultFuture.set(LibraryResult.ofItemList(ImmutableList.copyOf(pageItems), params))
                     }
@@ -183,7 +183,7 @@ class MusicPlaybackService : MediaLibraryService() {
                 val safePageSize = pageSize.coerceAtLeast(1)
                 val start = (page.toLong().coerceAtLeast(0L) * safePageSize)
                     .coerceAtMost(matches.size.toLong()).toInt()
-                val end = (start + safePageSize).coerceAtMost(matches.size)
+                val end = (start.toLong() + safePageSize).coerceAtMost(matches.size.toLong()).toInt()
                 val pageItems = if (start < end) matches.subList(start, end) else emptyList()
                 resultFuture.set(LibraryResult.ofItemList(ImmutableList.copyOf(pageItems), params))
             }
