@@ -121,6 +121,26 @@ class Mp3Id3TagWriterTest {
     }
 
     @Test
+    fun rejectsInvalidArtworkBeforeWritingAnyDestinationBytes() {
+        val output = ByteArrayOutputStream()
+        try {
+            Mp3Id3TagWriter.writeTaggedCopy(
+                ByteArrayInputStream(byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 1, 2)),
+                output,
+                "Title",
+                "Artist",
+                "Album",
+                byteArrayOf(1, 2, 3),
+                "image/jpeg"
+            )
+            throw AssertionError("Expected invalid artwork to be rejected")
+        } catch (error: IllegalArgumentException) {
+            assertTrue(error.message.orEmpty().contains("JPEG"))
+        }
+        assertEquals(0, output.size())
+    }
+
+    @Test
     fun replacesExistingId3TagInsteadOfNestingIt() {
         val oldTagBody = byteArrayOf(1, 2, 3, 4)
         val oldHeader = byteArrayOf(
