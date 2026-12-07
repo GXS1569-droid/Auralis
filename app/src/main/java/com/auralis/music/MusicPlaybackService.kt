@@ -262,32 +262,36 @@ class MusicPlaybackService : MediaLibraryService() {
         ): ListenableFuture<LibraryResult<MediaItem>> {
             val resultFuture = SettableFuture.create<LibraryResult<MediaItem>>()
             libraryExecutor.execute {
-                val item = when (mediaId) {
-                    ROOT_ID -> browsableItem(ROOT_ID, "AURALIS")
-                    SONGS_ID -> browsableItem(SONGS_ID, "Songs")
-                    ALBUMS_ID -> browsableItem(ALBUMS_ID, "Albums")
-                    ARTISTS_ID -> browsableItem(ARTISTS_ID, "Artists")
-                    GENRES_ID -> browsableItem(GENRES_ID, "Genres")
-                    FOLDERS_ID -> browsableItem(FOLDERS_ID, "Folders")
-                    PLAYLISTS_ID -> browsableItem(PLAYLISTS_ID, "Playlists")
-                    else -> {
-                        val songs = queryLibraryItems()
-                        when {
-                            mediaId.startsWith("album:") -> browsableItem(mediaId, mediaId.removePrefix("album:"))
-                            mediaId.startsWith("artist:") -> browsableItem(mediaId, mediaId.removePrefix("artist:"))
-                            mediaId.startsWith("genre:") -> browsableItem(mediaId, mediaId.removePrefix("genre:"))
-                            mediaId.startsWith(FOLDER_PREFIX) -> {
-                                val folder = decodeFolderMediaId(mediaId)
-                                browsableItem(mediaId, folder.trimEnd('/').substringAfterLast('/').ifBlank { "Music" }, folder)
+                try {
+                    val item = when (mediaId) {
+                        ROOT_ID -> browsableItem(ROOT_ID, "AURALIS")
+                        SONGS_ID -> browsableItem(SONGS_ID, "Songs")
+                        ALBUMS_ID -> browsableItem(ALBUMS_ID, "Albums")
+                        ARTISTS_ID -> browsableItem(ARTISTS_ID, "Artists")
+                        GENRES_ID -> browsableItem(GENRES_ID, "Genres")
+                        FOLDERS_ID -> browsableItem(FOLDERS_ID, "Folders")
+                        PLAYLISTS_ID -> browsableItem(PLAYLISTS_ID, "Playlists")
+                        else -> {
+                            val songs = queryLibraryItems()
+                            when {
+                                mediaId.startsWith("album:") -> browsableItem(mediaId, mediaId.removePrefix("album:"))
+                                mediaId.startsWith("artist:") -> browsableItem(mediaId, mediaId.removePrefix("artist:"))
+                                mediaId.startsWith("genre:") -> browsableItem(mediaId, mediaId.removePrefix("genre:"))
+                                mediaId.startsWith(FOLDER_PREFIX) -> {
+                                    val folder = decodeFolderMediaId(mediaId)
+                                    browsableItem(mediaId, folder.trimEnd('/').substringAfterLast('/').ifBlank { "Music" }, folder)
+                                }
+                                mediaId.startsWith(PLAYLIST_PREFIX) ->
+                                    browsableItem(mediaId, decodePlaylistMediaId(mediaId))
+                                else -> songs.firstOrNull { it.mediaId == mediaId }
                             }
-                            mediaId.startsWith(PLAYLIST_PREFIX) ->
-                                browsableItem(mediaId, decodePlaylistMediaId(mediaId))
-                            else -> songs.firstOrNull { it.mediaId == mediaId }
                         }
                     }
+                    if (item != null) resultFuture.set(LibraryResult.ofItem(item, null))
+                    else resultFuture.set(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
+                } catch (_: Exception) {
+                    resultFuture.set(LibraryResult.ofError(SessionError.ERROR_UNKNOWN))
                 }
-                if (item != null) resultFuture.set(LibraryResult.ofItem(item, null))
-                else resultFuture.set(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
             }
             return resultFuture
         }
@@ -345,8 +349,9 @@ class MusicPlaybackService : MediaLibraryService() {
         ): ListenableFuture<MediaItemsWithStartPosition> {
             val resultFuture = SettableFuture.create<MediaItemsWithStartPosition>()
             libraryExecutor.execute {
-                val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
-                if (isForPlayback) {
+                try {
+                    val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
+                    if (isForPlayback) {
                     mediaSession.player.repeatMode = preferences.getInt("repeat_mode", Player.REPEAT_MODE_OFF)
                         .coerceIn(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL)
                     mediaSession.player.shuffleModeEnabled = preferences.getBoolean("shuffle_enabled", false)
@@ -373,8 +378,11 @@ class MusicPlaybackService : MediaLibraryService() {
                     val resumeItems = if (isForPlayback) queue else listOf(queue[safeStartIndex])
                     val resumeIndex = if (isForPlayback) safeStartIndex else 0
                     resultFuture.set(MediaItemsWithStartPosition(resumeItems, resumeIndex, lastPosition))
-                } else {
-                    resultFuture.setException(IllegalStateException("No previous local track is available to resume."))
+                    } else {
+                        resultFuture.setException(IllegalStateException("No previous track is available to resume."))
+                    }
+                } catch (error: Exception) {
+                    resultFuture.setException(error)
                 }
             }
             return resultFuture
