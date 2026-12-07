@@ -1,0 +1,57 @@
+package com.auralis.music
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.nio.charset.StandardCharsets
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class Mp3Id3TagWriterTest {
+    @Test
+    fun writesTitleArtistAlbumFramesAndPreservesAudioPayload() {
+        val audio = byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 1, 2, 3, 4)
+        val output = ByteArrayOutputStream()
+
+        Mp3Id3TagWriter.writeTaggedCopy(
+            ByteArrayInputStream(audio), output, "AURALIS Song", "AURALIS Artist", "AURALIS Album"
+        )
+
+        val result = output.toByteArray()
+        assertEquals("ID3", String(result.copyOfRange(0, 3), StandardCharsets.US_ASCII))
+        assertEquals(3, result[3].toInt())
+        val tagSize = decodeSynchsafe(result, 6)
+        val audioOffset = 10 + tagSize
+        assertTrue(String(result, 10, tagSize, StandardCharsets.ISO_8859_1).contains("TIT2"))
+        assertTrue(String(result, 10, tagSize, StandardCharsets.ISO_8859_1).contains("TPE1"))
+        assertTrue(String(result, 10, tagSize, StandardCharsets.ISO_8859_1).contains("TALB"))
+        assertArrayEquals(audio, result.copyOfRange(audioOffset, result.size))
+    }
+
+    @Test
+    fun replacesExistingId3TagInsteadOfNestingIt() {
+        val oldTagBody = byteArrayOf(1, 2, 3, 4)
+        val oldHeader = byteArrayOf(
+            'I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 3, 0, 0,
+            0, 0, 0, oldTagBody.size.toByte()
+        )
+        val audio = byteArrayOf(9, 8, 7)
+        val source = oldHeader + oldTagBody + audio
+        val output = ByteArrayOutputStream()
+
+        Mp3Id3TagWriter.writeTaggedCopy(ByteArrayInputStream(source), output, "New", "Artist", "Album")
+
+        val result = output.toByteArray()
+        val tagSize = decodeSynchsafe(result, 6)
+        assertArrayEquals(audio, result.copyOfRange(10 + tagSize, result.size))
+        assertFalse(result.toList().windowed(oldTagBody.size).any { it == oldTagBody.toList() })
+    }
+
+    private fun decodeSynchsafe(bytes: ByteArray, offset: Int): Int =
+        ((bytes[offset].toInt() and 0x7F) shl 21) or
+            ((bytes[offset + 1].toInt() and 0x7F) shl 14) or
+            ((bytes[offset + 2].toInt() and 0x7F) shl 7) or
+            (bytes[offset + 3].toInt() and 0x7F)
+}
