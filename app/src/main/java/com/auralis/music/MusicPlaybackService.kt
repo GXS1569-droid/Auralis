@@ -15,6 +15,7 @@ import android.media.audiofx.PresetReverb
 import android.net.Uri
 import android.util.Base64
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.Player
@@ -168,9 +169,19 @@ class MusicPlaybackService : MediaLibraryService() {
                             browsableItem(SONGS_ID, "Songs"),
                             browsableItem(ALBUMS_ID, "Albums"),
                             browsableItem(ARTISTS_ID, "Artists"),
-                            browsableItem(GENRES_ID, "Genres")
+                            browsableItem(GENRES_ID, "Genres"),
+                            browsableItem(FOLDERS_ID, "Folders")
                         )
                         parentId == SONGS_ID -> songs
+                        parentId == FOLDERS_ID -> songs
+                            .mapNotNull { item -> item.mediaMetadata.extras?.getString(EXTRA_FOLDER_PATH)?.takeIf(String::isNotBlank) }
+                            .distinct()
+                            .sortedWith(String.CASE_INSENSITIVE_ORDER)
+                            .map { folder -> browsableItem(folderMediaId(folder), folder.trimEnd('/').substringAfterLast('/').ifBlank { "Music" }, folder) }
+                        parentId.startsWith(FOLDER_PREFIX) -> {
+                            val folder = decodeFolderMediaId(parentId)
+                            songs.filter { it.mediaMetadata.extras?.getString(EXTRA_FOLDER_PATH) == folder }
+                        }
                         parentId == ALBUMS_ID -> songs.groupBy { it.mediaMetadata.albumTitle?.toString().orEmpty().ifBlank { "Unknown album" } }
                             .toSortedMap(String.CASE_INSENSITIVE_ORDER)
                             .map { (album, tracks) ->
@@ -223,12 +234,17 @@ class MusicPlaybackService : MediaLibraryService() {
                     ALBUMS_ID -> browsableItem(ALBUMS_ID, "Albums")
                     ARTISTS_ID -> browsableItem(ARTISTS_ID, "Artists")
                     GENRES_ID -> browsableItem(GENRES_ID, "Genres")
+                    FOLDERS_ID -> browsableItem(FOLDERS_ID, "Folders")
                     else -> {
                         val songs = queryLibraryItems()
                         when {
                             mediaId.startsWith("album:") -> browsableItem(mediaId, mediaId.removePrefix("album:"))
                             mediaId.startsWith("artist:") -> browsableItem(mediaId, mediaId.removePrefix("artist:"))
                             mediaId.startsWith("genre:") -> browsableItem(mediaId, mediaId.removePrefix("genre:"))
+                            mediaId.startsWith(FOLDER_PREFIX) -> {
+                                val folder = decodeFolderMediaId(mediaId)
+                                browsableItem(mediaId, folder.trimEnd('/').substringAfterLast('/').ifBlank { "Music" }, folder)
+                            }
                             else -> songs.firstOrNull { it.mediaId == mediaId }
                         }
                     }
@@ -377,6 +393,12 @@ class MusicPlaybackService : MediaLibraryService() {
                 .setIsBrowsable(true).setIsPlayable(false).build()
         ).build()
 
+    private fun folderMediaId(path: String): String =
+        FOLDER_PREFIX + Base64.encodeToString(path.toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+
+    private fun decodeFolderMediaId(mediaId: String): String =
+        String(Base64.decode(mediaId.removePrefix(FOLDER_PREFIX), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8)
+
     private fun queryLibraryItems(): List<MediaItem> {
         val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
             else Manifest.permission.READ_EXTERNAL_STORAGE
@@ -386,7 +408,9 @@ class MusicPlaybackService : MediaLibraryService() {
                 android.provider.MediaStore.Audio.Media._ID,
                 android.provider.MediaStore.Audio.Media.TITLE,
                 android.provider.MediaStore.Audio.Media.ARTIST,
-                android.provider.MediaStore.Audio.Media.ALBUM
+                android.provider.MediaStore.Audio.Media.ALBUM,
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) android.provider.MediaStore.Audio.Media.RELATIVE_PATH
+                else android.provider.MediaStore.Audio.Media.DATA
             )
             val genresByAudioId = mutableMapOf<Long, String>()
             try {
@@ -424,6 +448,10 @@ class MusicPlaybackService : MediaLibraryService() {
                 val titleColumn = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.TITLE)
                 val artistColumn = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.ARTIST)
                 val albumColumn = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.ALBUM)
+                val folderColumn = cursor.getColumnIndexOrThrow(
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) android.provider.MediaStore.Audio.Media.RELATIVE_PATH
+                    else android.provider.MediaStore.Audio.Media.DATA
+                )
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idColumn)
                     val defaultTitle = cursor.getString(titleColumn)?.takeIf(String::isNotBlank) ?: "Unknown title"
@@ -434,11 +462,15 @@ class MusicPlaybackService : MediaLibraryService() {
                     val artist = preferences.getString("track_artist_$id", defaultArtist) ?: defaultArtist
                     val album = preferences.getString("track_album_$id", defaultAlbum) ?: defaultAlbum
                     val artwork = preferences.getString("track_artwork_$id", null)?.let(Uri::parse)
+                    val rawFolder = cursor.getString(folderColumn).orEmpty()
+                    val folder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) rawFolder
+                        else rawFolder.substringBeforeLast('/', "").takeIf(String::isNotBlank)?.plus("/")
                     val uri = Uri.withAppendedPath(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString())
                     result += MediaItem.Builder().setMediaId(id.toString()).setUri(uri).setMediaMetadata(
                         MediaMetadata.Builder().setTitle(title).setArtist(artist).setAlbumTitle(album)
                             .setGenre(genresByAudioId[id] ?: "Unknown genre")
                             .setArtworkUri(artwork)
+                            .setExtras(Bundle().apply { putString(EXTRA_FOLDER_PATH, folder ?: "Unknown folder") })
                             .setIsBrowsable(false).setIsPlayable(true).build()
                     ).build()
                 }
@@ -561,6 +593,9 @@ class MusicPlaybackService : MediaLibraryService() {
         private const val ALBUMS_ID = "auralis_albums"
         private const val ARTISTS_ID = "auralis_artists"
         private const val GENRES_ID = "auralis_genres"
+        private const val FOLDERS_ID = "auralis_folders"
+        private const val FOLDER_PREFIX = "folder:"
+        private const val EXTRA_FOLDER_PATH = "com.auralis.music.extra.FOLDER_PATH"
         const val ACTION_EQ_CHANGED = "com.auralis.music.ACTION_EQ_CHANGED"
         const val ACTION_SLEEP_TIMER = "com.auralis.music.ACTION_SLEEP_TIMER"
         const val ACTION_SLEEP_TIMER_FINISHED = "com.auralis.music.ACTION_SLEEP_TIMER_FINISHED"
