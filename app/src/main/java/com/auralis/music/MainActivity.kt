@@ -720,6 +720,7 @@ private fun LibraryScreen(
     onAddStream: (String, String) -> Boolean
 ) {
     var query by remember { mutableStateOf("") }
+    var browseMode by remember { mutableStateOf("Songs") }
     var newPlaylist by remember { mutableStateOf("") }
     var selectedPlaylist by remember { mutableStateOf("") }
     var streamTitle by remember { mutableStateOf("") }
@@ -732,6 +733,12 @@ private fun LibraryScreen(
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Text("Your library", color = Color.White, fontSize = 22.sp)
         OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search songs, artists, albums") })
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            listOf("Songs", "Albums", "Artists").forEach { mode ->
+                FilterChip(selected = browseMode == mode, onClick = { browseMode = mode },
+                    label = { Text(mode) })
+            }
+        }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             OutlinedTextField(value = newPlaylist, onValueChange = { newPlaylist = it }, modifier = Modifier.weight(1f), singleLine = true, label = { Text("New playlist") })
             TextButton(onClick = { onCreatePlaylist(newPlaylist); newPlaylist = "" }, enabled = newPlaylist.isNotBlank()) { Text("Create") }
@@ -766,7 +773,7 @@ private fun LibraryScreen(
             if (selectedPlaylist.isNotBlank()) "This playlist is empty. Add tracks with + Playlist." else "No matching tracks.",
             color = Color(0xFFB9C5DD)
         )
-        else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        else if (browseMode == "Songs") LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             itemsIndexed(visibleTracks, key = { _, pair -> pair.second.id }) { _, pair ->
                 val (originalIndex, track) = pair
                 GlassPanel {
@@ -776,6 +783,29 @@ private fun LibraryScreen(
                             Text("${track.artist} • ${track.album}", color = Color(0xFFB9C5DD), fontSize = 12.sp)
                         }
                         if (selectedPlaylist.isNotBlank()) TextButton(onClick = { onAddToPlaylist(originalIndex, selectedPlaylist) }) { Text("+ Playlist") }
+                    }
+                }
+            }
+        }
+        else {
+            val grouped = visibleTracks.groupBy { (_, track) ->
+                if (browseMode == "Albums") track.album else track.artist
+            }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                grouped.forEach { (name, entries) ->
+                    item(key = "$browseMode-$name") {
+                        val firstTrack = entries.first()
+                        GlassPanel {
+                            Row(Modifier.fillMaxWidth().clickable { onPlay(firstTrack.first, selectedPlaylist.takeIf { it.isNotBlank() }) },
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(name.ifBlank { "Unknown $browseMode" }, color = Color.White)
+                                    Text("${entries.size} tracks • ${entries.first().second.artist}",
+                                        color = Color(0xFFB9C5DD), fontSize = 11.sp, maxLines = 1)
+                                }
+                                Text("PLAY  ▶", color = Color(0xFF8DEBFF), fontSize = 10.sp)
+                            }
+                        }
                     }
                 }
             }
