@@ -72,6 +72,7 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
         }
     }
 
+    @Synchronized
     override fun onReset() {
         sampleRate = 0
         channelCount = 0
