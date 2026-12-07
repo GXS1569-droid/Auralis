@@ -32,7 +32,8 @@ class LibraryLogicTest {
         val first = LibraryLogic.streamMediaId(url)
         assertEquals(first, LibraryLogic.streamMediaId(url))
         assertEquals(true, first < 0L)
-        assertEquals(-1L, LibraryLogic.streamMediaId(""))
+        assertEquals(true, LibraryLogic.streamMediaId("https://example.com/FB") != LibraryLogic.streamMediaId("https://example.com/Ea"))
+        assertEquals(true, LibraryLogic.streamMediaId("") < 0L)
     }
 
     @Test
