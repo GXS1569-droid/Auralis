@@ -491,8 +491,7 @@ class MusicPlaybackService : MediaLibraryService() {
                 val streamUrl = parts[1].trim()
                 val uri = Uri.parse(streamUrl)
                 if (title.isBlank() || uri.scheme != "https" || uri.host.isNullOrBlank()) return@mapNotNull null
-                val hash = kotlin.math.abs(streamUrl.hashCode().toLong())
-                val mediaId = -(if (hash == 0L) 1L else hash)
+                val mediaId = LibraryLogic.streamMediaId(streamUrl)
                 MediaItem.Builder().setMediaId(mediaId.toString()).setUri(uri).setMediaMetadata(
                     MediaMetadata.Builder().setTitle(title).setArtist("Online stream").setAlbumTitle("Stream").setGenre("Online stream")
                         .setIsBrowsable(false).setIsPlayable(true).build()
