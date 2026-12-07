@@ -7,7 +7,7 @@ This document tracks code-level scope separately from build and device verificat
 - MediaStore local music scanning and permission handling.
 - Media3 playback service and background media session.
 - Recent history, playlists and saved preferences.
-- Unit tests for recent-history and playlist queue logic.
+- Unit tests for recent-history, playlist/group queues and safe upcoming-queue removal logic.
 
 **Verification:** Stage 1 was built and its unit tests passed before it was merged to `main`. That result does not validate later feature-branch changes.
 
@@ -16,7 +16,7 @@ This document tracks code-level scope separately from build and device verificat
 - Six main tabs: Home, Library, Player, Equalizer, Audio Lab and Settings.
 - Library views for Songs, Albums, Artists, Folders and Genres.
 - Selecting an album, artist, folder or genre queues that group.
-- Player queue overview, transport controls and playback progress.
+- Player queue overview with direct track selection, safe removal of upcoming items and expandable full-queue view, alongside transport controls and playback progress.
 
 ## Stage 3 — Advanced audio and playback
 
@@ -47,7 +47,7 @@ This document tracks code-level scope separately from build and device verificat
 
 ## Remaining work and verification
 
-- Build and run unit tests for the current feature branch before merging.
+- Build and run unit tests for the current feature branch before merging; the new queue-removal tests have been added but not executed.
 - Test Android Auto/media-browser browsing, widget actions, notification/lock-screen controls, Bluetooth/headset behavior and audio effects on real devices.
 - Embedded file-tag writing, visualizers and true crossfade are not included in this batch.
 - A signed release build and store/distribution checks are still separate release tasks.
