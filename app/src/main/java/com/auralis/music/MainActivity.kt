@@ -38,6 +38,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import androidx.core.content.ContextCompat
+import androidx.palette.graphics.Palette
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -280,6 +281,7 @@ private fun AuralisApp(
     eqGains: List<Float>, onEqChange: (List<Float>) -> Unit
 ) {
     var selectedTab by remember { mutableStateOf(AuralisTab.HOME) }
+    var accentColor by remember { mutableStateOf(Color(0xFF6E83B8)) }
     LaunchedEffect(isPlaying, currentTrack) {
         if (isPlaying) {
             while (kotlinx.coroutines.currentCoroutineContext().isActive) {
@@ -288,7 +290,7 @@ private fun AuralisApp(
             }
         } else onProgressTick()
     }
-    val background = Brush.verticalGradient(listOf(Color(0xFF17233B), Color(0xFF101522), Color(0xFF241A35)))
+    val background = Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.34f), Color(0xFF101522), Color(0xFF241A35)))
     CompositionLocalProvider(LocalGlassAlpha provides glassAlpha, LocalGlassRadius provides glassRadius.dp) {
     Surface(Modifier.fillMaxSize(), color = Color(0xFF101522)) {
         Column(Modifier.fillMaxSize().background(background).padding(18.dp)) {
@@ -313,7 +315,7 @@ private fun AuralisApp(
             }
             GlassPanel {
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AlbumArtwork(currentTrack?.artworkUri, Modifier.size(52.dp))
+                    AlbumArtwork(currentTrack?.artworkUri, Modifier.size(52.dp), onPalette = { rgb -> accentColor = Color(rgb) })
                     Column(Modifier.weight(1f)) {
                         Text(currentTrack?.title ?: "Nothing playing", color = Color.White)
                         Text(currentTrack?.artist ?: "Choose a song from Library", color = Color(0xFFB9C5DD), fontSize = 12.sp)
@@ -513,7 +515,7 @@ private fun formatTime(milliseconds: Long): String {
 }
 
 @Composable
-private fun AlbumArtwork(uri: Uri?, modifier: Modifier = Modifier) {
+private fun AlbumArtwork(uri: Uri?, modifier: Modifier = Modifier, onPalette: ((Int) -> Unit)? = null) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val bitmap by produceState<Bitmap?>(initialValue = null, key1 = uri) {
         value = if (uri == null) null else withContext(Dispatchers.IO) {
@@ -525,6 +527,16 @@ private fun AlbumArtwork(uri: Uri?, modifier: Modifier = Modifier) {
         }
     }
     if (bitmap != null) {
+        LaunchedEffect(bitmap) {
+            val source = bitmap
+            val sampledColor = withContext(Dispatchers.Default) {
+                source?.let { image ->
+                    val palette = Palette.from(image).generate()
+                    palette.vibrantSwatch?.rgb ?: palette.dominantSwatch?.rgb
+                }
+            }
+            if (sampledColor != null) onPalette?.invoke(sampledColor)
+        }
         Image(bitmap = bitmap!!.asImageBitmap(), contentDescription = "Album artwork",
             modifier = modifier, contentScale = ContentScale.Crop)
     } else {
