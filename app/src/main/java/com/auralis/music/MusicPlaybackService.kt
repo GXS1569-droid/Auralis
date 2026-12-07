@@ -260,7 +260,8 @@ class MusicPlaybackService : MediaLibraryService() {
                         parentId == FAVORITES_ID -> {
                             val ids = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
                                 .getStringSet("favorite_track_ids", emptySet()) ?: emptySet()
-                            songs.filter { it.mediaId in ids }
+                            val boundedIds = LibraryLogic.boundedPreferenceStrings(ids)
+                            songs.filter { it.mediaId in boundedIds }
                         }
                         parentId == RECENT_ID -> {
                             val ids = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
@@ -280,14 +281,16 @@ class MusicPlaybackService : MediaLibraryService() {
                         parentId == PLAYLISTS_ID -> {
                             val names = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
                                 .getStringSet("playlist_names", emptySet()) ?: emptySet()
-                            names.sortedWith(String.CASE_INSENSITIVE_ORDER)
+                            LibraryLogic.boundedPreferenceStrings(names, maximumItems = 500, maximumItemLength = 80)
+                                .sortedWith(String.CASE_INSENSITIVE_ORDER)
                                 .map { name -> browsableItem(playlistMediaId(name), name) }
                         }
                         parentId.startsWith(PLAYLIST_PREFIX) -> {
                             val name = decodePlaylistMediaId(parentId)
                             val ids = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
                                 .getStringSet("playlist_$name", emptySet()) ?: emptySet()
-                            songs.filter { it.mediaId in ids }
+                            val boundedIds = LibraryLogic.boundedPreferenceStrings(ids)
+                            songs.filter { it.mediaId in boundedIds }
                         }
                         parentId == FOLDERS_ID -> songs
                             .mapNotNull { item -> item.mediaMetadata.extras?.getString(EXTRA_FOLDER_PATH)?.takeIf(String::isNotBlank) }
