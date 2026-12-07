@@ -128,6 +128,7 @@ class MainActivity : ComponentActivity() {
             if (index >= 0) {
                 val updated = tracks[index].copy(artworkUri = uri)
                 tracks[index] = updated
+                playbackQueue = playbackQueue.map { queued -> if (queued.id == trackId) updated else queued }
                 if (currentTrack?.id == trackId) {
                     currentTrack = updated
                     controller?.let { player ->
@@ -581,6 +582,7 @@ class MainActivity : ComponentActivity() {
             album = rawAlbum.trim().ifBlank { track.album }.take(120)
         )
         tracks[index] = updated
+        playbackQueue = playbackQueue.map { queued -> if (queued.id == track.id) updated else queued }
         preferences.edit()
             .putString("track_title_${track.id}", updated.title)
             .putString("track_artist_${track.id}", updated.artist)
