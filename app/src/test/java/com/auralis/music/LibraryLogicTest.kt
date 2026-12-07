@@ -5,6 +5,14 @@ import org.junit.Test
 
 class LibraryLogicTest {
     @Test
+    fun savedStreamCollectionIsCappedAndDeterministic() {
+        val streams = setOf("url-c", "url-a", "url-b")
+        assertEquals(setOf("url-a", "url-b"), LibraryLogic.boundedSavedStreams(streams, 2))
+        assertEquals(emptySet<String>(), LibraryLogic.boundedSavedStreams(streams, -1))
+        assertEquals(streams, LibraryLogic.boundedSavedStreams(streams, 10))
+    }
+
+    @Test
     fun boundedStreamReadMakesProgressWhenBulkReadReturnsZero() {
         val input = object : java.io.InputStream() {
             private val bytes = byteArrayOf(10, 20, 30)
