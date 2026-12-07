@@ -34,6 +34,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
@@ -52,6 +53,8 @@ class MainActivity : ComponentActivity() {
     private val tracks = mutableStateListOf<LocalTrack>()
     private var currentTrack by mutableStateOf<LocalTrack?>(null)
     private var isPlaying by mutableStateOf(false)
+    private var positionMs by mutableLongStateOf(0L)
+    private var durationMs by mutableLongStateOf(0L)
     private var shuffleEnabled by mutableStateOf(false)
     private var repeatMode by mutableIntStateOf(Player.REPEAT_MODE_OFF)
     private var libraryMessage by mutableStateOf("Grant audio access to scan this device.")
@@ -103,6 +106,14 @@ class MainActivity : ComponentActivity() {
                     onAddToPlaylist = { index, name -> addToPlaylist(index, name) },
                     recentTracks = recentTracks,
                     onToggle = { controller?.let { if (it.isPlaying) it.pause() else it.play() } },
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    onProgressTick = {
+                        val player = controller
+                        positionMs = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+                        durationMs = player?.duration?.takeIf { it > 0L } ?: 0L
+                    },
+                    onSeek = { value -> controller?.seekTo(value) },
                     onNext = { controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() } },
                     onPrevious = { controller?.let { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() } },
                     shuffleEnabled = shuffleEnabled,
@@ -258,6 +269,7 @@ private enum class AuralisTab(val label: String) { HOME("Home"), LIBRARY("Librar
 private fun AuralisApp(
     tracks: List<LocalTrack>, currentTrack: LocalTrack?, isPlaying: Boolean, libraryMessage: String,
     onScan: () -> Unit, onPlay: (Int, String?) -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit,
+    positionMs: Long, durationMs: Long, onProgressTick: () -> Unit, onSeek: (Long) -> Unit,
     playlistNames: List<String>, playlistContents: Map<String, Set<String>>, onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit,
     recentTracks: List<LocalTrack>,
     shuffleEnabled: Boolean, repeatMode: Int, onShuffle: () -> Unit, onRepeat: () -> Unit,
@@ -267,6 +279,14 @@ private fun AuralisApp(
     eqGains: List<Float>, onEqChange: (List<Float>) -> Unit
 ) {
     var selectedTab by remember { mutableStateOf(AuralisTab.HOME) }
+    LaunchedEffect(isPlaying, currentTrack) {
+        if (isPlaying) {
+            while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+                onProgressTick()
+                delay(500)
+            }
+        } else onProgressTick()
+    }
     val background = Brush.verticalGradient(listOf(Color(0xFF17233B), Color(0xFF101522), Color(0xFF241A35)))
     CompositionLocalProvider(LocalGlassAlpha provides glassAlpha, LocalGlassRadius provides glassRadius.dp) {
     Surface(Modifier.fillMaxSize(), color = Color(0xFF101522)) {
@@ -297,6 +317,14 @@ private fun AuralisApp(
                         Text(currentTrack?.title ?: "Nothing playing", color = Color.White)
                         Text(currentTrack?.artist ?: "Choose a song from Library", color = Color(0xFFB9C5DD), fontSize = 12.sp)
                     }
+                }
+                val safeDuration = durationMs.coerceAtLeast(1L)
+                Slider(value = positionMs.coerceIn(0L, safeDuration).toFloat(),
+                    onValueChange = { onSeek(it.toLong()) },
+                    valueRange = 0f..safeDuration.toFloat(), enabled = durationMs > 0L)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(formatTime(positionMs), color = Color(0xFFB9C5DD), fontSize = 10.sp)
+                    Text(formatTime(durationMs), color = Color(0xFFB9C5DD), fontSize = 10.sp)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = onPrevious) { Text("Previous") }
@@ -476,6 +504,11 @@ private fun CustomizeScreen(glassAlpha: Float, glassRadius: Float, onChange: (Fl
             Text("These appearance settings are saved on this device and apply live across panels.", color = Color(0xFFB9C5DD))
         }
     }
+}
+
+private fun formatTime(milliseconds: Long): String {
+    val totalSeconds = (milliseconds.coerceAtLeast(0L) / 1000L).toInt()
+    return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
 }
 
 @Composable
