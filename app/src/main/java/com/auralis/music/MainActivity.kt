@@ -233,11 +233,21 @@ class MainActivity : ComponentActivity() {
         tabOrder = preferences.getString("tab_order", "HOME,LIBRARY,PLAYER,EQUALIZER,AUDIO_LAB,CUSTOMIZE")
             .orEmpty().split(",").filter { key -> AuralisTab.entries.any { it.name == key } }
             .let { if (it.size == AuralisTab.entries.size) it else AuralisTab.entries.map { it.name } }
-        playlistNames = preferences.getStringSet("playlist_names", emptySet())?.toList()?.sorted() ?: emptyList()
+        playlistNames = LibraryLogic.boundedPlaylistNames(
+            preferences.getStringSet("playlist_names", emptySet()) ?: emptySet()
+        )
+        if (playlistNames.toSet() != (preferences.getStringSet("playlist_names", emptySet()) ?: emptySet())) {
+            preferences.edit().putStringSet("playlist_names", playlistNames.toSet()).apply()
+        }
         favoriteTrackIds = preferences.getStringSet("favorite_track_ids", emptySet()) ?: emptySet()
         val timerRemaining = preferences.getLong("sleep_timer_deadline_ms", 0L) - System.currentTimeMillis()
         sleepTimerMinutes = if (timerRemaining > 0L) ((timerRemaining + 59_999L) / 60_000L).toInt() else 0
-        recentTrackIds = preferences.getString("recent_track_ids", "")?.split(",")?.filter { it.isNotBlank() } ?: emptyList()
+        recentTrackIds = LibraryLogic.parseBoundedIdList(
+            preferences.getString("recent_track_ids", "").orEmpty()
+        )
+        if (recentTrackIds.joinToString(",") != preferences.getString("recent_track_ids", "").orEmpty()) {
+            preferences.edit().putString("recent_track_ids", recentTrackIds.joinToString(",")).apply()
+        }
         refreshMostPlayedTrackIds()
     }
 
