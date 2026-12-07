@@ -72,6 +72,20 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun librarySearchMatchesTitleArtistAndAlbumWithoutCaseSensitivity() {
+        assertEquals(true, LibraryLogic.matchesLibraryQuery("  blue moon  ", "Blue Moon", null, null))
+        assertEquals(true, LibraryLogic.matchesLibraryQuery("radiohead", null, "Radiohead", null))
+        assertEquals(true, LibraryLogic.matchesLibraryQuery("ok computer", null, null, "OK Computer"))
+    }
+
+    @Test
+    fun librarySearchRejectsBlankQueriesAndCapsQueryLength() {
+        assertEquals(false, LibraryLogic.matchesLibraryQuery("   ", "Anything", null, null))
+        assertEquals(false, LibraryLogic.matchesLibraryQuery("x".repeat(257), "x".repeat(256), null, null))
+        assertEquals(true, LibraryLogic.matchesLibraryQuery("x".repeat(256), "x".repeat(256), null, null))
+    }
+
+    @Test
     fun browserPageSizeIsBoundedForInvalidAndOversizedRequests() {
         assertEquals(1, LibraryLogic.safeBrowserPageSize(0))
         assertEquals(1, LibraryLogic.safeBrowserPageSize(-20))
