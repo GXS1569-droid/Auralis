@@ -309,7 +309,7 @@ class MusicPlaybackService : MediaLibraryService() {
                         }
                         else -> emptyList()
                     }
-                    val safePageSize = pageSize.coerceAtLeast(1)
+                    val safePageSize = LibraryLogic.safeBrowserPageSize(pageSize)
                     val start = (page.toLong().coerceAtLeast(0L) * safePageSize)
                         .coerceAtMost(children.size.toLong()).toInt()
                     val end = (start.toLong() + safePageSize).coerceAtMost(children.size.toLong()).toInt()
@@ -490,7 +490,7 @@ class MusicPlaybackService : MediaLibraryService() {
                             metadata.artist?.toString()?.contains(query, true) == true ||
                             metadata.albumTitle?.toString()?.contains(query, true) == true
                     }
-                    val safePageSize = pageSize.coerceAtLeast(1)
+                    val safePageSize = LibraryLogic.safeBrowserPageSize(pageSize)
                     val start = (page.toLong().coerceAtLeast(0L) * safePageSize)
                         .coerceAtMost(matches.size.toLong()).toInt()
                     val end = (start.toLong() + safePageSize).coerceAtMost(matches.size.toLong()).toInt()
