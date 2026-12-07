@@ -77,11 +77,16 @@ internal object Mp3Id3TagWriter {
         output.write(body)
     }
 
-    private fun decodeSynchsafe(bytes: ByteArray, offset: Int): Int =
-        ((bytes[offset].toInt() and 0x7F) shl 21) or
-            ((bytes[offset + 1].toInt() and 0x7F) shl 14) or
-            ((bytes[offset + 2].toInt() and 0x7F) shl 7) or
-            (bytes[offset + 3].toInt() and 0x7F)
+    private fun decodeSynchsafe(bytes: ByteArray, offset: Int): Int {
+        val sizeBytes = bytes.copyOfRange(offset, offset + 4)
+        require(sizeBytes.all { (it.toInt() and 0x80) == 0 }) {
+            "Existing ID3 tag has an invalid synchsafe size."
+        }
+        return ((sizeBytes[0].toInt() and 0x7F) shl 21) or
+            ((sizeBytes[1].toInt() and 0x7F) shl 14) or
+            ((sizeBytes[2].toInt() and 0x7F) shl 7) or
+            (sizeBytes[3].toInt() and 0x7F)
+    }
 
     private fun encodeSynchsafe(value: Int): ByteArray = byteArrayOf(
         ((value ushr 21) and 0x7F).toByte(),
