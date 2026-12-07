@@ -125,6 +125,14 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun ignoresMalformedLyricTimestampsWithOutOfRangeSeconds() {
+        assertEquals(
+            listOf(TimedLyricLine(12_000L, "Valid")),
+            LibraryLogic.parseTimedLyrics("[00:99]Invalid\n[00:12]Valid")
+        )
+    }
+
+    @Test
     fun ignoresPlainTextAndMetadataLinesInTimedLyricsParser() {
         assertEquals(emptyList<TimedLyricLine>(), LibraryLogic.parseTimedLyrics("Plain lyrics\n[ar:Artist]"))
     }
