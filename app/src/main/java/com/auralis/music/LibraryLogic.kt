@@ -48,6 +48,12 @@ internal object LibraryLogic {
         return listOfNotNull(title, artist, album).any { it.contains(normalized, ignoreCase = true) }
     }
 
+    fun isSafeBrowserIdentifier(value: String, maximumLength: Int = 8_192): Boolean =
+        value.isNotBlank() && maximumLength > 0 && value.length <= maximumLength
+
+    fun safeBrowserRequestCount(requested: Int, maximum: Int = 500): Int =
+        requested.coerceIn(0, maximum.coerceAtLeast(0))
+
     fun safeBrowserPageSize(requested: Int, maximum: Int = 500): Int =
         requested.coerceIn(1, maximum.coerceAtLeast(1))
 
