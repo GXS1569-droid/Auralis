@@ -17,10 +17,11 @@ This document tracks code-level scope separately from build and device verificat
 - Library views for Songs, Albums, Artists, Folders and Genres.
 - Selecting an album, artist, folder or genre queues that group.
 - Player queue overview with direct track selection, safe removal of upcoming items and expandable full-queue view, alongside transport controls and playback progress.
+- Playlist creation, track assignment/removal, playlist renaming and confirmed deletion (audio files are never deleted).
 
 ## Stage 3 — Advanced audio and playback
 
-- Existing 12-band parametric PCM EQ, compressor and Android bass/reverb/virtualizer effects.
+- 12-band parametric PCM EQ with frequency, gain, Q, filter-type and individual band bypass controls; compressor and Android bass/reverb/virtualizer effects.
 - EQ presets: Flat, Bass, Vocal, Bright and Warm; each of the 12 bands can be independently enabled or bypassed.
 - Playback-speed controls from 0.75× to 2×, saved in preferences.
 - Actual DSP output remains dependent on the device audio path and must be tested on hardware.
