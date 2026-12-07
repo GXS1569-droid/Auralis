@@ -37,10 +37,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.Job
 import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -76,7 +74,6 @@ class MainActivity : ComponentActivity() {
     private var playbackSpeed by mutableFloatStateOf(1f)
     private var sleepTimerMinutes by mutableIntStateOf(0)
     private var lastPositionSavedMs = 0L
-    private var sleepTimerJob: Job? = null
     private var libraryMessage by mutableStateOf("Grant audio access to scan this device.")
     private var controller by mutableStateOf<MediaController?>(null)
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -548,16 +545,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun setSleepTimer(minutes: Int) {
-        sleepTimerJob?.cancel()
-        sleepTimerMinutes = minutes
-        if (minutes > 0) {
-            sleepTimerJob = lifecycleScope.launch {
-                delay(minutes * 60_000L)
-                controller?.pause()
-                sleepTimerMinutes = 0
-                sleepTimerJob = null
-            }
-        }
+        sleepTimerMinutes = minutes.coerceIn(0, 180)
+        sendBroadcast(
+            Intent(MusicPlaybackService.ACTION_SLEEP_TIMER)
+                .setPackage(packageName)
+                .putExtra(MusicPlaybackService.EXTRA_SLEEP_TIMER_MINUTES, sleepTimerMinutes)
+        )
     }
 
     private fun refreshPlaybackQueue() {
