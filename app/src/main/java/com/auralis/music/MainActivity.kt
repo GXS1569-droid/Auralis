@@ -426,7 +426,7 @@ private fun AuralisApp(
     onEqConfigChange: (List<Float>, List<Float>, List<Float>, List<String>, List<Boolean>) -> Unit
 ) {
     var selectedTab by remember { mutableStateOf(AuralisTab.HOME) }
-    var accentColor by remember { mutableStateOf(Color(0xFF6E83B8)) }
+    var accentColor by remember { mutableStateOf(Color(0xFF8A72FF)) }
     LaunchedEffect(isPlaying, currentTrack) {
         if (isPlaying) {
             while (kotlinx.coroutines.currentCoroutineContext().isActive) {
@@ -435,55 +435,96 @@ private fun AuralisApp(
             }
         } else onProgressTick()
     }
-    val background = Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.34f), Color(0xFF101522), Color(0xFF241A35)))
-    CompositionLocalProvider(LocalGlassAlpha provides glassAlpha, LocalGlassRadius provides glassRadius.dp, LocalGlassSpacing provides panelSpacing.dp) {
-    Surface(Modifier.fillMaxSize(), color = Color(0xFF101522)) {
-        Column(Modifier.fillMaxSize().background(background).padding(18.dp)) {
-            Text("AURALIS", color = Color.White, fontSize = 28.sp)
-            Text("Your sound. Your space.", color = Color(0xFFB9C5DD), fontSize = 14.sp)
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                tabOrder.mapNotNull { key -> AuralisTab.entries.firstOrNull { it.name == key } }.forEach { tab ->
-                    Button(onClick = { selectedTab = tab }, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 8.dp)) {
-                        Text(tab.label, fontSize = 10.sp)
+    val background = Brush.verticalGradient(
+        listOf(Color(0xFF17152A), Color(0xFF0A0B12), Color(0xFF101522))
+    )
+    CompositionLocalProvider(LocalGlassAlpha provides maxOf(glassAlpha, 0.075f), LocalGlassRadius provides maxOf(glassRadius, 20f).dp, LocalGlassSpacing provides panelSpacing.dp) {
+        Surface(Modifier.fillMaxSize(), color = Color(0xFF0A0B12)) {
+            Column(Modifier.fillMaxSize().background(background).padding(horizontal = 18.dp, vertical = 14.dp)) {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(42.dp).background(
+                            Brush.linearGradient(listOf(Color(0xFF63E6FF), Color(0xFF8C65FF))),
+                            RoundedCornerShape(15.dp)
+                        ),
+                        contentAlignment = androidx.compose.ui.Alignment.Center
+                    ) {
+                        Text("A", color = Color(0xFF080B14), fontSize = 25.sp)
                     }
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                when (selectedTab) {
-                    AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard, homeCardOrder)
-                    AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, onCreatePlaylist, onAddToPlaylist, onAddStream)
-                    AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, compressorStrength, onCompressorChange, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
-                    AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, panelSpacing, showArtworkCard, showRecentCard, homeCardOrder, tabOrder, onGlassChange, onPanelSpacingChange, onCardVisibilityChange, onHomeCardOrderChange, onTabOrderChange)
-                }
-            }
-            GlassPanel {
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AlbumArtwork(currentTrack?.artworkUri, Modifier.size(52.dp), onPalette = { rgb -> accentColor = Color(rgb) })
+                    Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(currentTrack?.title ?: "Nothing playing", color = Color.White)
-                        Text(currentTrack?.artist ?: "Choose a song from Library", color = Color(0xFFB9C5DD), fontSize = 12.sp)
+                        Text("AURALIS", color = Color.White, fontSize = 21.sp, letterSpacing = 3.sp)
+                        Text("YOUR SOUND. YOUR SPACE.", color = Color(0xFF9AA5C0), fontSize = 9.sp, letterSpacing = 1.5.sp)
+                    }
+                    Box(Modifier.background(Color(0xFF171B2A), RoundedCornerShape(50.dp)).padding(horizontal = 11.dp, vertical = 7.dp)) {
+                        Text(if (isPlaying) "●  PLAYING" else "●  READY", color = if (isPlaying) Color(0xFF72E7D1) else Color(0xFF9AA5C0), fontSize = 9.sp)
                     }
                 }
-                val safeDuration = durationMs.coerceAtLeast(1L)
-                Slider(value = positionMs.coerceIn(0L, safeDuration).toFloat(),
-                    onValueChange = { onSeek(it.toLong()) },
-                    valueRange = 0f..safeDuration.toFloat(), enabled = durationMs > 0L)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(formatTime(positionMs), color = Color(0xFFB9C5DD), fontSize = 10.sp)
-                    Text(formatTime(durationMs), color = Color(0xFFB9C5DD), fontSize = 10.sp)
+                Spacer(Modifier.height(20.dp))
+                Row(
+                    Modifier.fillMaxWidth().background(Color(0xFF151827), RoundedCornerShape(18.dp)).padding(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    tabOrder.mapNotNull { key -> AuralisTab.entries.firstOrNull { it.name == key } }.forEach { tab ->
+                        val selected = selectedTab == tab
+                        Column(
+                            Modifier.weight(1f).background(
+                                if (selected) Brush.linearGradient(listOf(Color(0xFF343052), Color(0xFF252C43))) else Brush.linearGradient(listOf(Color.Transparent, Color.Transparent)),
+                                RoundedCornerShape(14.dp)
+                            ).clickable { selectedTab = tab }.padding(vertical = 10.dp),
+                            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                when (tab) { AuralisTab.HOME -> "⌂"; AuralisTab.LIBRARY -> "♫"; AuralisTab.AUDIO_LAB -> "〰"; AuralisTab.CUSTOMIZE -> "✧" },
+                                color = if (selected) Color(0xFF8DEBFF) else Color(0xFF8993AA), fontSize = 17.sp
+                            )
+                            Text(tab.label, color = if (selected) Color.White else Color(0xFF8993AA), fontSize = 9.sp)
+                        }
+                    }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onPrevious) { Text("Previous") }
-                    Button(onClick = onToggle) { Text(if (isPlaying) "Pause" else "Play") }
-                    Button(onClick = onNext) { Text("Next") }
-                    TextButton(onClick = onShuffle) { Text(if (shuffleEnabled) "Shuffle on" else "Shuffle") }
-                    TextButton(onClick = onRepeat) { Text(if (repeatMode == Player.REPEAT_MODE_ALL) "Repeat all" else "Repeat off") }
+                Spacer(Modifier.height(16.dp))
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    when (selectedTab) {
+                        AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard, homeCardOrder)
+                        AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, onCreatePlaylist, onAddToPlaylist, onAddStream)
+                        AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, compressorStrength, onCompressorChange, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
+                        AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, panelSpacing, showArtworkCard, showRecentCard, homeCardOrder, tabOrder, onGlassChange, onPanelSpacingChange, onCardVisibilityChange, onHomeCardOrderChange, onTabOrderChange)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                GlassPanel {
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                        AlbumArtwork(currentTrack?.artworkUri, Modifier.size(50.dp), onPalette = { rgb -> accentColor = Color(rgb) })
+                        Column(Modifier.weight(1f)) {
+                            Text(currentTrack?.title ?: "Nothing playing", color = Color.White, fontSize = 13.sp, maxLines = 1)
+                            Text(currentTrack?.artist ?: "Choose a song from Library", color = Color(0xFF9DA9C2), fontSize = 10.sp, maxLines = 1)
+                        }
+                        Text(if (isPlaying) "LIVE" else "AUDIO", color = Color(0xFF80E8F0), fontSize = 9.sp, letterSpacing = 1.sp)
+                    }
+                    val safeDuration = durationMs.coerceAtLeast(1L)
+                    Slider(
+                        value = positionMs.coerceIn(0L, safeDuration).toFloat(),
+                        onValueChange = { onSeek(it.toLong()) },
+                        valueRange = 0f..safeDuration.toFloat(),
+                        enabled = durationMs > 0L
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(formatTime(positionMs), color = Color(0xFF8995AE), fontSize = 9.sp)
+                        Text(formatTime(durationMs), color = Color(0xFF8995AE), fontSize = 9.sp)
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                        TextButton(onClick = onShuffle) { Text(if (shuffleEnabled) "SHUFFLE ON" else "SHUFFLE", color = if (shuffleEnabled) Color(0xFF83E8F3) else Color(0xFF9BA6BE), fontSize = 9.sp) }
+                        TextButton(onClick = onPrevious) { Text("Ⅱ◀", color = Color.White, fontSize = 17.sp) }
+                        Box(
+                            Modifier.size(48.dp).background(Brush.linearGradient(listOf(Color(0xFF66E6F2), Color(0xFF9674FF))), RoundedCornerShape(17.dp)).clickable { onToggle() },
+                            contentAlignment = androidx.compose.ui.Alignment.Center
+                        ) { Text(if (isPlaying) "Ⅱ" else "▶", color = Color(0xFF090C16), fontSize = 19.sp) }
+                        TextButton(onClick = onNext) { Text("▶Ⅱ", color = Color.White, fontSize = 17.sp) }
+                        TextButton(onClick = onRepeat) { Text(if (repeatMode == Player.REPEAT_MODE_ALL) "REPEAT ALL" else "REPEAT", color = if (repeatMode == Player.REPEAT_MODE_ALL) Color(0xFF83E8F3) else Color(0xFF9BA6BE), fontSize = 9.sp) }
+                    }
                 }
             }
         }
-    }
     }
 }
 
@@ -492,24 +533,62 @@ private fun HomeScreen(
     currentTrack: LocalTrack?, count: Int, recentTracks: List<LocalTrack>,
     showArtworkCard: Boolean, showRecentCard: Boolean, homeCardOrder: List<String>
 ) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text("GOOD EVENING", color = Color(0xFF8D9AB7), fontSize = 10.sp, letterSpacing = 2.sp)
+            Text("Find your rhythm.", color = Color.White, fontSize = 27.sp)
+            Text("Your personal listening space is ready.", color = Color(0xFF9DA9C2), fontSize = 12.sp)
+        }
         GlassPanel {
-            Text("Welcome to AURALIS", color = Color.White, fontSize = 22.sp)
-            Text("An adaptive, glass-inspired listening experience.", color = Color(0xFFD0D9EA))
-            Text("$count tracks and streams available", color = Color(0xFFB9C5DD))
-            Text(currentTrack?.let { "Playing: ${it.title}" } ?: "Open Library to start listening.", color = Color(0xFFB9C5DD))
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("YOUR LIBRARY", color = Color(0xFF86E7F0), fontSize = 9.sp, letterSpacing = 1.8.sp)
+                    Text("$count", color = Color.White, fontSize = 34.sp)
+                    Text(if (count == 1) "track ready to play" else "tracks ready to play", color = Color(0xFF9DA9C2), fontSize = 11.sp)
+                }
+                Box(
+                    Modifier.size(88.dp).background(Brush.linearGradient(listOf(Color(0xFF263D59), Color(0xFF42305F))), RoundedCornerShape(26.dp)),
+                    contentAlignment = androidx.compose.ui.Alignment.Center
+                ) { Text("♫", color = Color(0xFF9CEFFF), fontSize = 46.sp) }
+            }
+        }
+        if (currentTrack != null) {
+            GlassPanel {
+                Text("NOW IN ROTATION", color = Color(0xFF86E7F0), fontSize = 9.sp, letterSpacing = 1.7.sp)
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+                    AlbumArtwork(currentTrack.artworkUri, Modifier.size(92.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(currentTrack.title, color = Color.White, fontSize = 16.sp, maxLines = 2)
+                        Text(currentTrack.artist, color = Color(0xFF9DA9C2), fontSize = 11.sp)
+                        Text(currentTrack.album, color = Color(0xFF77839D), fontSize = 10.sp, maxLines = 1)
+                    }
+                }
+            }
         }
         homeCardOrder.forEach { card ->
             when (card) {
                 "artwork" -> if (showArtworkCard && currentTrack != null) GlassPanel {
-                    AlbumArtwork(currentTrack.artworkUri, Modifier.fillMaxWidth().height(190.dp))
-                    Text(currentTrack.title, color = Color.White, fontSize = 18.sp)
-                    Text(currentTrack.artist, color = Color(0xFFB9C5DD))
+                    Text("ALBUM ARTWORK", color = Color(0xFF86E7F0), fontSize = 9.sp, letterSpacing = 1.7.sp)
+                    AlbumArtwork(currentTrack.artworkUri, Modifier.fillMaxWidth().height(170.dp))
+                    Text(currentTrack.title, color = Color.White, fontSize = 17.sp)
+                    Text(currentTrack.artist, color = Color(0xFF9DA9C2), fontSize = 11.sp)
                 }
                 "recent" -> if (showRecentCard) GlassPanel {
-                    Text("Recently played", color = Color.White, fontSize = 18.sp)
-                    if (recentTracks.isEmpty()) Text("Your listening history will appear here.", color = Color(0xFFB9C5DD))
-                    else recentTracks.take(5).forEach { track -> Text("${track.title} • ${track.artist}", color = Color(0xFFB9C5DD), fontSize = 12.sp) }
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text("RECENTLY PLAYED", color = Color.White, fontSize = 12.sp, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+                        Text("HISTORY", color = Color(0xFF86E7F0), fontSize = 9.sp)
+                    }
+                    if (recentTracks.isEmpty()) {
+                        Text("Your listening history will appear here.", color = Color(0xFF9DA9C2), fontSize = 11.sp)
+                    } else recentTracks.take(5).forEachIndexed { index, track ->
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("%02d".format(index + 1), color = Color(0xFF86E7F0), fontSize = 11.sp)
+                            Column(Modifier.weight(1f)) {
+                                Text(track.title, color = Color.White, fontSize = 12.sp, maxLines = 1)
+                                Text(track.artist, color = Color(0xFF9DA9C2), fontSize = 10.sp, maxLines = 1)
+                            }
+                        }
+                    }
                 }
             }
         }
