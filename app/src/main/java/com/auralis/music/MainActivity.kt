@@ -1164,8 +1164,8 @@ private fun LibraryScreen(
     var editTitle by remember { mutableStateOf("") }
     var editArtist by remember { mutableStateOf("") }
     var editAlbum by remember { mutableStateOf("") }
-    val activePlaylist = selectedPlaylist.takeIf { it.isNotBlank() && it != "__favorites__" }
-    val visibleTracks = tracks.mapIndexed { index, track -> index to track }.filter { (_, track) ->
+    val activePlaylist = selectedPlaylist.takeIf { it.isNotBlank() && it != "__favorites__" && it != "__recent__" }
+    val matchingTracks = tracks.mapIndexed { index, track -> index to track }.filter { (_, track) ->
         (query.isBlank() || track.title.contains(query, true) || track.artist.contains(query, true) || track.album.contains(query, true) || track.folder.contains(query, true) || track.genre.contains(query, true)) &&
             when (selectedPlaylist) {
                 "__favorites__" -> track.id.toString() in favoriteTrackIds
@@ -1174,6 +1174,9 @@ private fun LibraryScreen(
                 else -> playlistContents[selectedPlaylist]?.contains(track.id.toString()) == true
             }
     }
+    val visibleTracks = if (selectedPlaylist == "__recent__") {
+        recentTrackIds.mapNotNull { id -> matchingTracks.firstOrNull { it.second.id.toString() == id } }
+    } else matchingTracks
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Text("Your library", color = Color.White, fontSize = 22.sp)
         OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search songs, artists, albums") })
