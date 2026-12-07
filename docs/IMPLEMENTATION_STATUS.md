@@ -24,7 +24,8 @@ This document tracks code-level scope separately from build and device verificat
 - 12-band parametric PCM EQ with frequency, gain, Q, filter-type and individual band bypass controls; compressor and Android bass/reverb/virtualizer effects.
 - EQ presets: Flat, Bass, Vocal, Bright and Warm; each of the 12 bands can be independently enabled or bypassed.
 - Playback-speed controls from 0.75× to 2×, saved in preferences.
-- Actual DSP output remains dependent on the device audio path and must be tested on hardware.
+- Audio Lab includes a 24-bar live visualizer fed by PCM samples inside the playback audio processor; low-rate package-scoped updates reach the UI without requesting microphone permission.
+- Actual DSP output remains dependent on the device audio path and must be tested on hardware. True crossfade is not implemented.
 
 ## Stage 4 — Music management
 
@@ -50,5 +51,5 @@ This document tracks code-level scope separately from build and device verificat
 
 - Build and run unit tests for the current feature branch before merging; the new queue-removal tests have been added but not executed.
 - Test Android Auto/media-browser browsing, widget actions, notification/lock-screen controls, Bluetooth/headset behavior and audio effects on real devices.
-- Embedded file-tag writing, visualizers and true crossfade are not included in this batch.
+- Embedded audio-file tag writing is not implemented; per-track edits remain AURALIS-only metadata overrides. True crossfade remains unfinished. The live PCM visualizer is implemented but still needs runtime verification.
 - A signed release build and store/distribution checks are still separate release tasks.
