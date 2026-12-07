@@ -28,11 +28,12 @@ class MusicPlaybackService : MediaSessionService() {
 
     private val eqReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            val values = intent?.getFloatArrayExtra(EXTRA_EQ_GAINS) ?: return
-            if (intent.hasExtra(EXTRA_EQ_GAINS)) eqGains = values.copyOf()
-            if (intent.hasExtra(EXTRA_BASS_STRENGTH)) bassStrength = intent.getFloatExtra(EXTRA_BASS_STRENGTH, bassStrength)
-            if (intent.hasExtra(EXTRA_VIRTUALIZER_STRENGTH)) virtualizerStrength = intent.getFloatExtra(EXTRA_VIRTUALIZER_STRENGTH, virtualizerStrength)
-            if (intent.hasExtra(EXTRA_REVERB_PRESET)) reverbPreset = intent.getIntExtra(EXTRA_REVERB_PRESET, reverbPreset)
+            val message = intent ?: return
+            val values = message.getFloatArrayExtra(EXTRA_EQ_GAINS)
+            if (values != null) eqGains = values.copyOf()
+            if (message.hasExtra(EXTRA_BASS_STRENGTH)) bassStrength = message.getFloatExtra(EXTRA_BASS_STRENGTH, bassStrength)
+            if (message.hasExtra(EXTRA_VIRTUALIZER_STRENGTH)) virtualizerStrength = message.getFloatExtra(EXTRA_VIRTUALIZER_STRENGTH, virtualizerStrength)
+            if (message.hasExtra(EXTRA_REVERB_PRESET)) reverbPreset = message.getIntExtra(EXTRA_REVERB_PRESET, reverbPreset)
             applyEqualizer()
             applyEffects()
         }
