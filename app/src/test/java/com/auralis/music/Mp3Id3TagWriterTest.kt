@@ -301,6 +301,30 @@ class Mp3Id3TagWriterTest {
         assertEquals(0, output.size())
     }
 
+
+    @Test
+    fun replacesSupportedId3v22AndId3v24HeadersWithoutLosingAudioPayload() {
+        val audio = byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 21, 22, 23)
+        for (version in listOf(2, 4)) {
+            val oldBody = byteArrayOf(5, 4, 3, 2)
+            val header = byteArrayOf(
+                'I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(),
+                version.toByte(), 0, 0, 0, 0, 0, oldBody.size.toByte()
+            )
+            val output = ByteArrayOutputStream()
+            Mp3Id3TagWriter.writeTaggedCopy(
+                ByteArrayInputStream(header + oldBody + audio),
+                output,
+                "Updated",
+                "Artist",
+                "Album"
+            )
+            val result = output.toByteArray()
+            val newTagSize = decodeSynchsafe(result, 6)
+            assertArrayEquals(audio, result.copyOfRange(10 + newTagSize, result.size))
+        }
+    }
+
     private fun decodeSynchsafe(bytes: ByteArray, offset: Int): Int =
         ((bytes[offset].toInt() and 0x7F) shl 21) or
             ((bytes[offset + 1].toInt() and 0x7F) shl 14) or
