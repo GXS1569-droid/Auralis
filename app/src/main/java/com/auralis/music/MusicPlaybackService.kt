@@ -574,14 +574,24 @@ class MusicPlaybackService : MediaLibraryService() {
     private fun folderMediaId(path: String): String =
         FOLDER_PREFIX + Base64.encodeToString(path.toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
 
-    private fun decodeFolderMediaId(mediaId: String): String =
-        String(Base64.decode(mediaId.removePrefix(FOLDER_PREFIX), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8)
+    private fun decodeFolderMediaId(mediaId: String): String {
+        val payload = requireNotNull(LibraryLogic.boundedEncodedPayload(mediaId, FOLDER_PREFIX, 8_192)) {
+            "Folder identifier is missing or too long."
+        }
+        return String(Base64.decode(payload, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8)
+    }
 
     private fun playlistMediaId(name: String): String =
         PLAYLIST_PREFIX + Base64.encodeToString(name.toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
 
-    private fun decodePlaylistMediaId(mediaId: String): String =
-        String(Base64.decode(mediaId.removePrefix(PLAYLIST_PREFIX), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8)
+    private fun decodePlaylistMediaId(mediaId: String): String {
+        val payload = requireNotNull(LibraryLogic.boundedEncodedPayload(mediaId, PLAYLIST_PREFIX, 128)) {
+            "Playlist identifier is missing or too long."
+        }
+        return String(Base64.decode(payload, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8)
+            .takeIf { it.isNotBlank() && it.length <= 80 }
+            ?: throw IllegalArgumentException("Playlist name is invalid.")
+    }
 
     private fun queryLibraryItems(): List<MediaItem> {
         val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
