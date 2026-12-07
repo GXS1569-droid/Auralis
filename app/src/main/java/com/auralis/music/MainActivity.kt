@@ -838,7 +838,7 @@ private fun EqualizerScreen(
         Text("12-BAND EQUALIZER", color = Color(0xFF8DEBFF), fontSize = 11.sp, letterSpacing = 2.sp)
         Text("Adjust each frequency from -12 dB to +12 dB", color = Color(0xFF9DA9C2), fontSize = 11.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = { onConfigChange(List(12) { 0f }, frequencies, qs, types, enabled) }) {
+            TextButton(onClick = { onConfigChange(List(12) { 0f }, frequencies, qs, types, List(12) { true }) }) {
                 Text("RESET FLAT", color = Color(0xFF8DEBFF))
             }
         }
@@ -853,19 +853,27 @@ private fun EqualizerScreen(
             presets.forEach { (name, values) ->
                 FilterChip(
                     selected = gains == values,
-                    onClick = { onConfigChange(values, frequencies, qs, types, enabled) },
+                    onClick = { onConfigChange(values, frequencies, qs, types, List(12) { true }) },
                     label = { Text(name) }
                 )
             }
         }
         gains.forEachIndexed { index, gain ->
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(labels[index], color = Color(0xFFB8C2D8), fontSize = 11.sp, modifier = Modifier.width(34.dp))
+                Checkbox(
+                    checked = enabled.getOrElse(index) { true },
+                    onCheckedChange = { checked ->
+                        val updated = enabled.toMutableList().also { it[index] = checked }
+                        onConfigChange(gains, frequencies, qs, types, updated)
+                    },
+                    modifier = Modifier.size(32.dp)
+                )
                 Slider(value = gain.coerceIn(-12f, 12f), onValueChange = { value ->
                     val updated = gains.toMutableList().also { it[index] = value }
                     onConfigChange(updated, frequencies, qs, types, enabled)
-                }, valueRange = -12f..12f, modifier = Modifier.weight(1f))
-                Text(String.format(java.util.Locale.US, "%+.1f", gain), color = Color.White, fontSize = 10.sp, modifier = Modifier.width(42.dp))
+                }, valueRange = -12f..12f, enabled = enabled.getOrElse(index) { true }, modifier = Modifier.weight(1f))
+                Text(String.format(java.util.Locale.US, "%+.1f", gain), color = if (enabled.getOrElse(index) { true }) Color.White else Color(0xFF69748A), fontSize = 10.sp, modifier = Modifier.width(42.dp))
             }
         }
     }
