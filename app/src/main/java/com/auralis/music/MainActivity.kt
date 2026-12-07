@@ -4,6 +4,7 @@ import android.Manifest
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.audiofx.PresetReverb
+import android.util.Base64
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -54,6 +55,7 @@ private data class LocalTrack(val id: Long, val title: String, val artist: Strin
 
 class MainActivity : ComponentActivity() {
     private val tracks = mutableStateListOf<LocalTrack>()
+    private val onlineTracks = mutableStateListOf<LocalTrack>()
     private var currentTrack by mutableStateOf<LocalTrack?>(null)
     private var isPlaying by mutableStateOf(false)
     private var positionMs by mutableLongStateOf(0L)
@@ -99,6 +101,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        loadSavedStreams()
         connectPlaybackService()
         setContent {
             MaterialTheme {
@@ -110,6 +113,7 @@ class MainActivity : ComponentActivity() {
                     playlistContents = playlistContents,
                     onCreatePlaylist = { name -> createPlaylist(name) },
                     onAddToPlaylist = { index, name -> addToPlaylist(index, name) },
+                    onAddStream = { title, url -> addStream(title, url) },
                     recentTracks = recentTracks,
                     onToggle = { controller?.let { if (it.isPlaying) it.pause() else it.play() } },
                     positionMs = positionMs,
@@ -228,8 +232,48 @@ class MainActivity : ComponentActivity() {
         }
         tracks.clear()
         tracks.addAll(result)
+        tracks.addAll(onlineTracks)
         libraryMessage = if (result.isEmpty()) "No music found. Add audio files and scan again." else "${result.size} tracks found on this device."
         currentTrack = controller?.currentMediaItem?.mediaId?.toLongOrNull()?.let { id -> tracks.firstOrNull { it.id == id } }
+    }
+
+    private fun streamId(url: String): Long {
+        val hash = kotlin.math.abs(url.hashCode().toLong())
+        return -(if (hash == 0L) 1L else hash)
+    }
+
+    private fun loadSavedStreams() {
+        val stored = preferences.getStringSet("online_streams", emptySet()) ?: emptySet()
+        stored.forEach { encoded ->
+            try {
+                val decoded = String(Base64.decode(encoded, Base64.NO_WRAP), Charsets.UTF_8)
+                val parts = decoded.split("\n", limit = 2)
+                if (parts.size == 2) {
+                    val uri = Uri.parse(parts[1])
+                    if (uri.scheme == "https" && !uri.host.isNullOrBlank()) {
+                        onlineTracks.add(LocalTrack(streamId(parts[1]), parts[0], "Online stream", "Stream", null, uri))
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        tracks.addAll(onlineTracks)
+    }
+
+    private fun addStream(rawTitle: String, rawUrl: String): Boolean {
+        val title = rawTitle.trim().take(80)
+        val url = rawUrl.trim()
+        val uri = try { Uri.parse(url) } catch (_: Exception) { return false }
+        if (title.isBlank() || uri.scheme != "https" || uri.host.isNullOrBlank() || url.length > 2048) return false
+        if (onlineTracks.any { it.uri.toString() == url }) return false
+        val track = LocalTrack(streamId(url), title, "Online stream", "Stream", null, uri)
+        onlineTracks.add(track)
+        val encoded = Base64.encodeToString("$title\n$url".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        val saved = preferences.getStringSet("online_streams", emptySet())?.toMutableSet() ?: mutableSetOf()
+        saved.add(encoded)
+        preferences.edit().putStringSet("online_streams", saved).apply()
+        if (hasAudioPermission()) loadLocalTracks() else tracks.add(track)
+        return true
     }
 
     private fun createPlaylist(rawName: String) {
@@ -288,7 +332,7 @@ private fun AuralisApp(
     tracks: List<LocalTrack>, currentTrack: LocalTrack?, isPlaying: Boolean, libraryMessage: String,
     onScan: () -> Unit, onPlay: (Int, String?) -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit,
     positionMs: Long, durationMs: Long, onProgressTick: () -> Unit, onSeek: (Long) -> Unit,
-    playlistNames: List<String>, playlistContents: Map<String, Set<String>>, onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit,
+    playlistNames: List<String>, playlistContents: Map<String, Set<String>>, onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit, onAddStream: (String, String) -> Boolean,
     recentTracks: List<LocalTrack>,
     shuffleEnabled: Boolean, repeatMode: Int, onShuffle: () -> Unit, onRepeat: () -> Unit,
     glassAlpha: Float, glassRadius: Float, onGlassChange: (Float, Float) -> Unit,
@@ -326,7 +370,7 @@ private fun AuralisApp(
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (selectedTab) {
                     AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard)
-                    AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, onCreatePlaylist, onAddToPlaylist)
+                    AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, onCreatePlaylist, onAddToPlaylist, onAddStream)
                     AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, onEqChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
                     AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, panelSpacing, showArtworkCard, showRecentCard, onGlassChange, onPanelSpacingChange, onCardVisibilityChange)
                 }
@@ -388,11 +432,15 @@ private fun HomeScreen(currentTrack: LocalTrack?, count: Int, recentTracks: List
 @Composable
 private fun LibraryScreen(
     tracks: List<LocalTrack>, message: String, onScan: () -> Unit, onPlay: (Int, String?) -> Unit,
-    playlistNames: List<String>, playlistContents: Map<String, Set<String>>, onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit
+    playlistNames: List<String>, playlistContents: Map<String, Set<String>>, onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit,
+    onAddStream: (String, String) -> Boolean
 ) {
     var query by remember { mutableStateOf("") }
     var newPlaylist by remember { mutableStateOf("") }
     var selectedPlaylist by remember { mutableStateOf("") }
+    var streamTitle by remember { mutableStateOf("") }
+    var streamUrl by remember { mutableStateOf("") }
+    var streamError by remember { mutableStateOf("") }
     val visibleTracks = tracks.mapIndexed { index, track -> index to track }.filter { (_, track) ->
         (query.isBlank() || track.title.contains(query, true) || track.artist.contains(query, true) || track.album.contains(query, true)) &&
             (selectedPlaylist.isBlank() || playlistContents[selectedPlaylist]?.contains(track.id.toString()) == true)
@@ -416,6 +464,19 @@ private fun LibraryScreen(
         }
         Text(message, color = Color(0xFFB9C5DD), fontSize = 12.sp)
         Button(onClick = onScan) { Text("Scan device music") }
+        GlassPanel {
+            Text("Add an authorized HTTPS audio stream", color = Color.White)
+            OutlinedTextField(value = streamTitle, onValueChange = { streamTitle = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Stream title") })
+            OutlinedTextField(value = streamUrl, onValueChange = { streamUrl = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("HTTPS stream URL") })
+            Button(onClick = {
+                if (onAddStream(streamTitle, streamUrl)) {
+                    streamTitle = ""
+                    streamUrl = ""
+                    streamError = ""
+                } else streamError = "Enter a title and a valid HTTPS audio URL you are allowed to use."
+            }, enabled = streamTitle.isNotBlank() && streamUrl.isNotBlank()) { Text("Add stream") }
+            if (streamError.isNotBlank()) Text(streamError, color = Color(0xFFFFB4AB), fontSize = 11.sp)
+        }
         if (tracks.isEmpty()) GlassPanel { Text("Your songs will appear here after scanning.", color = Color.White) }
         else if (visibleTracks.isEmpty()) Text(
             if (selectedPlaylist.isNotBlank()) "This playlist is empty. Add tracks with + Playlist." else "No matching tracks.",
