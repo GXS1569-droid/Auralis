@@ -8,6 +8,7 @@ import android.media.audiofx.BassBoost
 import android.media.audiofx.Virtualizer
 import android.media.audiofx.PresetReverb
 import android.os.Build
+import android.app.PendingIntent
 import androidx.media3.common.Player
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -70,7 +71,16 @@ class MusicPlaybackService : MediaSessionService() {
         )
         player.setHandleAudioBecomingNoisy(true)
         player.addListener(playerListener)
-        mediaSession = MediaSession.Builder(this, player).build()
+        val openAppIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val sessionActivity = PendingIntent.getActivity(
+            this, 0, openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        mediaSession = MediaSession.Builder(this, player)
+            .setSessionActivity(sessionActivity)
+            .build()
         val filter = IntentFilter(ACTION_EQ_CHANGED)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(eqReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else {
