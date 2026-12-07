@@ -81,14 +81,22 @@ class MusicPlaybackService : MediaLibraryService() {
             val minutes = intent?.getIntExtra(EXTRA_SLEEP_TIMER_MINUTES, 0)?.coerceIn(0, 180) ?: 0
             sleepTimerRunnable?.let(serviceHandler::removeCallbacks)
             sleepTimerRunnable = null
+            val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
             if (minutes > 0) {
+                preferences.edit().putLong(
+                    "sleep_timer_deadline_ms",
+                    System.currentTimeMillis() + minutes * 60_000L
+                ).apply()
                 val task = Runnable {
                     mediaLibrarySession?.player?.pause()
+                    preferences.edit().remove("sleep_timer_deadline_ms").apply()
                     sleepTimerRunnable = null
                     sendBroadcast(Intent(ACTION_SLEEP_TIMER_FINISHED).setPackage(packageName))
                 }
                 sleepTimerRunnable = task
                 serviceHandler.postDelayed(task, minutes * 60_000L)
+            } else {
+                preferences.edit().remove("sleep_timer_deadline_ms").apply()
             }
         }
     }
