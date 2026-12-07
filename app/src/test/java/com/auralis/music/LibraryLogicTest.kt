@@ -45,6 +45,27 @@ class LibraryLogicTest {
         assertEquals(emptyList<String>(), LibraryLogic.playlistQueue(listOf("a", "b"), emptySet()))
     }
     @Test
+    fun parsesTimestampedLyricsAndSortsByTime() {
+        assertEquals(
+            listOf(TimedLyricLine(12_340L, "First"), TimedLyricLine(25_670L, "Second")),
+            LibraryLogic.parseTimedLyrics("[00:25.67]Second\\n[00:12.34]First")
+        )
+    }
+
+    @Test
+    fun supportsMultipleTimestampsOnOneLyricLine() {
+        assertEquals(
+            listOf(TimedLyricLine(1_000L, "Repeat"), TimedLyricLine(2_000L, "Repeat")),
+            LibraryLogic.parseTimedLyrics("[00:01.00][00:02.00]Repeat")
+        )
+    }
+
+    @Test
+    fun ignoresPlainTextAndMetadataLinesInTimedLyricsParser() {
+        assertEquals(emptyList<TimedLyricLine>(), LibraryLogic.parseTimedLyrics("Plain lyrics\\n[ar:Artist]"))
+    }
+
+    @Test
     fun removingUpcomingQueueItemKeepsCurrentAndOtherItems() {
         assertEquals(listOf("a", "b", "d"),
             LibraryLogic.removeUpcomingQueueItem(listOf("a", "b", "c", "d"), 2, 1))
