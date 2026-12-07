@@ -39,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -72,6 +73,8 @@ class MainActivity : ComponentActivity() {
     private var shuffleEnabled by mutableStateOf(false)
     private var repeatMode by mutableIntStateOf(Player.REPEAT_MODE_OFF)
     private var playbackSpeed by mutableFloatStateOf(1f)
+    private var sleepTimerMinutes by mutableIntStateOf(0)
+    private var sleepTimerJob: Job? = null
     private var libraryMessage by mutableStateOf("Grant audio access to scan this device.")
     private var controller by mutableStateOf<MediaController?>(null)
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -181,6 +184,8 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     playbackSpeed = playbackSpeed,
+                    sleepTimerMinutes = sleepTimerMinutes,
+                    onSleepTimerChange = { minutes -> setSleepTimer(minutes) },
                     onPlaybackSpeedChange = { speed ->
                         playbackSpeed = speed
                         preferences.edit().putFloat("playback_speed", speed).apply()
@@ -480,6 +485,19 @@ class MainActivity : ComponentActivity() {
         playlistRevision++
     }
 
+    private fun setSleepTimer(minutes: Int) {
+        sleepTimerJob?.cancel()
+        sleepTimerMinutes = minutes
+        if (minutes > 0) {
+            sleepTimerJob = lifecycleScope.launch {
+                delay(minutes * 60_000L)
+                controller?.pause()
+                sleepTimerMinutes = 0
+                sleepTimerJob = null
+            }
+        }
+    }
+
     private fun toggleFavorite(id: Long) {
         val key = id.toString()
         favoriteTrackIds = if (key in favoriteTrackIds) favoriteTrackIds - key else favoriteTrackIds + key
@@ -604,6 +622,18 @@ private fun PlayerScreen(
                 }
             )
         }
+        Spacer(Modifier.height(16.dp))
+        Text("SLEEP TIMER", color = Color(0xFF8DEBFF), fontSize = 11.sp, letterSpacing = 1.5.sp)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(0, 15, 30, 45, 60).forEach { minutes ->
+                FilterChip(
+                    selected = sleepTimerMinutes == minutes,
+                    onClick = { onSleepTimerChange(minutes) },
+                    label = { Text(if (minutes == 0) "Off" else "${minutes}m") }
+                )
+            }
+        }
+        if (sleepTimerMinutes > 0) Text("Playback will pause in about ${sleepTimerMinutes} minutes.", color = Color(0xFF9DA9C2), fontSize = 10.sp)
         Spacer(Modifier.height(24.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text("UP NEXT", color = Color(0xFF8DEBFF), fontSize = 11.sp, letterSpacing = 2.sp)
@@ -682,6 +712,7 @@ private fun AuralisApp(
     onScan: () -> Unit, onPlay: (Int, String?) -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit,
     positionMs: Long, durationMs: Long, onProgressTick: () -> Unit, onSeek: (Long) -> Unit,
     queueTracks: List<LocalTrack>, playbackSpeed: Float, onPlaybackSpeedChange: (Float) -> Unit,
+    sleepTimerMinutes: Int, onSleepTimerChange: (Int) -> Unit,
     lyricsText: String, onSaveLyrics: (String) -> Unit,
     playlistNames: List<String>, playlistContents: Map<String, Set<String>>, favoriteTrackIds: Set<String>, onToggleFavorite: (Long) -> Unit,
     onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit, onAddStream: (String, String) -> Boolean,
@@ -767,7 +798,7 @@ private fun AuralisApp(
                     when (selectedTab) {
                         AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard, homeCardOrder)
                         AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, favoriteTrackIds, onToggleFavorite, onCreatePlaylist, onAddToPlaylist, onAddStream)
-                        AuralisTab.PLAYER -> PlayerScreen(currentTrack, isPlaying, positionMs, durationMs, onToggle, onNext, onPrevious, onSeek, queueTracks, playbackSpeed, onPlaybackSpeedChange, lyricsText, onSaveLyrics, shuffleEnabled, repeatMode, onShuffle, onRepeat)
+                        AuralisTab.PLAYER -> PlayerScreen(currentTrack, isPlaying, positionMs, durationMs, onToggle, onNext, onPrevious, onSeek, queueTracks, playbackSpeed, onPlaybackSpeedChange, sleepTimerMinutes, onSleepTimerChange, lyricsText, onSaveLyrics, shuffleEnabled, repeatMode, onShuffle, onRepeat)
                         AuralisTab.EQUALIZER -> EqualizerScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, onEqConfigChange)
                         AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, compressorStrength, onCompressorChange, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
                         AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, panelSpacing, showArtworkCard, showRecentCard, homeCardOrder, tabOrder, onGlassChange, onPanelSpacingChange, onCardVisibilityChange, onHomeCardOrderChange, onTabOrderChange)
