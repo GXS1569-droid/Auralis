@@ -77,7 +77,8 @@ class MusicPlaybackService : MediaLibraryService() {
             val title = mediaItem?.mediaMetadata?.title?.toString() ?: return
             getSharedPreferences("auralis_preferences", MODE_PRIVATE).edit()
                 .putString("widget_track_title", title)
-                .putString("last_media_id", mediaItem.mediaId).apply()
+                .putString("last_media_id", mediaItem.mediaId)
+                .putLong("last_position_ms", 0L).apply()
             val manager = AppWidgetManager.getInstance(this@MusicPlaybackService)
             val component = ComponentName(this@MusicPlaybackService, AuralisWidgetProvider::class.java)
             val ids = manager.getAppWidgetIds(component)
@@ -178,7 +179,9 @@ class MusicPlaybackService : MediaLibraryService() {
                     .getString("last_media_id", null)
                 val item = lastMediaId?.let { id -> queryLibraryItems().firstOrNull { it.mediaId == id } }
                 if (item != null) {
-                    resultFuture.set(MediaItemsWithStartPosition(listOf(item), 0, 0L))
+                    val lastPosition = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
+                        .getLong("last_position_ms", 0L).coerceAtLeast(0L)
+                    resultFuture.set(MediaItemsWithStartPosition(listOf(item), 0, lastPosition))
                 } else {
                     resultFuture.setException(IllegalStateException("No previous local track is available to resume."))
                 }
