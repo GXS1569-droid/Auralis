@@ -61,22 +61,21 @@ class MusicPlaybackService : MediaSessionService() {
 
     private fun attachEqualizer(audioSessionId: Int) {
         if (audioSessionId <= 0 || audioSessionId == activeAudioSessionId) return
-        try {
-            equalizer?.release()
-            equalizer = Equalizer(0, audioSessionId).also { effect ->
-                activeAudioSessionId = audioSessionId
-                effect.enabled = true
-            }
-            try { bassBoost = BassBoost(0, audioSessionId) } catch (_: Exception) { bassBoost = null }
-            try { virtualizer = Virtualizer(0, audioSessionId) } catch (_: Exception) { virtualizer = null }
-            try { presetReverb = PresetReverb(0, audioSessionId) } catch (_: Exception) { presetReverb = null }
-            applyEqualizer()
-            applyEffects()
-        } catch (_: Exception) {
-            equalizer?.release()
-            equalizer = null
-            activeAudioSessionId = 0
-        }
+        activeAudioSessionId = audioSessionId
+        equalizer?.release()
+        bassBoost?.release()
+        virtualizer?.release()
+        presetReverb?.release()
+        equalizer = null
+        bassBoost = null
+        virtualizer = null
+        presetReverb = null
+        try { equalizer = Equalizer(0, audioSessionId).also { it.enabled = true } } catch (_: Exception) {}
+        try { bassBoost = BassBoost(0, audioSessionId) } catch (_: Exception) {}
+        try { virtualizer = Virtualizer(0, audioSessionId) } catch (_: Exception) {}
+        try { presetReverb = PresetReverb(0, audioSessionId) } catch (_: Exception) {}
+        applyEqualizer()
+        applyEffects()
     }
 
     private fun applyEqualizer() {
