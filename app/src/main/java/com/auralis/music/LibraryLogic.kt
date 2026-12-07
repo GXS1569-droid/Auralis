@@ -9,6 +9,9 @@ internal object LibraryLogic {
     fun boundedSavedStreams(streams: Set<String>, maximum: Int = 200): Set<String> =
         streams.sorted().take(maximum.coerceAtLeast(0)).toSet()
 
+    fun boundedSavedStreams(streams: Set<String>, maximum: Int = 200): Set<String> =
+        streams.sorted().take(maximum.coerceAtLeast(0)).toSet()
+
     fun readLimitedBytes(input: InputStream, maximumBytes: Int): ByteArray {
         require(maximumBytes >= 0) { "Maximum byte count cannot be negative." }
         val output = ByteArrayOutputStream()
