@@ -243,6 +243,7 @@ class MusicPlaybackService : MediaLibraryService() {
             val resultFuture = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
             submitLibraryTask(resultFuture) {
                 try {
+                    require(LibraryLogic.isSafeBrowserIdentifier(parentId)) { "Browser parent identifier is invalid." }
                     val songs = queryLibraryItems()
                     val children = when {
                         parentId == ROOT_ID -> listOf(
@@ -348,7 +349,7 @@ class MusicPlaybackService : MediaLibraryService() {
             val resultFuture = SettableFuture.create<LibraryResult<MediaItem>>()
             submitLibraryTask(resultFuture) {
                 try {
-                    val item = when (mediaId) {
+                    val item = if (!LibraryLogic.isSafeBrowserIdentifier(mediaId)) null else when (mediaId) {
                         ROOT_ID -> browsableItem(ROOT_ID, "AURALIS")
                         SONGS_ID -> browsableItem(SONGS_ID, "Songs")
                         ALBUMS_ID -> browsableItem(ALBUMS_ID, "Albums")
@@ -420,7 +421,8 @@ class MusicPlaybackService : MediaLibraryService() {
             submitLibraryTask(resultFuture) {
                 try {
                     val libraryItems = queryLibraryItems()
-                    val resolvedItems = mediaItems.mapNotNull { requested ->
+                    val boundedRequests = mediaItems.take(LibraryLogic.safeBrowserRequestCount(mediaItems.size))
+                    val resolvedItems = boundedRequests.mapNotNull { requested ->
                         if (requested.localConfiguration != null) requested
                         else libraryItems.firstOrNull { it.mediaId == requested.mediaId }
                     }
