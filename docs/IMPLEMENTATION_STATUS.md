@@ -48,7 +48,7 @@ This document tracks code-level scope separately from build and device verificat
 - Media session notification tap-through, audio focus handling and pause-on-headset-disconnect.
 - Home-screen widget with app launch and play/pause controls, including a live Play/Pause label refreshed from session state; the displayed title is cleared when the active media item/queue becomes empty.
 - Cleartext network traffic is disabled; the in-app stream form accepts HTTPS URLs only.
-- Android 13+ notification permission is declared and requested only when the user first starts playback; playback continues if permission is denied. Notification visibility and grant/denial behavior still need device verification.
+- Android 13+ notification permission is declared and requested only after the user's first explicit playback action; playback continues if permission is denied. The pending play request is saved in instance state as primitive request data (index, playlist, and optional queue IDs), so Activity recreation during the permission prompt does not discard the action. Notification visibility and grant/denial behavior still need device verification.
 
 ## Remaining work and verification
 
