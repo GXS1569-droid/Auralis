@@ -6,6 +6,8 @@ internal object LibraryLogic {
     fun completePcmFrameCount(byteCount: Int, bytesPerFrame: Int): Int =
         if (byteCount <= 0 || bytesPerFrame <= 0) 0 else byteCount / bytesPerFrame
 
+    fun finitePcmSample(value: Float): Float = if (value.isFinite()) value else 0f
+
     fun visualizerBucket(frameIndex: Int, frameCount: Int, bandCount: Int = ParametricEqAudioProcessor.VISUALIZER_BANDS): Int {
         if (frameCount <= 0 || bandCount <= 0) return 0
         if (frameIndex >= frameCount) return bandCount - 1
