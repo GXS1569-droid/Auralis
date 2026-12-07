@@ -173,6 +173,7 @@ class MainActivity : ComponentActivity() {
                     playlistContents = playlistContents,
                     favoriteTrackIds = favoriteTrackIds,
                     onToggleFavorite = { id -> toggleFavorite(id) },
+                    onEditTrack = { index, title, artist, album -> saveTrackMetadata(index, title, artist, album) },
                     onCreatePlaylist = { name -> createPlaylist(name) },
                     onAddToPlaylist = { index, name -> addToPlaylist(index, name) },
                     onAddStream = { title, url -> addStream(title, url) },
@@ -394,11 +395,14 @@ class MainActivity : ComponentActivity() {
                                 dataPathCol >= 0 -> it.getString(dataPathCol)?.substringBeforeLast('/', "")
                                 else -> null
                             }?.trimEnd('/')?.takeIf(String::isNotBlank) ?: "Unknown folder"
+                            val defaultTitle = it.getString(titleCol)?.takeIf(String::isNotBlank) ?: "Unknown title"
+                            val defaultArtist = it.getString(artistCol)?.takeUnless { artist -> artist.isNullOrBlank() || artist == "<unknown>" } ?: "Unknown artist"
+                            val defaultAlbum = it.getString(albumCol)?.takeIf(String::isNotBlank) ?: "Unknown album"
                             tracksFound += LocalTrack(
                                 id,
-                                it.getString(titleCol)?.takeIf(String::isNotBlank) ?: "Unknown title",
-                                it.getString(artistCol)?.takeUnless { artist -> artist.isNullOrBlank() || artist == "<unknown>" } ?: "Unknown artist",
-                                it.getString(albumCol)?.takeIf(String::isNotBlank) ?: "Unknown album",
+                                preferences.getString("track_title_$id", defaultTitle) ?: defaultTitle,
+                                preferences.getString("track_artist_$id", defaultArtist) ?: defaultArtist,
+                                preferences.getString("track_album_$id", defaultAlbum) ?: defaultAlbum,
                                 it.getLong(albumIdCol).takeIf { albumId -> albumId > 0 }?.let {
                                     Uri.parse("content://media/external/audio/albumart/$it")
                                 },
@@ -512,6 +516,26 @@ class MainActivity : ComponentActivity() {
                 sleepTimerMinutes = 0
                 sleepTimerJob = null
             }
+        }
+    }
+
+    private fun saveTrackMetadata(index: Int, rawTitle: String, rawArtist: String, rawAlbum: String) {
+        val track = tracks.getOrNull(index) ?: return
+        val updated = track.copy(
+            title = rawTitle.trim().ifBlank { track.title }.take(160),
+            artist = rawArtist.trim().ifBlank { track.artist }.take(120),
+            album = rawAlbum.trim().ifBlank { track.album }.take(120)
+        )
+        tracks[index] = updated
+        preferences.edit()
+            .putString("track_title_${track.id}", updated.title)
+            .putString("track_artist_${track.id}", updated.artist)
+            .putString("track_album_${track.id}", updated.album)
+            .apply()
+        if (currentTrack?.id == track.id) currentTrack = updated
+        if (currentTrack?.id == track.id) {
+            preferences.edit().putString("widget_track_title", updated.title).apply()
+            updateAuralisWidgets()
         }
     }
 
@@ -738,6 +762,7 @@ private fun AuralisApp(
     sleepTimerMinutes: Int, onSleepTimerChange: (Int) -> Unit,
     lyricsText: String, onSaveLyrics: (String) -> Unit,
     playlistNames: List<String>, playlistContents: Map<String, Set<String>>, favoriteTrackIds: Set<String>, onToggleFavorite: (Long) -> Unit,
+    onEditTrack: (Int, String, String, String) -> Unit,
     onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit, onAddStream: (String, String) -> Boolean,
     recentTracks: List<LocalTrack>,
     shuffleEnabled: Boolean, repeatMode: Int, onShuffle: () -> Unit, onRepeat: () -> Unit,
@@ -820,7 +845,7 @@ private fun AuralisApp(
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (selectedTab) {
                         AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard, homeCardOrder)
-                        AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, favoriteTrackIds, onToggleFavorite, onCreatePlaylist, onAddToPlaylist, onAddStream)
+                        AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, favoriteTrackIds, onToggleFavorite, onEditTrack, onCreatePlaylist, onAddToPlaylist, onAddStream)
                         AuralisTab.PLAYER -> PlayerScreen(currentTrack, isPlaying, positionMs, durationMs, onToggle, onNext, onPrevious, onSeek, queueTracks, playbackSpeed, onPlaybackSpeedChange, sleepTimerMinutes, onSleepTimerChange, lyricsText, onSaveLyrics, shuffleEnabled, repeatMode, onShuffle, onRepeat)
                         AuralisTab.EQUALIZER -> EqualizerScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, onEqConfigChange)
                         AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, compressorStrength, onCompressorChange, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
@@ -935,6 +960,7 @@ private fun HomeScreen(
 private fun LibraryScreen(
     tracks: List<LocalTrack>, message: String, onScan: () -> Unit, onPlay: (Int, String?, List<Long>?) -> Unit,
     playlistNames: List<String>, playlistContents: Map<String, Set<String>>, favoriteTrackIds: Set<String>, onToggleFavorite: (Long) -> Unit,
+    onEditTrack: (Int, String, String, String) -> Unit,
     onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit,
     onAddStream: (String, String) -> Boolean
 ) {
@@ -945,6 +971,10 @@ private fun LibraryScreen(
     var streamTitle by remember { mutableStateOf("") }
     var streamUrl by remember { mutableStateOf("") }
     var streamError by remember { mutableStateOf("") }
+    var editingTrackIndex by remember { mutableIntStateOf(-1) }
+    var editTitle by remember { mutableStateOf("") }
+    var editArtist by remember { mutableStateOf("") }
+    var editAlbum by remember { mutableStateOf("") }
     val activePlaylist = selectedPlaylist.takeIf { it.isNotBlank() && it != "__favorites__" }
     val visibleTracks = tracks.mapIndexed { index, track -> index to track }.filter { (_, track) ->
         (query.isBlank() || track.title.contains(query, true) || track.artist.contains(query, true) || track.album.contains(query, true) || track.folder.contains(query, true) || track.genre.contains(query, true)) &&
@@ -1007,6 +1037,12 @@ private fun LibraryScreen(
                             Text(track.title, color = Color.White)
                             Text("${track.artist} • ${track.album}", color = Color(0xFFB9C5DD), fontSize = 12.sp)
                         }
+                        TextButton(onClick = {
+                            editingTrackIndex = originalIndex
+                            editTitle = track.title
+                            editArtist = track.artist
+                            editAlbum = track.album
+                        }) { Text("EDIT") }
                         TextButton(onClick = { onToggleFavorite(track.id) }) { Text(if (track.id.toString() in favoriteTrackIds) "★" else "☆") }
                         if (activePlaylist != null) TextButton(onClick = { onAddToPlaylist(originalIndex, activePlaylist) }) { Text("+ Playlist") }
                     }
@@ -1035,6 +1071,28 @@ private fun LibraryScreen(
                     }
                 }
             }
+        }
+        if (editingTrackIndex >= 0) {
+            AlertDialog(
+                onDismissRequest = { editingTrackIndex = -1 },
+                title = { Text("Edit track details") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("These are AURALIS-only metadata overrides; the original audio file tags are not changed.",
+                            color = Color(0xFF9DA9C2), fontSize = 11.sp)
+                        OutlinedTextField(value = editTitle, onValueChange = { editTitle = it }, label = { Text("Title") }, singleLine = true)
+                        OutlinedTextField(value = editArtist, onValueChange = { editArtist = it }, label = { Text("Artist") }, singleLine = true)
+                        OutlinedTextField(value = editAlbum, onValueChange = { editAlbum = it }, label = { Text("Album") }, singleLine = true)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        onEditTrack(editingTrackIndex, editTitle, editArtist, editAlbum)
+                        editingTrackIndex = -1
+                    }) { Text("Save") }
+                },
+                dismissButton = { TextButton(onClick = { editingTrackIndex = -1 }) { Text("Cancel") } }
+            )
         }
     }
 }
