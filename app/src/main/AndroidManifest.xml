@@ -19,6 +19,7 @@
                 <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
+            <meta-data android:name="android.media.browse.SEARCHABLE" android:resource="@xml/media_browser_searchable" />
         </service>
         <receiver android:name="androidx.media3.session.MediaButtonReceiver" android:exported="true">
             <intent-filter>
@@ -31,5 +32,6 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/auralis_widget_info" />
         </receiver>
+        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
     </application>
 </manifest>
