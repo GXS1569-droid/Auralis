@@ -33,9 +33,11 @@ internal object LibraryLogic {
             if (matches.isEmpty()) emptySequence()
             else {
                 val text = line.replace(timestamp, "").trim()
-                matches.asSequence().map { match ->
-                    val minutes = match.groupValues[1].toLongOrNull() ?: 0L
-                    val seconds = match.groupValues[2].toLongOrNull() ?: 0L
+                matches.asSequence().mapNotNull { match ->
+                    val minutes = match.groupValues[1].toLongOrNull() ?: return@mapNotNull null
+                    val seconds = match.groupValues[2].toLongOrNull() ?: return@mapNotNull null
+                    // LRC timestamps require a valid seconds field; ignore malformed stamps.
+                    if (seconds !in 0L..59L) return@mapNotNull null
                     val fraction = match.groupValues[3]
                     val millis = when (fraction.length) {
                         1 -> fraction.toLong() * 100L
