@@ -88,7 +88,10 @@ class MusicPlaybackService : MediaLibraryService() {
                 preferences.edit().putLong("sleep_timer_deadline_ms", deadline).apply()
                 scheduleSleepTimer(deadline)
             } else {
+                sleepTimerRunnable?.let(serviceHandler::removeCallbacks)
+                sleepTimerRunnable = null
                 preferences.edit().remove("sleep_timer_deadline_ms").apply()
+                sendBroadcast(Intent(ACTION_SLEEP_TIMER_FINISHED).setPackage(packageName))
             }
         }
     }
