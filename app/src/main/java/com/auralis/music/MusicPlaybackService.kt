@@ -129,6 +129,7 @@ class MusicPlaybackService : MediaLibraryService() {
             return resultFuture
         }
 
+        @OptIn(UnstableApi::class)
         override fun onGetItem(
             session: MediaLibrarySession,
             browser: MediaSession.ControllerInfo,
