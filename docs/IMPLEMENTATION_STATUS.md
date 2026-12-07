@@ -31,7 +31,7 @@ This document tracks code-level scope separately from build and device verificat
 
 - Custom playlists, recent history and persistent Favorites filter; the Library tab exposes Recently played (ordered by recency) and Most played (ranked by persisted playback-start counts) smart collections, and both collections queue tracks in their displayed order. Most-played ranking is shared with the media-browser collection, uses deterministic tie-breaking, and refreshes while the app is playing; pure ranking tests have been added.
 - Per-track lyrics editor; user-supplied LRC-style timestamps are highlighted during playback and can be tapped to seek; plain-text lyrics remain supported.
-- Per-track title/artist/album overrides; these change AURALIS display metadata only and do not rewrite embedded audio-file tags.
+- Per-track title/artist/album overrides for AURALIS display metadata, plus an explicit user-selected export workflow that writes ID3v2.3 title/artist/album frames into a new MP3 copy. The source file is never overwritten; embedded tag export is currently MP3-only.
 - Per-track custom artwork picker with persisted document URI access.
 - 15/30/45/60-minute sleep timer owned by the playback service, with a persisted deadline, restoration of the remaining duration when the service restarts, cancellation of pending callbacks when cleared, and a UI reset notification. The timer cannot fire while Android has fully stopped the service process; this is not an exact-alarm guarantee.
 
@@ -51,5 +51,5 @@ This document tracks code-level scope separately from build and device verificat
 
 - Build and run unit tests for the current feature branch before merging; the new queue-removal tests have been added but not executed.
 - Test Android Auto/media-browser browsing, widget actions, notification/lock-screen controls, Bluetooth/headset behavior and audio effects on real devices.
-- Embedded audio-file tag writing is not implemented; per-track edits remain AURALIS-only metadata overrides. True crossfade remains unfinished. The live PCM visualizer is implemented but still needs runtime verification.
+- Embedded tag export is limited to MP3/ID3v2.3 and creates a separate copy; other audio formats are not writable yet. True crossfade remains unfinished. The live PCM visualizer and MP3 tag writer need runtime/build verification.
 - A signed release build and store/distribution checks are still separate release tasks.
