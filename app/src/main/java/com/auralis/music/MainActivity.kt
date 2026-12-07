@@ -488,6 +488,8 @@ private fun PlayerScreen(
     lyricsText: String, onSaveLyrics: (String) -> Unit,
     shuffleEnabled: Boolean, repeatMode: Int, onShuffle: () -> Unit, onRepeat: () -> Unit
 ) {
+    val currentQueueIndex = queueTracks.indexOfFirst { it.id == track?.id }
+    val upcomingTracks = if (currentQueueIndex >= 0) queueTracks.drop(currentQueueIndex + 1) else queueTracks
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
         Text("NOW PLAYING", color = Color(0xFF8DEBFF), fontSize = 11.sp, letterSpacing = 2.sp)
         Spacer(Modifier.height(18.dp))
@@ -563,12 +565,12 @@ private fun PlayerScreen(
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text("UP NEXT", color = Color(0xFF8DEBFF), fontSize = 11.sp, letterSpacing = 2.sp)
             Spacer(Modifier.weight(1f))
-            Text("${queueTracks.size} TRACKS", color = Color(0xFF8995AE), fontSize = 9.sp)
+            Text("${upcomingTracks.size} TRACKS", color = Color(0xFF8995AE), fontSize = 9.sp)
         }
-        if (queueTracks.isEmpty()) {
-            Text("Play a song from your Library to build the queue.", color = Color(0xFF9DA9C2), fontSize = 12.sp)
+        if (upcomingTracks.isEmpty()) {
+            Text(if (queueTracks.isEmpty()) "Play a song from your Library to build the queue." else "The queue has no more upcoming tracks.", color = Color(0xFF9DA9C2), fontSize = 12.sp)
         } else {
-            queueTracks.take(8).forEachIndexed { index, queuedTrack ->
+            upcomingTracks.take(8).forEachIndexed { index, queuedTrack ->
                 GlassPanel {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         AlbumArtwork(queuedTrack.artworkUri, Modifier.size(42.dp))
@@ -577,12 +579,11 @@ private fun PlayerScreen(
                             Text(queuedTrack.title, color = Color.White, maxLines = 1, fontSize = 13.sp)
                             Text(queuedTrack.artist, color = Color(0xFF9DA9C2), maxLines = 1, fontSize = 10.sp)
                         }
-                        Text(if (queuedTrack.id == track?.id) "CURRENT" else "#${index + 1}",
-                            color = if (queuedTrack.id == track?.id) Color(0xFF80E8D0) else Color(0xFF8995AE), fontSize = 9.sp)
+                        Text("#${index + 1}", color = Color(0xFF8995AE), fontSize = 9.sp)
                     }
                 }
             }
-            if (queueTracks.size > 8) Text("+ ${queueTracks.size - 8} more in queue", color = Color(0xFF9DA9C2), fontSize = 10.sp)
+            if (upcomingTracks.size > 8) Text("+ ${upcomingTracks.size - 8} more in queue", color = Color(0xFF9DA9C2), fontSize = 10.sp)
         }
     }
 }
