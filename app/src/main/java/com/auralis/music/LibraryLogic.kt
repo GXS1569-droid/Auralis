@@ -101,6 +101,16 @@ internal object LibraryLogic {
             .toList()
     }
 
+    fun parseBoundedIdList(encoded: String, maximumItems: Int = 500, maximumCharacters: Int = 32_768): List<String> {
+        if (maximumItems <= 0 || maximumCharacters <= 0 || encoded.isEmpty()) return emptyList()
+        return encoded.take(maximumCharacters)
+            .split(',')
+            .asSequence()
+            .filter(String::isNotBlank)
+            .take(maximumItems)
+            .toList()
+    }
+
     fun availableQueueIds(requestedIds: List<String>, availableIds: Set<String>, maximum: Int = 5_000): List<String> =
         if (maximum <= 0) emptyList() else requestedIds.asSequence()
             .filter { it.isNotBlank() && it in availableIds }
