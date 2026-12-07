@@ -92,7 +92,7 @@ class MainActivity : ComponentActivity() {
                 AuralisApp(
                     tracks, currentTrack, isPlaying, libraryMessage,
                     onScan = { requestAudioAccess() },
-                    onPlay = { playTrack(it) },
+                    onPlay = { index, playlist -> playTrack(index, playlist) },
                     playlistNames = playlistNames,
                     playlistContents = playlistContents,
                     onCreatePlaylist = { name -> createPlaylist(name) },
@@ -198,10 +198,15 @@ class MainActivity : ComponentActivity() {
         playlistRevision++
     }
 
-    private fun playTrack(index: Int) {
+    private fun playTrack(index: Int, playlist: String? = null) {
         val player = controller ?: return
-        if (index !in tracks.indices) return
-        val items = tracks.map { track ->
+        val selectedTrack = tracks.getOrNull(index) ?: return
+        val queueTracks = if (playlist.isNullOrBlank()) tracks.toList() else tracks.filter { track ->
+            playlistContents[playlist]?.contains(track.id.toString()) == true
+        }
+        val queueIndex = queueTracks.indexOfFirst { it.id == selectedTrack.id }
+        if (queueIndex < 0) return
+        val items = queueTracks.map { track ->
             MediaItem.Builder().setMediaId(track.id.toString()).setUri(track.uri).setMediaMetadata(
                 MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album).setArtworkUri(track.artworkUri).build()
             ).build()
@@ -209,7 +214,7 @@ class MainActivity : ComponentActivity() {
         val trackId = tracks[index].id.toString()
         recentTrackIds = (listOf(trackId) + recentTrackIds.filterNot { it == trackId }).take(30)
         preferences.edit().putString("recent_track_ids", recentTrackIds.joinToString(",")).apply()
-        player.setMediaItems(items, index, 0L)
+        player.setMediaItems(items, queueIndex, 0L)
         player.prepare()
         player.play()
         currentTrack = tracks[index]
@@ -228,7 +233,7 @@ private enum class AuralisTab(val label: String) { HOME("Home"), LIBRARY("Librar
 @Composable
 private fun AuralisApp(
     tracks: List<LocalTrack>, currentTrack: LocalTrack?, isPlaying: Boolean, libraryMessage: String,
-    onScan: () -> Unit, onPlay: (Int) -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit,
+    onScan: () -> Unit, onPlay: (Int, String?) -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit,
     playlistNames: List<String>, playlistContents: Map<String, Set<String>>, onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit,
     recentTracks: List<LocalTrack>,
     shuffleEnabled: Boolean, repeatMode: Int, onShuffle: () -> Unit, onRepeat: () -> Unit,
@@ -307,7 +312,7 @@ private fun HomeScreen(currentTrack: LocalTrack?, count: Int, recentTracks: List
 
 @Composable
 private fun LibraryScreen(
-    tracks: List<LocalTrack>, message: String, onScan: () -> Unit, onPlay: (Int) -> Unit,
+    tracks: List<LocalTrack>, message: String, onScan: () -> Unit, onPlay: (Int, String?) -> Unit,
     playlistNames: List<String>, onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
@@ -346,7 +351,7 @@ private fun LibraryScreen(
                 val (originalIndex, track) = pair
                 GlassPanel {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).clickable { onPlay(originalIndex) }) {
+                        Column(Modifier.weight(1f).clickable { onPlay(originalIndex, selectedPlaylist.takeIf { it.isNotBlank() }) }) {
                             Text(track.title, color = Color.White)
                             Text("${track.artist} • ${track.album}", color = Color(0xFFB9C5DD), fontSize = 12.sp)
                         }
