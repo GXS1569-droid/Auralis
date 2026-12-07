@@ -123,6 +123,7 @@ class MainActivity : ComponentActivity() {
             val track = mediaItem?.mediaId?.toLongOrNull()?.let { id -> tracks.firstOrNull { it.id == id } }
             currentTrack = track
             currentLyrics = mediaItem?.mediaId?.let { preferences.getString("lyrics_$it", "") }.orEmpty()
+            refreshPlaybackQueue()
             track?.let {
                 preferences.edit().putString("widget_track_title", it.title).apply()
                 recordRecentTrack(it)
@@ -300,6 +301,7 @@ class MainActivity : ComponentActivity() {
                     tracks.firstOrNull { it.id == id }
                 }
                 currentLyrics = connectedController.currentMediaItem?.mediaId?.let { preferences.getString("lyrics_$it", "") }.orEmpty()
+                refreshPlaybackQueue()
                 sendEqToService()
                 sendAudioEffectsToService()
             } catch (_: Exception) {
@@ -427,6 +429,7 @@ class MainActivity : ComponentActivity() {
             tracks.clear()
             tracks.addAll(result)
             tracks.addAll(onlineTracks)
+            refreshPlaybackQueue()
             libraryMessage = if (result.isEmpty()) {
                 "No music found. Add audio files and scan again."
             } else {
@@ -515,6 +518,15 @@ class MainActivity : ComponentActivity() {
                 controller?.pause()
                 sleepTimerMinutes = 0
                 sleepTimerJob = null
+            }
+        }
+    }
+
+    private fun refreshPlaybackQueue() {
+        val player = controller ?: return
+        playbackQueue = (0 until player.mediaItemCount).mapNotNull { index ->
+            player.getMediaItemAt(index).mediaId.toLongOrNull()?.let { id ->
+                tracks.firstOrNull { it.id == id }
             }
         }
     }
