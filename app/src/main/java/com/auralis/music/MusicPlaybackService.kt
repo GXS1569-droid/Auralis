@@ -500,6 +500,7 @@ class MusicPlaybackService : MediaLibraryService() {
         try { unregisterReceiver(sleepTimerReceiver) } catch (_: Exception) {}
         sleepTimerRunnable?.let(serviceHandler::removeCallbacks)
         sleepTimerRunnable = null
+        getSharedPreferences("auralis_preferences", MODE_PRIVATE).edit().remove("sleep_timer_deadline_ms").apply()
         serviceHandler.removeCallbacks(positionSaveRunnable)
         persistPlaybackState()
         mediaLibrarySession?.run {
