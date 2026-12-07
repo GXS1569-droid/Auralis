@@ -76,10 +76,11 @@ This checklist is the source of truth for the progress chart.
 - [x] Restrict saved network streams to HTTPS and disable cleartext traffic.
 - [ ] Complete physical Android Auto, widget, notification/lock-screen, and Bluetooth/headset checks.
 - [x] Declare Android 13+ notification permission and request it only after the user's first explicit playback action; playback proceeds even if permission is denied.
+- [x] Preserve the pending play request through Activity recreation while the notification permission prompt is active.
 - [ ] Verify notification-permission grant/denial behavior and notification visibility on Android 13+ devices.
 - [ ] Produce and verify a signed release build and distribution-readiness checks.
 
-**Audit result: 9 / 12 = 75%.**
+**Audit result: 10 / 13 = 77%.**
 
 ## Audit boundary
 
