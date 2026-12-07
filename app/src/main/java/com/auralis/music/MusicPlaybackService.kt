@@ -188,9 +188,22 @@ class MusicPlaybackService : MediaLibraryService() {
                             browsableItem(ALBUMS_ID, "Albums"),
                             browsableItem(ARTISTS_ID, "Artists"),
                             browsableItem(GENRES_ID, "Genres"),
-                            browsableItem(FOLDERS_ID, "Folders")
+                            browsableItem(FOLDERS_ID, "Folders"),
+                            browsableItem(PLAYLISTS_ID, "Playlists")
                         )
                         parentId == SONGS_ID -> songs
+                        parentId == PLAYLISTS_ID -> {
+                            val names = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
+                                .getStringSet("playlist_names", emptySet()) ?: emptySet()
+                            names.sortedWith(String.CASE_INSENSITIVE_ORDER)
+                                .map { name -> browsableItem(playlistMediaId(name), name) }
+                        }
+                        parentId.startsWith(PLAYLIST_PREFIX) -> {
+                            val name = decodePlaylistMediaId(parentId)
+                            val ids = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
+                                .getStringSet("playlist_$name", emptySet()) ?: emptySet()
+                            songs.filter { it.mediaId in ids }
+                        }
                         parentId == FOLDERS_ID -> songs
                             .mapNotNull { item -> item.mediaMetadata.extras?.getString(EXTRA_FOLDER_PATH)?.takeIf(String::isNotBlank) }
                             .distinct()
@@ -253,6 +266,7 @@ class MusicPlaybackService : MediaLibraryService() {
                     ARTISTS_ID -> browsableItem(ARTISTS_ID, "Artists")
                     GENRES_ID -> browsableItem(GENRES_ID, "Genres")
                     FOLDERS_ID -> browsableItem(FOLDERS_ID, "Folders")
+                    PLAYLISTS_ID -> browsableItem(PLAYLISTS_ID, "Playlists")
                     else -> {
                         val songs = queryLibraryItems()
                         when {
@@ -263,6 +277,8 @@ class MusicPlaybackService : MediaLibraryService() {
                                 val folder = decodeFolderMediaId(mediaId)
                                 browsableItem(mediaId, folder.trimEnd('/').substringAfterLast('/').ifBlank { "Music" }, folder)
                             }
+                            mediaId.startsWith(PLAYLIST_PREFIX) ->
+                                browsableItem(mediaId, decodePlaylistMediaId(mediaId))
                             else -> songs.firstOrNull { it.mediaId == mediaId }
                         }
                     }
@@ -416,6 +432,12 @@ class MusicPlaybackService : MediaLibraryService() {
 
     private fun decodeFolderMediaId(mediaId: String): String =
         String(Base64.decode(mediaId.removePrefix(FOLDER_PREFIX), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8)
+
+    private fun playlistMediaId(name: String): String =
+        PLAYLIST_PREFIX + Base64.encodeToString(name.toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+
+    private fun decodePlaylistMediaId(mediaId: String): String =
+        String(Base64.decode(mediaId.removePrefix(PLAYLIST_PREFIX), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8)
 
     private fun queryLibraryItems(): List<MediaItem> {
         val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
@@ -612,7 +634,9 @@ class MusicPlaybackService : MediaLibraryService() {
         private const val ARTISTS_ID = "auralis_artists"
         private const val GENRES_ID = "auralis_genres"
         private const val FOLDERS_ID = "auralis_folders"
+        private const val PLAYLISTS_ID = "auralis_playlists"
         private const val FOLDER_PREFIX = "folder:"
+        private const val PLAYLIST_PREFIX = "playlist:"
         private const val EXTRA_FOLDER_PATH = "com.auralis.music.extra.FOLDER_PATH"
         const val ACTION_EQ_CHANGED = "com.auralis.music.ACTION_EQ_CHANGED"
         const val ACTION_SLEEP_TIMER = "com.auralis.music.ACTION_SLEEP_TIMER"
