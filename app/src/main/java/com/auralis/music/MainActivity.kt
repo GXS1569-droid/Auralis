@@ -486,7 +486,6 @@ private fun PlayerScreen(
             TextButton(onClick = onNext) { Text("NEXT", color = Color.White) }
             TextButton(onClick = onRepeat) { Text(if (repeatMode == Player.REPEAT_MODE_ALL) "REPEAT ALL" else "REPEAT", color = Color(0xFF8DEBFF)) }
         }
-    }
         Spacer(Modifier.height(24.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text("UP NEXT", color = Color(0xFF8DEBFF), fontSize = 11.sp, letterSpacing = 2.sp)
@@ -512,6 +511,7 @@ private fun PlayerScreen(
             }
             if (queueTracks.size > 8) Text("+ ${queueTracks.size - 8} more in queue", color = Color(0xFF9DA9C2), fontSize = 10.sp)
         }
+    }
 }
 
 @Composable
