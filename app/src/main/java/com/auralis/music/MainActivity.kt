@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -890,7 +891,7 @@ private fun PlayerScreen(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             TextButton(onClick = onShuffle) { Text(if (shuffleEnabled) "SHUFFLE ON" else "SHUFFLE", color = Color(0xFF8DEBFF)) }
             TextButton(onClick = onPrevious) { Text("PREVIOUS", color = Color.White) }
-            Box(Modifier.size(58.dp).background(Brush.linearGradient(listOf(Color(0xFF63E6FF), Color(0xFF8C65FF))), RoundedCornerShape(20.dp)).clickable { onToggle() }, contentAlignment = androidx.compose.ui.Alignment.Center) {
+            Box(Modifier.size(58.dp).background(Brush.linearGradient(listOf(Color(0xFF63E6FF), Color(0xFF8C65FF))), RoundedCornerShape(20.dp)).clickable(role = Role.Button, onClickLabel = if (isPlaying) "Pause playback" else "Resume playback", onClick = onToggle), contentAlignment = androidx.compose.ui.Alignment.Center) {
                 Text(if (isPlaying) "Ⅱ" else "▶", color = Color(0xFF080B14), fontSize = 24.sp)
             }
             TextButton(onClick = onNext) { Text("NEXT", color = Color.White) }
@@ -925,7 +926,7 @@ private fun PlayerScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     timedLyrics.forEachIndexed { index, line ->
                         Row(
-                            Modifier.fillMaxWidth().clickable { onSeek(line.timestampMs) }.padding(vertical = 3.dp),
+                            Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Seek to ${formatTime(line.timestampMs)}", onClick = { onSeek(line.timestampMs) }).padding(vertical = 3.dp),
                             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                         ) {
                             Text(
@@ -1162,7 +1163,7 @@ private fun AuralisApp(
                             Modifier.weight(1f).background(
                                 if (selected) Brush.linearGradient(listOf(Color(0xFF343052), Color(0xFF252C43))) else Brush.linearGradient(listOf(Color.Transparent, Color.Transparent)),
                                 RoundedCornerShape(14.dp)
-                            ).clickable { selectedTab = tab }.width(66.dp).padding(vertical = 10.dp),
+                            ).clickable(role = Role.Button, onClickLabel = "Open ${tab.label}", onClick = { selectedTab = tab }).width(66.dp).padding(vertical = 10.dp),
                             horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
                         ) {
                             Text(
@@ -1216,7 +1217,7 @@ private fun AuralisApp(
                         TextButton(onClick = onShuffle) { Text(if (shuffleEnabled) "SHUFFLE ON" else "SHUFFLE", color = if (shuffleEnabled) Color(0xFF83E8F3) else Color(0xFF9BA6BE), fontSize = 9.sp) }
                         TextButton(onClick = onPrevious) { Text("Ⅱ◀", color = Color.White, fontSize = 17.sp) }
                         Box(
-                            Modifier.size(48.dp).background(Brush.linearGradient(listOf(Color(0xFF66E6F2), Color(0xFF9674FF))), RoundedCornerShape(17.dp)).clickable { onToggle() },
+                            Modifier.size(48.dp).background(Brush.linearGradient(listOf(Color(0xFF66E6F2), Color(0xFF9674FF))), RoundedCornerShape(17.dp)).clickable(role = Role.Button, onClickLabel = if (isPlaying) "Pause playback" else "Resume playback", onClick = onToggle),
                             contentAlignment = androidx.compose.ui.Alignment.Center
                         ) { Text(if (isPlaying) "Ⅱ" else "▶", color = Color(0xFF090C16), fontSize = 19.sp) }
                         TextButton(onClick = onNext) { Text("▶Ⅱ", color = Color.White, fontSize = 17.sp) }
@@ -1399,7 +1400,7 @@ private fun LibraryScreen(
                 val (originalIndex, track) = pair
                 GlassPanel {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).clickable { onPlay(originalIndex, activePlaylist, if (selectedPlaylist == "__favorites__" || selectedPlaylist == "__recent__" || selectedPlaylist == "__most_played__") visibleTracks.map { it.second.id } else null) }) {
+                        Column(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "Play ${track.title}", onClick = { onPlay(originalIndex, activePlaylist, if (selectedPlaylist == "__favorites__" || selectedPlaylist == "__recent__" || selectedPlaylist == "__most_played__") visibleTracks.map { it.second.id } else null) })) {
                             Text(track.title, color = Color.White)
                             Text("${track.artist} • ${track.album}", color = Color(0xFFB9C5DD), fontSize = 12.sp)
                         }
@@ -1426,7 +1427,7 @@ private fun LibraryScreen(
                     item(key = "$browseMode-$name") {
                         val firstTrack = entries.first()
                         GlassPanel {
-                            Row(Modifier.fillMaxWidth().clickable { onPlay(firstTrack.first, activePlaylist, entries.map { it.second.id }) },
+                            Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Play ${name.ifBlank { "Unknown $browseMode" }}", onClick = { onPlay(firstTrack.first, activePlaylist, entries.map { it.second.id }) }),
                                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(name.ifBlank { "Unknown $browseMode" }, color = Color.White)
