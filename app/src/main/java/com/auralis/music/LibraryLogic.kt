@@ -8,4 +8,9 @@ internal object LibraryLogic {
 
     fun playlistQueue(libraryIds: List<String>, playlistIds: Set<String>): List<String> =
         libraryIds.filter { it in playlistIds }
+
+    fun selectedQueue(libraryIds: List<String>, selectedIds: List<String>): List<String> {
+        val availableIds = libraryIds.toSet()
+        return selectedIds.distinct().filter { it in availableIds }
+    }
 }
