@@ -263,9 +263,12 @@ class MainActivity : ComponentActivity() {
                         }
                     } },
                     onRemoveQueueTrack = { index -> controller?.let { player ->
-                        if (index in 0 until player.mediaItemCount && index != player.currentMediaItemIndex) {
+                        val currentIndex = player.currentMediaItemIndex
+                        val queueIds = playbackQueue.map { it.id.toString() }
+                        val remainingIds = LibraryLogic.removeUpcomingQueueItem(queueIds, index, currentIndex)
+                        if (remainingIds.size != queueIds.size && index in 0 until player.mediaItemCount) {
                             player.removeMediaItem(index)
-                            playbackQueue = playbackQueue.toMutableList().also { if (index in it.indices) it.removeAt(index) }
+                            playbackQueue = remainingIds.mapNotNull { id -> tracks.firstOrNull { it.id.toString() == id } }
                         }
                     } },
                     shuffleEnabled = shuffleEnabled,
