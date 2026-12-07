@@ -3,6 +3,11 @@ package com.auralis.music
 internal data class TimedLyricLine(val timestampMs: Long, val text: String)
 
 internal object LibraryLogic {
+    fun streamMediaId(url: String): Long {
+        val hash = kotlin.math.abs(url.hashCode().toLong())
+        return -(if (hash == 0L) 1L else hash)
+    }
+
     fun parseTimedLyrics(raw: String): List<TimedLyricLine> {
         val timestamp = Regex("""\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?]""")
         return raw.lineSequence().flatMap { line ->
