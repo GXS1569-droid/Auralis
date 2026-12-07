@@ -97,6 +97,16 @@ class MusicPlaybackService : MediaLibraryService() {
         }
     }
 
+    private fun <T> submitLibraryTask(future: SettableFuture<T>, task: () -> Unit) {
+        try {
+            libraryExecutor.execute(task)
+        } catch (error: java.util.concurrent.RejectedExecutionException) {
+            // A browser callback may race service teardown. Complete its future rather
+            // than leaving the controller waiting forever after executor shutdown.
+            future.setException(IllegalStateException("Media library service is shutting down.", error))
+        }
+    }
+
     private fun scheduleSleepTimer(deadlineMs: Long) {
         sleepTimerRunnable?.let(serviceHandler::removeCallbacks)
         val remainingMs = deadlineMs - System.currentTimeMillis()
@@ -227,7 +237,7 @@ class MusicPlaybackService : MediaLibraryService() {
             params: LibraryParams?
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
             val resultFuture = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
-            libraryExecutor.execute {
+            submitLibraryTask(resultFuture) {
                 try {
                     val songs = queryLibraryItems()
                     val children = when {
@@ -329,7 +339,7 @@ class MusicPlaybackService : MediaLibraryService() {
             mediaId: String
         ): ListenableFuture<LibraryResult<MediaItem>> {
             val resultFuture = SettableFuture.create<LibraryResult<MediaItem>>()
-            libraryExecutor.execute {
+            submitLibraryTask(resultFuture) {
                 try {
                     val item = when (mediaId) {
                         ROOT_ID -> browsableItem(ROOT_ID, "AURALIS")
@@ -374,7 +384,7 @@ class MusicPlaybackService : MediaLibraryService() {
             params: LibraryParams?
         ): ListenableFuture<LibraryResult<Void>> {
             val resultFuture = SettableFuture.create<LibraryResult<Void>>()
-            libraryExecutor.execute {
+            submitLibraryTask(resultFuture) {
                 try {
                     val count = queryLibraryItems().count { item ->
                         val metadata = item.mediaMetadata
@@ -397,7 +407,7 @@ class MusicPlaybackService : MediaLibraryService() {
             mediaItems: List<MediaItem>
         ): ListenableFuture<List<MediaItem>> {
             val resultFuture = SettableFuture.create<List<MediaItem>>()
-            libraryExecutor.execute {
+            submitLibraryTask(resultFuture) {
                 try {
                     val libraryItems = queryLibraryItems()
                     val resolvedItems = mediaItems.mapNotNull { requested ->
@@ -419,7 +429,7 @@ class MusicPlaybackService : MediaLibraryService() {
             isForPlayback: Boolean
         ): ListenableFuture<MediaItemsWithStartPosition> {
             val resultFuture = SettableFuture.create<MediaItemsWithStartPosition>()
-            libraryExecutor.execute {
+            submitLibraryTask(resultFuture) {
                 try {
                     val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
                     val libraryItems = queryLibraryItems()
@@ -485,7 +495,7 @@ class MusicPlaybackService : MediaLibraryService() {
             params: LibraryParams?
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
             val resultFuture = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
-            libraryExecutor.execute {
+            submitLibraryTask(resultFuture) {
                 try {
                     val matches = queryLibraryItems().filter { item ->
                         val metadata = item.mediaMetadata
