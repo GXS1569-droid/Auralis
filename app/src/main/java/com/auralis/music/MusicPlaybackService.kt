@@ -161,6 +161,12 @@ class MusicPlaybackService : MediaLibraryService() {
             persistPlaybackState()
             getSharedPreferences("auralis_preferences", MODE_PRIVATE).edit().putBoolean("widget_is_playing", isPlaying).apply()
             refreshWidget()
+            if (!isPlaying) {
+                sendBroadcast(
+                    Intent(ACTION_VISUALIZER_UPDATE).setPackage(packageName)
+                        .putExtra(EXTRA_VISUALIZER_LEVELS, FloatArray(ParametricEqAudioProcessor.VISUALIZER_BANDS))
+                )
+            }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
