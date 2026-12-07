@@ -154,8 +154,12 @@ class MusicPlaybackService : MediaLibraryService() {
             val item = mediaItem ?: return
             val title = item.mediaMetadata.title?.toString()?.takeIf(String::isNotBlank) ?: "Unknown track"
             persistPlaybackState(resetPosition = true)
-            getSharedPreferences("auralis_preferences", MODE_PRIVATE).edit()
-                .putString("widget_track_title", title).apply()
+            val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
+            val playCountKey = "track_play_count_${item.mediaId}"
+            preferences.edit()
+                .putInt(playCountKey, (preferences.getInt(playCountKey, 0) + 1).coerceAtMost(Int.MAX_VALUE))
+                .putString("widget_track_title", title)
+                .apply()
             refreshWidget()
         }
     }
@@ -194,7 +198,8 @@ class MusicPlaybackService : MediaLibraryService() {
                             browsableItem(FOLDERS_ID, "Folders"),
                             browsableItem(PLAYLISTS_ID, "Playlists"),
                             browsableItem(FAVORITES_ID, "Favorites"),
-                            browsableItem(RECENT_ID, "Recently played")
+                            browsableItem(RECENT_ID, "Recently played"),
+                            browsableItem(MOST_PLAYED_ID, "Most played")
                         )
                         parentId == SONGS_ID -> songs
                         parentId == FAVORITES_ID -> {
@@ -208,6 +213,14 @@ class MusicPlaybackService : MediaLibraryService() {
                                 .split(",").filter(String::isNotBlank)
                             val byId = songs.associateBy { it.mediaId }
                             ids.mapNotNull(byId::get)
+                        }
+                        parentId == MOST_PLAYED_ID -> {
+                            val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
+                            songs.sortedByDescending { item ->
+                                preferences.getInt("track_play_count_${item.mediaId}", 0)
+                            }.filter { item ->
+                                preferences.getInt("track_play_count_${item.mediaId}", 0) > 0
+                            }
                         }
                         parentId == PLAYLISTS_ID -> {
                             val names = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
@@ -287,6 +300,7 @@ class MusicPlaybackService : MediaLibraryService() {
                         PLAYLISTS_ID -> browsableItem(PLAYLISTS_ID, "Playlists")
                         FAVORITES_ID -> browsableItem(FAVORITES_ID, "Favorites")
                         RECENT_ID -> browsableItem(RECENT_ID, "Recently played")
+                        MOST_PLAYED_ID -> browsableItem(MOST_PLAYED_ID, "Most played")
                         else -> {
                             val songs = queryLibraryItems()
                             when {
@@ -676,6 +690,7 @@ class MusicPlaybackService : MediaLibraryService() {
         private const val PLAYLISTS_ID = "auralis_playlists"
         private const val FAVORITES_ID = "auralis_favorites"
         private const val RECENT_ID = "auralis_recent"
+        private const val MOST_PLAYED_ID = "auralis_most_played"
         private const val FOLDER_PREFIX = "folder:"
         private const val PLAYLIST_PREFIX = "playlist:"
         private const val EXTRA_FOLDER_PATH = "com.auralis.music.extra.FOLDER_PATH"
