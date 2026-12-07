@@ -265,9 +265,9 @@ class MusicPlaybackService : MediaLibraryService() {
                         parentId == RECENT_ID -> {
                             val ids = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
                                 .getString("recent_track_ids", "").orEmpty()
-                                .split(",").filter(String::isNotBlank)
+                            val recentIds = LibraryLogic.parseBoundedIdList(ids)
                             val byId = songs.associateBy { it.mediaId }
-                            LibraryLogic.orderedAvailableIds(ids, byId.keys).mapNotNull(byId::get)
+                            LibraryLogic.orderedAvailableIds(recentIds, byId.keys).mapNotNull(byId::get)
                         }
                         parentId == MOST_PLAYED_ID -> {
                             val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
