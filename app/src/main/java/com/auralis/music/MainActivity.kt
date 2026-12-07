@@ -128,7 +128,19 @@ class MainActivity : ComponentActivity() {
             if (index >= 0) {
                 val updated = tracks[index].copy(artworkUri = uri)
                 tracks[index] = updated
-                if (currentTrack?.id == trackId) currentTrack = updated
+                if (currentTrack?.id == trackId) {
+                    currentTrack = updated
+                    controller?.let { player ->
+                        val currentItem = player.currentMediaItem
+                        if (currentItem?.mediaId == trackId.toString()) {
+                            val metadata = currentItem.mediaMetadata.buildUpon().setArtworkUri(uri).build()
+                            player.replaceMediaItem(
+                                player.currentMediaItemIndex,
+                                currentItem.buildUpon().setMediaMetadata(metadata).build()
+                            )
+                        }
+                    }
+                }
             }
         }
     }
