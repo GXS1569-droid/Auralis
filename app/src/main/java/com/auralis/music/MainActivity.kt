@@ -706,6 +706,8 @@ private fun PlayerScreen(
 ) {
     val currentQueueIndex = queueTracks.indexOfFirst { it.id == track?.id }
     val upcomingTracks = if (currentQueueIndex >= 0) queueTracks.drop(currentQueueIndex + 1) else queueTracks
+    var showFullQueue by remember { mutableStateOf(false) }
+    val visibleQueueTracks = if (showFullQueue) upcomingTracks else upcomingTracks.take(8)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
         Text("NOW PLAYING", color = Color(0xFF8DEBFF), fontSize = 11.sp, letterSpacing = 2.sp)
         Spacer(Modifier.height(18.dp))
@@ -798,7 +800,7 @@ private fun PlayerScreen(
         if (upcomingTracks.isEmpty()) {
             Text(if (queueTracks.isEmpty()) "Play a song from your Library to build the queue." else "The queue has no more upcoming tracks.", color = Color(0xFF9DA9C2), fontSize = 12.sp)
         } else {
-            upcomingTracks.take(8).forEachIndexed { index, queuedTrack ->
+            visibleQueueTracks.forEachIndexed { index, queuedTrack ->
                 GlassPanel {
                     Row(Modifier.fillMaxWidth().clickable { onPlayQueueTrack(currentQueueIndex + index + 1) }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         AlbumArtwork(queuedTrack.artworkUri, Modifier.size(42.dp))
@@ -814,7 +816,11 @@ private fun PlayerScreen(
                     }
                 }
             }
-            if (upcomingTracks.size > 8) Text("+ ${upcomingTracks.size - 8} more in queue", color = Color(0xFF9DA9C2), fontSize = 10.sp)
+            if (upcomingTracks.size > 8) {
+                TextButton(onClick = { showFullQueue = !showFullQueue }) {
+                    Text(if (showFullQueue) "SHOW LESS" else "SHOW ALL ${upcomingTracks.size} TRACKS", color = Color(0xFF8DEBFF))
+                }
+            }
         }
     }
 }
