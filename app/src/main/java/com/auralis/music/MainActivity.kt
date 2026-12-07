@@ -262,6 +262,12 @@ class MainActivity : ComponentActivity() {
                             player.play()
                         }
                     } },
+                    onRemoveQueueTrack = { index -> controller?.let { player ->
+                        if (index in 0 until player.mediaItemCount && index != player.currentMediaItemIndex) {
+                            player.removeMediaItem(index)
+                            playbackQueue = playbackQueue.toMutableList().also { if (index in it.indices) it.removeAt(index) }
+                        }
+                    } },
                     shuffleEnabled = shuffleEnabled,
                     repeatMode = repeatMode,
                     onShuffle = { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } },
@@ -692,7 +698,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PlayerScreen(
     track: LocalTrack?, isPlaying: Boolean, positionMs: Long, durationMs: Long,
-    onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit, onSeek: (Long) -> Unit, onPlayQueueTrack: (Int) -> Unit,
+    onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit, onSeek: (Long) -> Unit, onPlayQueueTrack: (Int) -> Unit, onRemoveQueueTrack: (Int) -> Unit, onRemoveQueueTrack: (Int) -> Unit,
     queueTracks: List<LocalTrack>, playbackSpeed: Float, onPlaybackSpeedChange: (Float) -> Unit,
     sleepTimerMinutes: Int, onSleepTimerChange: (Int) -> Unit,
     lyricsText: String, onSaveLyrics: (String) -> Unit,
@@ -802,6 +808,9 @@ private fun PlayerScreen(
                             Text(queuedTrack.artist, color = Color(0xFF9DA9C2), maxLines = 1, fontSize = 10.sp)
                         }
                         Text("#${index + 1}", color = Color(0xFF8995AE), fontSize = 9.sp)
+                        TextButton(onClick = { onRemoveQueueTrack(currentQueueIndex + index + 1) }) {
+                            Text("REMOVE", color = Color(0xFFFFB4AB), fontSize = 9.sp)
+                        }
                     }
                 }
             }
@@ -949,7 +958,7 @@ private fun AuralisApp(
                     when (selectedTab) {
                         AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard, homeCardOrder)
                         AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, favoriteTrackIds, onToggleFavorite, onEditTrack, onPickArtwork, onCreatePlaylist, onAddToPlaylist, onRemoveFromPlaylist, onAddStream)
-                        AuralisTab.PLAYER -> PlayerScreen(currentTrack, isPlaying, positionMs, durationMs, onToggle, onNext, onPrevious, onSeek, onPlayQueueTrack, queueTracks, playbackSpeed, onPlaybackSpeedChange, sleepTimerMinutes, onSleepTimerChange, lyricsText, onSaveLyrics, shuffleEnabled, repeatMode, onShuffle, onRepeat)
+                        AuralisTab.PLAYER -> PlayerScreen(currentTrack, isPlaying, positionMs, durationMs, onToggle, onNext, onPrevious, onSeek, onPlayQueueTrack, onRemoveQueueTrack, queueTracks, playbackSpeed, onPlaybackSpeedChange, sleepTimerMinutes, onSleepTimerChange, lyricsText, onSaveLyrics, shuffleEnabled, repeatMode, onShuffle, onRepeat)
                         AuralisTab.EQUALIZER -> EqualizerScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, onEqConfigChange)
                         AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, compressorStrength, onCompressorChange, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
                         AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, panelSpacing, showArtworkCard, showRecentCard, homeCardOrder, tabOrder, onGlassChange, onPanelSpacingChange, onCardVisibilityChange, onHomeCardOrderChange, onTabOrderChange)
