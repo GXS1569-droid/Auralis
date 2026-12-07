@@ -3,6 +3,7 @@ package com.auralis.music
 import android.Manifest
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.audiofx.PresetReverb
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -58,6 +59,9 @@ class MainActivity : ComponentActivity() {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private val preferences by lazy { getSharedPreferences("auralis_preferences", MODE_PRIVATE) }
     private var eqGains by mutableStateOf(List(10) { index -> preferences.getFloat("eq_$index", 0f) })
+    private var bassStrength by mutableFloatStateOf(preferences.getFloat("bass_strength", 0f))
+    private var virtualizerStrength by mutableFloatStateOf(preferences.getFloat("virtualizer_strength", 0f))
+    private var reverbPreset by mutableIntStateOf(preferences.getInt("reverb_preset", PresetReverb.PRESET_NONE.toInt()))
     private var glassAlpha by mutableFloatStateOf(preferences.getFloat("glass_alpha", 0.10f))
     private var glassRadius by mutableFloatStateOf(preferences.getFloat("glass_radius", 22f))
     private var playlistNames by mutableStateOf(preferences.getStringSet("playlist_names", emptySet())?.toList()?.sorted() ?: emptyList())
@@ -112,11 +116,22 @@ class MainActivity : ComponentActivity() {
                         glassRadius = radius
                         preferences.edit().putFloat("glass_alpha", alpha).putFloat("glass_radius", radius).apply()
                     },
+                    bassStrength = bassStrength,
+                    virtualizerStrength = virtualizerStrength,
+                    reverbPreset = reverbPreset,
+                    onEffectsChange = { bass, virtualizer, reverb ->
+                        bassStrength = bass
+                        virtualizerStrength = virtualizer
+                        reverbPreset = reverb
+                        preferences.edit().putFloat("bass_strength", bass).putFloat("virtualizer_strength", virtualizer).putInt("reverb_preset", reverb).apply()
+                        sendAudioEffectsToService()
+                    },
                     eqGains = eqGains,
                     onEqChange = { values ->
                         eqGains = values
                         values.forEachIndexed { index, value -> preferences.edit().putFloat("eq_$index", value).apply() }
                         sendEqToService()
+                sendAudioEffectsToService()
                     }
                 )
             }
@@ -140,6 +155,13 @@ class MainActivity : ComponentActivity() {
                 libraryMessage = "Playback service could not connect. Restart the app and try again."
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun sendAudioEffectsToService() {
+        sendBroadcast(Intent(MusicPlaybackService.ACTION_EQ_CHANGED).setPackage(packageName)
+            .putExtra(MusicPlaybackService.EXTRA_BASS_STRENGTH, bassStrength)
+            .putExtra(MusicPlaybackService.EXTRA_VIRTUALIZER_STRENGTH, virtualizerStrength)
+            .putExtra(MusicPlaybackService.EXTRA_REVERB_PRESET, reverbPreset))
     }
 
     private fun sendEqToService() {
@@ -239,6 +261,8 @@ private fun AuralisApp(
     recentTracks: List<LocalTrack>,
     shuffleEnabled: Boolean, repeatMode: Int, onShuffle: () -> Unit, onRepeat: () -> Unit,
     glassAlpha: Float, glassRadius: Float, onGlassChange: (Float, Float) -> Unit,
+    bassStrength: Float, virtualizerStrength: Float, reverbPreset: Int,
+    onEffectsChange: (Float, Float, Int) -> Unit,
     eqGains: List<Float>, onEqChange: (List<Float>) -> Unit
 ) {
     var selectedTab by remember { mutableStateOf(AuralisTab.HOME) }
@@ -261,7 +285,7 @@ private fun AuralisApp(
                 when (selectedTab) {
                     AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks)
                     AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, onCreatePlaylist, onAddToPlaylist)
-                    AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, onEqChange)
+                    AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, onEqChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
                     AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, onGlassChange)
                 }
             }
@@ -365,16 +389,25 @@ private fun LibraryScreen(
 }
 
 @Composable
-private fun AudioLabScreen(eqGains: List<Float>, onEqChange: (List<Float>) -> Unit) {
+private fun AudioLabScreen(
+    eqGains: List<Float>, onEqChange: (List<Float>) -> Unit,
+    bassStrength: Float, virtualizerStrength: Float, reverbPreset: Int,
+    onEffectsChange: (Float, Float, Int) -> Unit
+) {
     val frequencies = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
+    val reverbs = listOf(
+        "Off" to PresetReverb.PRESET_NONE.toInt(),
+        "Room" to PresetReverb.PRESET_SMALLROOM.toInt(),
+        "Large room" to PresetReverb.PRESET_LARGEROOM.toInt(),
+        "Hall" to PresetReverb.PRESET_MEDIUMHALL.toInt(),
+        "Large hall" to PresetReverb.PRESET_LARGEHALL.toInt(),
+        "Plate" to PresetReverb.PRESET_PLATE.toInt()
+    )
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Audio Lab", color = Color.White, fontSize = 22.sp)
-        Text("System graphic equalizer • saved on this device", color = Color(0xFFD0D9EA), fontSize = 12.sp)
+        Text("Playback-linked Android audio effects • settings saved locally", color = Color(0xFFD0D9EA), fontSize = 12.sp)
         GlassPanel {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("10-band graphic EQ", color = Color.White)
-
-            }
+            Text("Graphic equalizer", color = Color.White)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf("Flat", "Bass", "Vocal", "Treble").forEach { preset ->
                     TextButton(onClick = {
@@ -391,21 +424,39 @@ private fun AudioLabScreen(eqGains: List<Float>, onEqChange: (List<Float>) -> Un
             frequencies.forEachIndexed { index, frequency ->
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text(frequency, color = Color(0xFFB9C5DD), fontSize = 10.sp, modifier = Modifier.width(34.dp))
-                    Slider(
-                        modifier = Modifier.weight(1f),
-                        value = eqGains[index],
+                    Slider(modifier = Modifier.weight(1f), value = eqGains[index],
                         onValueChange = { value -> onEqChange(eqGains.toMutableList().also { it[index] = value }) },
-                        valueRange = -10f..10f
-                    )
+                        valueRange = -10f..10f)
                     Text("${eqGains[index].toInt()} dB", color = Color.White, fontSize = 10.sp, modifier = Modifier.width(42.dp))
                 }
             }
-            Text("Available bands and frequency response depend on the Android device's audio-effect implementation.",
+            Text("Android exposes a device-specific number of EQ bands; these controls are mapped to the available bands.",
                 color = Color(0xFFB9C5DD), fontSize = 11.sp)
         }
         GlassPanel {
-            Text("Parametric EQ & studio effects", color = Color.White)
-            Text("Per-band frequency, Q, filter types, reverb and compression are not yet implemented. This panel stays marked as planned until a dedicated DSP chain is integrated.",
+            Text("Bass boost", color = Color.White)
+            Slider(value = bassStrength, onValueChange = { onEffectsChange(it, virtualizerStrength, reverbPreset) }, valueRange = 0f..1f)
+            Text("${(bassStrength * 100).toInt()}%", color = Color(0xFFB9C5DD), fontSize = 11.sp)
+        }
+        GlassPanel {
+            Text("Stereo widening", color = Color.White)
+            Slider(value = virtualizerStrength, onValueChange = { onEffectsChange(bassStrength, it, reverbPreset) }, valueRange = 0f..1f)
+            Text("${(virtualizerStrength * 100).toInt()}%", color = Color(0xFFB9C5DD), fontSize = 11.sp)
+        }
+        GlassPanel {
+            Text("Preset reverb", color = Color.White)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                reverbs.forEach { (label, value) ->
+                    FilterChip(selected = reverbPreset == value,
+                        onClick = { onEffectsChange(bassStrength, virtualizerStrength, value) },
+                        label = { Text(label) })
+                }
+            }
+            Text("These effects use Android's audio-effect engine and depend on device support.", color = Color(0xFFB9C5DD), fontSize = 11.sp)
+        }
+        GlassPanel {
+            Text("Parametric EQ & compressor", color = Color.White)
+            Text("A dedicated parametric DSP chain with editable frequency, Q, filter types and compression remains in development.",
                 color = Color(0xFFB9C5DD), fontSize = 12.sp)
         }
     }

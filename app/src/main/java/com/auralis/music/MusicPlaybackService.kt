@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.audiofx.Equalizer
+import android.media.audiofx.BassBoost
+import android.media.audiofx.Virtualizer
+import android.media.audiofx.PresetReverb
 import android.os.Build
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -14,14 +17,24 @@ import androidx.media3.session.MediaSessionService
 class MusicPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var equalizer: Equalizer? = null
+    private var bassBoost: BassBoost? = null
+    private var virtualizer: Virtualizer? = null
+    private var presetReverb: PresetReverb? = null
+    private var bassStrength = 0f
+    private var virtualizerStrength = 0f
+    private var reverbPreset = PresetReverb.PRESET_NONE.toInt()
     private var activeAudioSessionId: Int = 0
     private var eqGains = FloatArray(10)
 
     private val eqReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val values = intent?.getFloatArrayExtra(EXTRA_EQ_GAINS) ?: return
-            eqGains = values.copyOf()
+            if (intent.hasExtra(EXTRA_EQ_GAINS)) eqGains = values.copyOf()
+            if (intent.hasExtra(EXTRA_BASS_STRENGTH)) bassStrength = intent.getFloatExtra(EXTRA_BASS_STRENGTH, bassStrength)
+            if (intent.hasExtra(EXTRA_VIRTUALIZER_STRENGTH)) virtualizerStrength = intent.getFloatExtra(EXTRA_VIRTUALIZER_STRENGTH, virtualizerStrength)
+            if (intent.hasExtra(EXTRA_REVERB_PRESET)) reverbPreset = intent.getIntExtra(EXTRA_REVERB_PRESET, reverbPreset)
             applyEqualizer()
+            applyEffects()
         }
     }
 
@@ -53,7 +66,11 @@ class MusicPlaybackService : MediaSessionService() {
                 activeAudioSessionId = audioSessionId
                 effect.enabled = true
             }
+            try { bassBoost = BassBoost(0, audioSessionId) } catch (_: Exception) { bassBoost = null }
+            try { virtualizer = Virtualizer(0, audioSessionId) } catch (_: Exception) { virtualizer = null }
+            try { presetReverb = PresetReverb(0, audioSessionId) } catch (_: Exception) { presetReverb = null }
             applyEqualizer()
+            applyEffects()
         } catch (_: Exception) {
             equalizer?.release()
             equalizer = null
@@ -78,6 +95,12 @@ class MusicPlaybackService : MediaSessionService() {
         }
     }
 
+    private fun applyEffects() {
+        try { bassBoost?.let { it.setStrength((bassStrength * 1000f).toInt().coerceIn(0, 1000).toShort()); it.enabled = bassStrength > 0f } } catch (_: Exception) {}
+        try { virtualizer?.let { it.setStrength((virtualizerStrength * 1000f).toInt().coerceIn(0, 1000).toShort()); it.enabled = virtualizerStrength > 0f } } catch (_: Exception) {}
+        try { presetReverb?.let { it.preset = reverbPreset.toShort(); it.enabled = reverbPreset != PresetReverb.PRESET_NONE.toInt() } } catch (_: Exception) {}
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onDestroy() {
@@ -86,6 +109,12 @@ class MusicPlaybackService : MediaSessionService() {
             player.removeListener(playerListener)
             equalizer?.release()
             equalizer = null
+            bassBoost?.release()
+            bassBoost = null
+            virtualizer?.release()
+            virtualizer = null
+            presetReverb?.release()
+            presetReverb = null
             player.release()
             release()
         }
@@ -96,5 +125,8 @@ class MusicPlaybackService : MediaSessionService() {
     companion object {
         const val ACTION_EQ_CHANGED = "com.auralis.music.ACTION_EQ_CHANGED"
         const val EXTRA_EQ_GAINS = "extra_eq_gains"
+        const val EXTRA_BASS_STRENGTH = "extra_bass_strength"
+        const val EXTRA_VIRTUALIZER_STRENGTH = "extra_virtualizer_strength"
+        const val EXTRA_REVERB_PRESET = "extra_reverb_preset"
     }
 }
