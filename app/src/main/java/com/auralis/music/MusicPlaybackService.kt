@@ -13,6 +13,7 @@ import android.media.audiofx.BassBoost
 import android.media.audiofx.Virtualizer
 import android.media.audiofx.PresetReverb
 import android.net.Uri
+import android.util.Base64
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -369,8 +370,31 @@ class MusicPlaybackService : MediaLibraryService() {
                     ).build()
                 }
             }
-            result
+            result + querySavedStreamItems()
         } catch (_: Exception) { emptyList() }
+    }
+
+    private fun querySavedStreamItems(): List<MediaItem> {
+        val stored = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
+            .getStringSet("online_streams", emptySet()) ?: emptySet()
+        return stored.mapNotNull { encoded ->
+            try {
+                val decoded = String(Base64.decode(encoded, Base64.NO_WRAP), Charsets.UTF_8)
+                val parts = decoded.split("\n", limit = 2)
+                if (parts.size != 2) return@mapNotNull null
+                val title = parts[0].trim().take(80)
+                val uri = Uri.parse(parts[1].trim())
+                if (title.isBlank() || uri.scheme != "https" || uri.host.isNullOrBlank()) return@mapNotNull null
+                val hash = kotlin.math.abs(uri.toString().hashCode().toLong())
+                val mediaId = -(if (hash == 0L) 1L else hash)
+                MediaItem.Builder().setMediaId(mediaId.toString()).setUri(uri).setMediaMetadata(
+                    MediaMetadata.Builder().setTitle(title).setArtist("Online stream").setAlbumTitle("Stream")
+                        .setIsBrowsable(false).setIsPlayable(true).build()
+                ).build()
+            } catch (_: Exception) {
+                null
+            }
+        }
     }
 
     override fun onCreate() {
