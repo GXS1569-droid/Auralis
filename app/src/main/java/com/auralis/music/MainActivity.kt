@@ -221,6 +221,8 @@ class MainActivity : ComponentActivity() {
                     onEditTrack = { index, title, artist, album -> saveTrackMetadata(index, title, artist, album) },
                     onPickArtwork = { id -> pickTrackArtwork(id) },
                     onCreatePlaylist = { name -> createPlaylist(name) },
+                    onRenamePlaylist = { oldName, newName -> renamePlaylist(oldName, newName) },
+                    onDeletePlaylist = { name -> deletePlaylist(name) },
                     onAddToPlaylist = { index, name -> addToPlaylist(index, name) },
                     onRemoveFromPlaylist = { index, name -> removeFromPlaylist(index, name) },
                     onAddStream = { title, url -> addStream(title, url) },
@@ -562,6 +564,31 @@ class MainActivity : ComponentActivity() {
         val ids = preferences.getStringSet(key, emptySet())?.toMutableSet() ?: mutableSetOf()
         ids.add(track.id.toString())
         preferences.edit().putStringSet(key, ids).apply()
+        playlistRevision++
+    }
+
+    private fun renamePlaylist(oldName: String, rawNewName: String) {
+        val newName = rawNewName.trim().take(32)
+        if (oldName !in playlistNames || newName.isBlank() ||
+            playlistNames.any { it.equals(newName, ignoreCase = true) && it != oldName } || newName == oldName
+        ) return
+        val ids = preferences.getStringSet("playlist_$oldName", emptySet())?.toSet() ?: emptySet()
+        preferences.edit()
+            .remove("playlist_$oldName")
+            .putStringSet("playlist_$newName", ids)
+            .putStringSet("playlist_names", (playlistNames - oldName + newName).toSet())
+            .apply()
+        playlistNames = (playlistNames - oldName + newName).sorted()
+        playlistRevision++
+    }
+
+    private fun deletePlaylist(name: String) {
+        if (name !in playlistNames) return
+        preferences.edit()
+            .remove("playlist_$name")
+            .putStringSet("playlist_names", (playlistNames - name).toSet())
+            .apply()
+        playlistNames = playlistNames - name
         playlistRevision++
     }
 
@@ -1120,7 +1147,8 @@ private fun LibraryScreen(
     playlistNames: List<String>, playlistContents: Map<String, Set<String>>, favoriteTrackIds: Set<String>, onToggleFavorite: (Long) -> Unit,
     onEditTrack: (Int, String, String, String) -> Unit,
     onPickArtwork: (Long) -> Unit,
-    onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit, onRemoveFromPlaylist: (Int, String) -> Unit,
+    onCreatePlaylist: (String) -> Unit, onRenamePlaylist: (String, String) -> Unit, onDeletePlaylist: (String) -> Unit,
+    onAddToPlaylist: (Int, String) -> Unit, onRemoveFromPlaylist: (Int, String) -> Unit,
     onAddStream: (String, String) -> Boolean
 ) {
     var query by remember { mutableStateOf("") }
