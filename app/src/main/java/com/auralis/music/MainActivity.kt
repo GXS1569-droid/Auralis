@@ -100,7 +100,9 @@ class MainActivity : ComponentActivity() {
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { shuffleEnabled = shuffleModeEnabled }
         override fun onRepeatModeChanged(repeatModeValue: Int) { repeatMode = repeatModeValue }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            currentTrack = mediaItem?.mediaId?.toLongOrNull()?.let { id -> tracks.firstOrNull { it.id == id } }
+            val track = mediaItem?.mediaId?.toLongOrNull()?.let { id -> tracks.firstOrNull { it.id == id } }
+            currentTrack = track
+            track?.let { recordRecentTrack(it) }
         }
     }
 
@@ -324,6 +326,12 @@ class MainActivity : ComponentActivity() {
         playlistRevision++
     }
 
+    private fun recordRecentTrack(track: LocalTrack) {
+        val id = track.id.toString()
+        recentTrackIds = LibraryLogic.updatedRecentIds(id, recentTrackIds)
+        preferences.edit().putString("recent_track_ids", recentTrackIds.joinToString(",")).apply()
+    }
+
     private fun playTrack(index: Int, playlist: String? = null) {
         val player = controller ?: return
         val selectedTrack = tracks.getOrNull(index) ?: return
@@ -338,9 +346,7 @@ class MainActivity : ComponentActivity() {
                 MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album).setArtworkUri(track.artworkUri).build()
             ).build()
         }
-        val trackId = tracks[index].id.toString()
-        recentTrackIds = LibraryLogic.updatedRecentIds(trackId, recentTrackIds)
-        preferences.edit().putString("recent_track_ids", recentTrackIds.joinToString(",")).apply()
+        recordRecentTrack(selectedTrack)
         player.setMediaItems(items, queueIndex, 0L)
         player.prepare()
         player.play()
