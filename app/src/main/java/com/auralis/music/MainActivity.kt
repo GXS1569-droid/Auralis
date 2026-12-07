@@ -209,7 +209,7 @@ class MainActivity : ComponentActivity() {
                     shuffleEnabled = shuffleEnabled,
                     repeatMode = repeatMode,
                     onShuffle = { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } },
-                    onRepeat = { controller?.let { it.repeatMode = if (it.repeatMode == Player.REPEAT_MODE_OFF) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF } },
+                    onRepeat = { controller?.let { it.repeatMode = when (it.repeatMode) { Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL; Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF } } },
                     glassAlpha = glassAlpha,
                     glassRadius = glassRadius,
                     panelSpacing = panelSpacing,
@@ -631,7 +631,7 @@ private fun PlayerScreen(
                 Text(if (isPlaying) "Ⅱ" else "▶", color = Color(0xFF080B14), fontSize = 24.sp)
             }
             TextButton(onClick = onNext) { Text("NEXT", color = Color.White) }
-            TextButton(onClick = onRepeat) { Text(if (repeatMode == Player.REPEAT_MODE_ALL) "REPEAT ALL" else "REPEAT", color = Color(0xFF8DEBFF)) }
+            TextButton(onClick = onRepeat) { Text(when (repeatMode) { Player.REPEAT_MODE_ALL -> "REPEAT ALL"; Player.REPEAT_MODE_ONE -> "REPEAT ONE"; else -> "REPEAT OFF" }, color = Color(0xFF8DEBFF)) }
         }
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -895,7 +895,7 @@ private fun AuralisApp(
                             contentAlignment = androidx.compose.ui.Alignment.Center
                         ) { Text(if (isPlaying) "Ⅱ" else "▶", color = Color(0xFF090C16), fontSize = 19.sp) }
                         TextButton(onClick = onNext) { Text("▶Ⅱ", color = Color.White, fontSize = 17.sp) }
-                        TextButton(onClick = onRepeat) { Text(if (repeatMode == Player.REPEAT_MODE_ALL) "REPEAT ALL" else "REPEAT", color = if (repeatMode == Player.REPEAT_MODE_ALL) Color(0xFF83E8F3) else Color(0xFF9BA6BE), fontSize = 9.sp) }
+                        TextButton(onClick = onRepeat) { Text(when (repeatMode) { Player.REPEAT_MODE_ALL -> "REPEAT ALL"; Player.REPEAT_MODE_ONE -> "REPEAT ONE"; else -> "REPEAT OFF" }, color = if (repeatMode == Player.REPEAT_MODE_OFF) Color(0xFF9BA6BE) else Color(0xFF83E8F3), fontSize = 9.sp) }
                     }
                 }
             }
