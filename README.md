@@ -7,33 +7,31 @@ A customizable Android music player with a glass-inspired interface.
 - Kotlin and Jetpack Compose Android app (minimum SDK 26).
 - Home, Library, Audio Lab and Customize sections.
 - Local audio discovery through Android MediaStore with runtime permission handling.
-- AndroidX Media3 ExoPlayer playback through a MediaSessionService.
-- Previous, play/pause and next controls for the loaded local queue.
-- Device audio-session graphic EQ integration through Android's Equalizer effect, with ten UI controls, presets and locally persisted gain settings. The number of effective bands and supported range are device-dependent.
+- Media3 ExoPlayer playback hosted by a MediaSessionService.
+- Previous, play/pause, next, shuffle and repeat controls.
+- Local album-art loading and media metadata for the player and media session.
+- Library search across track, artist and album names.
+- Persistent playlists: create, add tracks, browse playlist contents and play a playlist queue.
+- Recently played history stored locally.
+- Device audio-session graphic EQ integration through Android's Equalizer effect, with presets and saved gain settings.
+- Live glass opacity and corner-radius customization saved on the device.
+- Unit tests for playlist queue ordering and recent-history behavior.
 
-## In progress
+## Known limitations / remaining work
 
-- More robust playback queue, search, playlists and recently played history.
-- Adaptive album-art colors and a richer Now Playing screen.
-- Persistent, live customization controls and layout editing.
-- A dedicated DSP pipeline for parametric filters, reverb and compression.
-- Authorized online provider integrations.
+- Android's Equalizer is device-provided; supported band counts and frequency centers vary. The ten UI controls are mapped to the available device bands and are not a custom DSP engine.
+- Parametric EQ, filter types, reverb and compression require a dedicated DSP pipeline and are not implemented.
+- Adaptive colors sampled from album art, a more complete Now Playing experience, and advanced layout/widget editing remain in progress.
+- Online music integrations require authorized provider APIs, credentials and compliance with provider playback terms. No protected stream scraping or DRM bypass is included.
 
-The current graphic EQ uses the Android device's audio-effect implementation. It is not a custom 10-band DSP engine, and some devices may expose a different band count or may not support the effect. Parametric EQ, reverb and compression are not implemented yet.
+## Build and verification
 
-Online music services must be integrated through authorized APIs and in accordance with their playback terms. The app does not scrape protected streams or bypass provider restrictions.
-
-## Build requirements
-
-- Android Studio with Android SDK 35
-- JDK 17
+- Android Studio, Android SDK 35, JDK 17
 - Gradle 8.9 with Android Gradle Plugin 8.7.3
 
-Open the repository root in Android Studio, sync Gradle, then run the app on a device or emulator.
-
-GitHub Actions assembles a debug APK on pushes and pull requests. CI verifies compilation; real-device playback and audio-effect behavior still require device testing.
+The GitHub Actions workflow is manual-only while development continues. It runs unit tests and assembles a debug APK when explicitly started after the feature work is ready. A successful CI build does not replace real-device testing for background playback, notifications or audio effects.
 
 ## Project structure
 
 - `app/` — Android application source
-- `.github/workflows/android-build.yml` — automated debug build
+- `.github/workflows/android-build.yml` — manual test and debug-build workflow

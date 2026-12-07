@@ -1,0 +1,33 @@
+package com.auralis.music
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class LibraryLogicTest {
+    @Test
+    fun recentTrackMovesToFrontAndIsDeduplicated() {
+        assertEquals(listOf("c", "a", "b"), LibraryLogic.updatedRecentIds("c", listOf("a", "b", "c")))
+    }
+
+    @Test
+    fun recentHistoryIsLimited() {
+        assertEquals(listOf("new", "a", "b"), LibraryLogic.updatedRecentIds("new", listOf("a", "b", "c"), 3))
+    }
+
+    @Test
+    fun playlistQueueFollowsLibraryOrder() {
+        assertEquals(listOf("track-1", "track-3"),
+            LibraryLogic.playlistQueue(listOf("track-1", "track-2", "track-3"), setOf("track-3", "track-1")))
+    }
+
+    @Test
+    fun playlistQueueIgnoresIdsNotInLibrary() {
+        assertEquals(listOf("track-2"),
+            LibraryLogic.playlistQueue(listOf("track-1", "track-2"), setOf("track-2", "missing")))
+    }
+
+    @Test
+    fun emptyPlaylistProducesEmptyQueue() {
+        assertEquals(emptyList<String>(), LibraryLogic.playlistQueue(listOf("a", "b"), emptySet()))
+    }
+}

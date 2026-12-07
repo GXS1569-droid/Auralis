@@ -201,9 +201,10 @@ class MainActivity : ComponentActivity() {
     private fun playTrack(index: Int, playlist: String? = null) {
         val player = controller ?: return
         val selectedTrack = tracks.getOrNull(index) ?: return
-        val queueTracks = if (playlist.isNullOrBlank()) tracks.toList() else tracks.filter { track ->
-            playlistContents[playlist]?.contains(track.id.toString()) == true
-        }
+        val queueIds = if (playlist.isNullOrBlank()) tracks.map { it.id.toString() }
+            else LibraryLogic.playlistQueue(tracks.map { it.id.toString() }, playlistContents[playlist] ?: emptySet())
+        val queueIdSet = queueIds.toSet()
+        val queueTracks = tracks.filter { it.id.toString() in queueIdSet }
         val queueIndex = queueTracks.indexOfFirst { it.id == selectedTrack.id }
         if (queueIndex < 0) return
         val items = queueTracks.map { track ->
@@ -212,7 +213,7 @@ class MainActivity : ComponentActivity() {
             ).build()
         }
         val trackId = tracks[index].id.toString()
-        recentTrackIds = (listOf(trackId) + recentTrackIds.filterNot { it == trackId }).take(30)
+        recentTrackIds = LibraryLogic.updatedRecentIds(trackId, recentTrackIds)
         preferences.edit().putString("recent_track_ids", recentTrackIds.joinToString(",")).apply()
         player.setMediaItems(items, queueIndex, 0L)
         player.prepare()
