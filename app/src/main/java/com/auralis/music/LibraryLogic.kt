@@ -95,6 +95,15 @@ internal object LibraryLogic {
             .toList()
     }
 
+    fun orderedAvailableIds(requestedIds: List<String>, availableIds: Set<String>, limit: Int = Int.MAX_VALUE): List<String> {
+        if (limit <= 0) return emptyList()
+        return requestedIds.asSequence()
+            .filter { it.isNotBlank() && it in availableIds }
+            .distinct()
+            .take(limit)
+            .toList()
+    }
+
     fun playlistQueue(libraryIds: List<String>, playlistIds: Set<String>): List<String> =
         libraryIds.filter { it in playlistIds }
 
