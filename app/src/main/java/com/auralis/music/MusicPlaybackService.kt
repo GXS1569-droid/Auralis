@@ -22,6 +22,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -167,6 +168,20 @@ class MusicPlaybackService : MediaLibraryService() {
                         .putExtra(EXTRA_VISUALIZER_LEVELS, FloatArray(ParametricEqAudioProcessor.VISUALIZER_BANDS))
                 )
             }
+        }
+
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            // Persist queue additions/removals immediately, not only on the periodic checkpoint.
+            persistPlaybackState()
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int
+        ) {
+            // A seek can otherwise be lost if Android stops the service before the next checkpoint.
+            persistPlaybackState()
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -549,6 +564,7 @@ class MusicPlaybackService : MediaLibraryService() {
                 }
             } catch (_: Exception) {}
             val result = mutableListOf<MediaItem>()
+            val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
             contentResolver.query(
                 android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                 projection,
@@ -569,7 +585,6 @@ class MusicPlaybackService : MediaLibraryService() {
                     val defaultTitle = cursor.getString(titleColumn)?.takeIf(String::isNotBlank) ?: "Unknown title"
                     val defaultArtist = cursor.getString(artistColumn)?.takeUnless { it.isNullOrBlank() || it == "<unknown>" } ?: "Unknown artist"
                     val defaultAlbum = cursor.getString(albumColumn)?.takeIf(String::isNotBlank) ?: "Unknown album"
-                    val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
                     val title = preferences.getString("track_title_$id", defaultTitle) ?: defaultTitle
                     val artist = preferences.getString("track_artist_$id", defaultArtist) ?: defaultArtist
                     val album = preferences.getString("track_album_$id", defaultAlbum) ?: defaultAlbum
