@@ -26,6 +26,7 @@ class MusicPlaybackService : MediaSessionService() {
     private var activeAudioSessionId: Int = 0
     private val parametricEq = ParametricEqAudioProcessor()
     private var eqGains = FloatArray(12)
+    private var eqFrequencies = floatArrayOf(31.5f, 63f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 6000f, 8000f, 12000f, 16000f)
     private var eqQs = FloatArray(12) { 1f }
     private var eqTypes = Array(12) { ParametricEqAudioProcessor.TYPE_PEAKING }
     private var eqEnabled = BooleanArray(12) { true }
@@ -37,10 +38,11 @@ class MusicPlaybackService : MediaSessionService() {
             val values = message.getFloatArrayExtra(EXTRA_EQ_GAINS)
             if (values != null) eqGains = values.copyOf()
             message.getFloatArrayExtra(EXTRA_EQ_QS)?.let { eqQs = it.copyOf() }
+            message.getFloatArrayExtra(EXTRA_EQ_FREQUENCIES)?.let { eqFrequencies = it.copyOf() }
             message.getStringArrayExtra(EXTRA_EQ_TYPES)?.let { eqTypes = it }
             message.getBooleanArrayExtra(EXTRA_EQ_ENABLED)?.let { eqEnabled = it }
             if (message.hasExtra(EXTRA_COMPRESSOR_STRENGTH)) compressorStrength = message.getFloatExtra(EXTRA_COMPRESSOR_STRENGTH, compressorStrength)
-            parametricEq.setParameters(eqGains, eqQs, eqTypes, eqEnabled, compressorStrength)
+            parametricEq.setParameters(eqGains, eqQs, eqTypes, eqEnabled, compressorStrength, eqFrequencies)
             if (message.hasExtra(EXTRA_BASS_STRENGTH)) bassStrength = message.getFloatExtra(EXTRA_BASS_STRENGTH, bassStrength)
             if (message.hasExtra(EXTRA_VIRTUALIZER_STRENGTH)) virtualizerStrength = message.getFloatExtra(EXTRA_VIRTUALIZER_STRENGTH, virtualizerStrength)
             if (message.hasExtra(EXTRA_REVERB_PRESET)) reverbPreset = message.getIntExtra(EXTRA_REVERB_PRESET, reverbPreset)
@@ -112,6 +114,7 @@ class MusicPlaybackService : MediaSessionService() {
         const val ACTION_EQ_CHANGED = "com.auralis.music.ACTION_EQ_CHANGED"
         const val EXTRA_EQ_GAINS = "extra_eq_gains"
         const val EXTRA_EQ_QS = "extra_eq_qs"
+        const val EXTRA_EQ_FREQUENCIES = "extra_eq_frequencies"
         const val EXTRA_EQ_TYPES = "extra_eq_types"
         const val EXTRA_EQ_ENABLED = "extra_eq_enabled"
         const val EXTRA_COMPRESSOR_STRENGTH = "extra_compressor_strength"

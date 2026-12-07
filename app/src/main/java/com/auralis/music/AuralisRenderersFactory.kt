@@ -19,6 +19,7 @@ class AuralisRenderersFactory(
     ): AudioSink {
         return DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(false)
+            .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
             .setAudioProcessors(arrayOf<AudioProcessor>(parametricEq))
             .build()
     }

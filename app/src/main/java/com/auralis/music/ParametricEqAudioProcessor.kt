@@ -15,7 +15,8 @@ import kotlin.math.roundToInt
 /** Twelve-band PCM parametric EQ with per-band gain, Q, filter type and bypass. */
 @androidx.media3.common.util.UnstableApi
 class ParametricEqAudioProcessor : BaseAudioProcessor() {
-    private val frequencies = floatArrayOf(31.5f, 63f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 6000f, 8000f, 12000f, 16000f)
+    private val defaultFrequencies = floatArrayOf(31.5f, 63f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 6000f, 8000f, 12000f, 16000f)
+    private var frequenciesHz = defaultFrequencies.copyOf()
     private var gainsDb = FloatArray(12)
     private var qValues = FloatArray(12) { 1f }
     private var filterTypes = Array(12) { TYPE_PEAKING }
@@ -30,12 +31,13 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
     private var filters: Array<Array<Biquad>> = emptyArray()
 
     @Synchronized
-    fun setParameters(gains: FloatArray, qs: FloatArray, types: Array<String>, enabled: BooleanArray, compressor: Float = compressorStrength) {
+    fun setParameters(gains: FloatArray, qs: FloatArray, types: Array<String>, enabled: BooleanArray, compressor: Float = compressorStrength, frequencies: FloatArray = frequenciesHz) {
         gainsDb = FloatArray(12) { gains.getOrElse(it) { 0f }.coerceIn(-12f, 12f) }
         qValues = FloatArray(12) { qs.getOrElse(it) { 1f }.coerceIn(0.2f, 10f) }
         filterTypes = Array(12) { types.getOrElse(it) { TYPE_PEAKING }.takeIf { type -> type in TYPES } ?: TYPE_PEAKING }
         enabledBands = BooleanArray(12) { enabled.getOrElse(it) { true } }
         compressorStrength = compressor.coerceIn(0f, 1f)
+        frequenciesHz = FloatArray(12) { frequencies.getOrElse(it) { defaultFrequencies[it] }.coerceIn(20f, 20000f) }
         rebuildFilters()
     }
 
@@ -86,12 +88,17 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
     private fun rebuildFilters() {
         if (sampleRate <= 0 || channelCount <= 0) return
         filters = Array(12) { band ->
-            val safeFrequency = frequencies[band].coerceAtMost(sampleRate * 0.45f)
+            val safeFrequency = frequenciesHz[band].coerceAtMost(sampleRate * 0.45f)
             Array(channelCount) {
                 if (enabledBands[band]) Biquad.create(sampleRate.toFloat(), safeFrequency, gainsDb[band], qValues[band], filterTypes[band])
                 else Biquad.IDENTITY
             }
         }
+    }
+
+    override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
+        envelope.fill(0f)
+        rebuildFilters()
     }
 
     @Synchronized
