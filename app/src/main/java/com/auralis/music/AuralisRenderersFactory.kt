@@ -9,7 +9,7 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 @UnstableApi
 class AuralisRenderersFactory(
     context: Context,
-    private val graphicEq: GraphicEqAudioProcessor
+    private val parametricEq: ParametricEqAudioProcessor
 ) : DefaultRenderersFactory(context) {
     override fun buildAudioSink(
         context: Context,
@@ -18,7 +18,7 @@ class AuralisRenderersFactory(
     ): AudioSink {
         return DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(false)
-            .setAudioProcessors(arrayOf(graphicEq))
+            .setAudioProcessors(arrayOf(parametricEq))
             .build()
     }
 }

@@ -24,18 +24,24 @@ class MusicPlaybackService : MediaSessionService() {
     private var virtualizerStrength = 0f
     private var reverbPreset = PresetReverb.PRESET_NONE.toInt()
     private var activeAudioSessionId: Int = 0
-    private val graphicEq = GraphicEqAudioProcessor()
+    private val parametricEq = ParametricEqAudioProcessor()
     private var eqGains = FloatArray(12)
+    private var eqQs = FloatArray(12) { 1f }
+    private var eqTypes = Array(12) { ParametricEqAudioProcessor.TYPE_PEAKING }
+    private var eqEnabled = BooleanArray(12) { true }
 
     private val eqReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val message = intent ?: return
             val values = message.getFloatArrayExtra(EXTRA_EQ_GAINS)
-            if (values != null) { eqGains = values.copyOf(); graphicEq.setGains(eqGains) }
+            if (values != null) eqGains = values.copyOf()
+            message.getFloatArrayExtra(EXTRA_EQ_QS)?.let { eqQs = it.copyOf() }
+            message.getStringArrayExtra(EXTRA_EQ_TYPES)?.let { eqTypes = it }
+            message.getBooleanArrayExtra(EXTRA_EQ_ENABLED)?.let { eqEnabled = it }
+            parametricEq.setParameters(eqGains, eqQs, eqTypes, eqEnabled)
             if (message.hasExtra(EXTRA_BASS_STRENGTH)) bassStrength = message.getFloatExtra(EXTRA_BASS_STRENGTH, bassStrength)
             if (message.hasExtra(EXTRA_VIRTUALIZER_STRENGTH)) virtualizerStrength = message.getFloatExtra(EXTRA_VIRTUALIZER_STRENGTH, virtualizerStrength)
             if (message.hasExtra(EXTRA_REVERB_PRESET)) reverbPreset = message.getIntExtra(EXTRA_REVERB_PRESET, reverbPreset)
-            applyEqualizer()
             applyEffects()
         }
     }
@@ -48,7 +54,7 @@ class MusicPlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val player = ExoPlayer.Builder(this, AuralisRenderersFactory(this, graphicEq)).build()
+        val player = ExoPlayer.Builder(this, AuralisRenderersFactory(this, parametricEq)).build()
         player.addListener(playerListener)
         mediaSession = MediaSession.Builder(this, player).build()
         val filter = IntentFilter(ACTION_EQ_CHANGED)
@@ -103,6 +109,9 @@ class MusicPlaybackService : MediaSessionService() {
     companion object {
         const val ACTION_EQ_CHANGED = "com.auralis.music.ACTION_EQ_CHANGED"
         const val EXTRA_EQ_GAINS = "extra_eq_gains"
+        const val EXTRA_EQ_QS = "extra_eq_qs"
+        const val EXTRA_EQ_TYPES = "extra_eq_types"
+        const val EXTRA_EQ_ENABLED = "extra_eq_enabled"
         const val EXTRA_BASS_STRENGTH = "extra_bass_strength"
         const val EXTRA_VIRTUALIZER_STRENGTH = "extra_virtualizer_strength"
         const val EXTRA_REVERB_PRESET = "extra_reverb_preset"
