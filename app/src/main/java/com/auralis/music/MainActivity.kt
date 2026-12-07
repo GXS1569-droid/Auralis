@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
                         eqGains = values
                         values.forEachIndexed { index, value -> preferences.edit().putFloat("eq_$index", value).apply() }
                         sendEqToService()
-                sendAudioEffectsToService()
+                        sendAudioEffectsToService()
                     }
                 )
             }
@@ -151,6 +151,7 @@ class MainActivity : ComponentActivity() {
                 repeatMode = controller?.repeatMode ?: Player.REPEAT_MODE_OFF
                 currentTrack = controller?.currentMediaItem?.mediaId?.toLongOrNull()?.let { id -> tracks.firstOrNull { it.id == id } }
                 sendEqToService()
+                sendAudioEffectsToService()
             } catch (_: Exception) {
                 libraryMessage = "Playback service could not connect. Restart the app and try again."
             }
@@ -284,7 +285,7 @@ private fun AuralisApp(
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (selectedTab) {
                     AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks)
-                    AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, onCreatePlaylist, onAddToPlaylist)
+                    AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, onCreatePlaylist, onAddToPlaylist)
                     AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, onEqChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
                     AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, onGlassChange)
                 }
@@ -338,7 +339,7 @@ private fun HomeScreen(currentTrack: LocalTrack?, count: Int, recentTracks: List
 @Composable
 private fun LibraryScreen(
     tracks: List<LocalTrack>, message: String, onScan: () -> Unit, onPlay: (Int, String?) -> Unit,
-    playlistNames: List<String>, onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit
+    playlistNames: List<String>, playlistContents: Map<String, Set<String>>, onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
     var newPlaylist by remember { mutableStateOf("") }
