@@ -48,6 +48,7 @@ import androidx.palette.graphics.Palette
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -69,6 +70,7 @@ class MainActivity : ComponentActivity() {
     private var durationMs by mutableLongStateOf(0L)
     private var shuffleEnabled by mutableStateOf(false)
     private var repeatMode by mutableIntStateOf(Player.REPEAT_MODE_OFF)
+    private var playbackSpeed by mutableFloatStateOf(1f)
     private var libraryMessage by mutableStateOf("Grant audio access to scan this device.")
     private var controller by mutableStateOf<MediaController?>(null)
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -110,6 +112,7 @@ class MainActivity : ComponentActivity() {
         override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { shuffleEnabled = shuffleModeEnabled }
         override fun onRepeatModeChanged(repeatModeValue: Int) { repeatMode = repeatModeValue }
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) { playbackSpeed = playbackParameters.speed }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val track = mediaItem?.mediaId?.toLongOrNull()?.let { id -> tracks.firstOrNull { it.id == id } }
             currentTrack = track
@@ -127,6 +130,7 @@ class MainActivity : ComponentActivity() {
         bassStrength = preferences.getFloat("bass_strength", 0f)
         virtualizerStrength = preferences.getFloat("virtualizer_strength", 0f)
         reverbPreset = preferences.getInt("reverb_preset", PresetReverb.PRESET_NONE.toInt())
+        playbackSpeed = preferences.getFloat("playback_speed", 1f).coerceIn(0.5f, 2f)
         glassAlpha = preferences.getFloat("glass_alpha", 0.10f)
         glassRadius = preferences.getFloat("glass_radius", 22f)
         panelSpacing = preferences.getFloat("panel_spacing", 7f)
@@ -163,6 +167,12 @@ class MainActivity : ComponentActivity() {
                     positionMs = positionMs,
                     durationMs = durationMs,
                     queueTracks = playbackQueue,
+                    playbackSpeed = playbackSpeed,
+                    onPlaybackSpeedChange = { speed ->
+                        playbackSpeed = speed
+                        preferences.edit().putFloat("playback_speed", speed).apply()
+                        controller?.playbackParameters = PlaybackParameters(speed)
+                    },
                     onProgressTick = {
                         val player = controller
                         positionMs = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
@@ -261,6 +271,7 @@ class MainActivity : ComponentActivity() {
                 isPlaying = connectedController.isPlaying
                 shuffleEnabled = connectedController.shuffleModeEnabled
                 repeatMode = connectedController.repeatMode
+                connectedController.playbackParameters = PlaybackParameters(playbackSpeed)
                 currentTrack = connectedController.currentMediaItem?.mediaId?.toLongOrNull()?.let { id ->
                     tracks.firstOrNull { it.id == id }
                 }
@@ -463,7 +474,8 @@ class MainActivity : ComponentActivity() {
 private fun PlayerScreen(
     track: LocalTrack?, isPlaying: Boolean, positionMs: Long, durationMs: Long,
     onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit, onSeek: (Long) -> Unit,
-    queueTracks: List<LocalTrack>, shuffleEnabled: Boolean, repeatMode: Int, onShuffle: () -> Unit, onRepeat: () -> Unit
+    queueTracks: List<LocalTrack>, playbackSpeed: Float, onPlaybackSpeedChange: (Float) -> Unit,
+    shuffleEnabled: Boolean, repeatMode: Int, onShuffle: () -> Unit, onRepeat: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
         Text("NOW PLAYING", color = Color(0xFF8DEBFF), fontSize = 11.sp, letterSpacing = 2.sp)
@@ -485,6 +497,18 @@ private fun PlayerScreen(
             }
             TextButton(onClick = onNext) { Text("NEXT", color = Color.White) }
             TextButton(onClick = onRepeat) { Text(if (repeatMode == Player.REPEAT_MODE_ALL) "REPEAT ALL" else "REPEAT", color = Color(0xFF8DEBFF)) }
+        }
+        Spacer(Modifier.height(18.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text("PLAYBACK SPEED", color = Color(0xFF8DEBFF), fontSize = 11.sp, letterSpacing = 1.5.sp)
+            Spacer(Modifier.weight(1f))
+            Text(String.format(java.util.Locale.US, "%.2fx", playbackSpeed), color = Color.White, fontSize = 12.sp)
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { speed ->
+                FilterChip(selected = playbackSpeed == speed, onClick = { onPlaybackSpeedChange(speed) },
+                    label = { Text(String.format(java.util.Locale.US, "%.2fx", speed)) })
+            }
         }
         Spacer(Modifier.height(24.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -564,7 +588,7 @@ private fun AuralisApp(
     tracks: List<LocalTrack>, currentTrack: LocalTrack?, isPlaying: Boolean, libraryMessage: String,
     onScan: () -> Unit, onPlay: (Int, String?) -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit,
     positionMs: Long, durationMs: Long, onProgressTick: () -> Unit, onSeek: (Long) -> Unit,
-    queueTracks: List<LocalTrack>,
+    queueTracks: List<LocalTrack>, playbackSpeed: Float, onPlaybackSpeedChange: (Float) -> Unit,
     playlistNames: List<String>, playlistContents: Map<String, Set<String>>, onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit, onAddStream: (String, String) -> Boolean,
     recentTracks: List<LocalTrack>,
     shuffleEnabled: Boolean, repeatMode: Int, onShuffle: () -> Unit, onRepeat: () -> Unit,
@@ -648,7 +672,7 @@ private fun AuralisApp(
                     when (selectedTab) {
                         AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard, homeCardOrder)
                         AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, onCreatePlaylist, onAddToPlaylist, onAddStream)
-                        AuralisTab.PLAYER -> PlayerScreen(currentTrack, isPlaying, positionMs, durationMs, onToggle, onNext, onPrevious, onSeek, queueTracks, shuffleEnabled, repeatMode, onShuffle, onRepeat)
+                        AuralisTab.PLAYER -> PlayerScreen(currentTrack, isPlaying, positionMs, durationMs, onToggle, onNext, onPrevious, onSeek, queueTracks, playbackSpeed, onPlaybackSpeedChange, shuffleEnabled, repeatMode, onShuffle, onRepeat)
                         AuralisTab.EQUALIZER -> EqualizerScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, onEqConfigChange)
                         AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, compressorStrength, onCompressorChange, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
                         AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, panelSpacing, showArtworkCard, showRecentCard, homeCardOrder, tabOrder, onGlassChange, onPanelSpacingChange, onCardVisibilityChange, onHomeCardOrderChange, onTabOrderChange)
