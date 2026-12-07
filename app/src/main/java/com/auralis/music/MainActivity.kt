@@ -553,13 +553,12 @@ private fun LibraryScreen(
 
 @Composable
 private fun AudioLabScreen(
-    eqGains: List<Float>, eqQs: List<Float>, eqTypes: List<String>, eqEnabled: List<Boolean>,
+    eqGains: List<Float>, eqFrequencies: List<Float>, eqQs: List<Float>, eqTypes: List<String>, eqEnabled: List<Boolean>,
     compressorStrength: Float, onCompressorChange: (Float) -> Unit,
-    onEqConfigChange: (List<Float>, List<Float>, List<String>, List<Boolean>) -> Unit,
+    onEqConfigChange: (List<Float>, List<Float>, List<Float>, List<String>, List<Boolean>) -> Unit,
     bassStrength: Float, virtualizerStrength: Float, reverbPreset: Int,
     onEffectsChange: (Float, Float, Int) -> Unit
 ) {
-    val frequencies = listOf("31.5", "63", "125", "250", "500", "1k", "2k", "4k", "6k", "8k", "12k", "16k")
     val filterTypes = listOf(
         ParametricEqAudioProcessor.TYPE_PEAKING,
         ParametricEqAudioProcessor.TYPE_LOW_SHELF,
@@ -596,7 +595,7 @@ private fun AudioLabScreen(
             eqGains.indices.forEach { index ->
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Text(frequencies[index], color = Color(0xFFB9C5DD), fontSize = 11.sp, modifier = Modifier.width(40.dp))
+                        Text("${eqFrequencies[index].roundToInt()} Hz", color = Color(0xFFB9C5DD), fontSize = 10.sp, modifier = Modifier.width(58.dp))
                         TextButton(onClick = {
                             val next = (filterTypes.indexOf(eqTypes[index]).coerceAtLeast(0) + 1) % filterTypes.size
                             onEqConfigChange(eqGains, eqFrequencies, eqQs, eqTypes.toMutableList().also { it[index] = filterTypes[next] }, eqEnabled)
@@ -606,6 +605,15 @@ private fun AudioLabScreen(
                             onEqConfigChange(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled.toMutableList().also { it[index] = checked })
                         })
                         Text("On", color = Color.White, fontSize = 10.sp)
+                    }
+                    val frequencyProgress = (ln(eqFrequencies[index] / 20f) / ln(1000f)).coerceIn(0f, 1f)
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text("Freq", color = Color(0xFFB9C5DD), fontSize = 10.sp, modifier = Modifier.width(40.dp))
+                        Slider(modifier = Modifier.weight(1f), value = frequencyProgress,
+                            onValueChange = { progress ->
+                                val updated = eqFrequencies.toMutableList().also { it[index] = (20f * 1000f.pow(progress)).coerceIn(20f, 20000f) }
+                                onEqConfigChange(eqGains, updated, eqQs, eqTypes, eqEnabled)
+                            }, valueRange = 0f..1f)
                     }
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Text("Gain", color = Color(0xFFB9C5DD), fontSize = 10.sp, modifier = Modifier.width(40.dp))
