@@ -255,6 +255,7 @@ class MainActivity : ComponentActivity() {
                         val player = controller
                         positionMs = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
                         durationMs = player?.duration?.takeIf { it > 0L } ?: 0L
+                        refreshMostPlayedTrackIds()
                         if (!isPlaying || positionMs - lastPositionSavedMs >= 10_000L) {
                             preferences.edit().putLong("last_position_ms", positionMs).apply()
                             lastPositionSavedMs = positionMs
@@ -682,11 +683,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshMostPlayedTrackIds() {
-        val ranked = tracks.map { track ->
-            track.id.toString() to preferences.getInt("track_play_count_${track.id}", 0)
-        }.filter { it.second > 0 }
-            .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
-            .map { it.first }
+        val ranked = LibraryLogic.rankedMostPlayedIds(
+            tracks.associate { track ->
+                track.id.toString() to preferences.getInt("track_play_count_${track.id}", 0)
+            }
+        )
         if (ranked != mostPlayedTrackIds) mostPlayedTrackIds = ranked
     }
 
