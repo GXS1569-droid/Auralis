@@ -439,8 +439,10 @@ class MusicPlaybackService : MediaLibraryService() {
                     val libraryItems = queryLibraryItems()
                     val itemsById = libraryItems.associateBy { it.mediaId }
                     val savedQueueIds = preferences.getString("last_queue_ids", "").orEmpty()
-                        .split(",").filter { it.isNotBlank() }
-                    val restoredQueue = savedQueueIds.mapNotNull { itemsById[it] }
+                        .split(",")
+                    // Keep intentional repeated tracks, but discard stale IDs and cap corrupted/legacy queues.
+                    val restoredQueue = LibraryLogic.availableQueueIds(savedQueueIds, itemsById.keys)
+                        .mapNotNull { itemsById[it] }
                     val lastMediaId = preferences.getString("last_media_id", null)
                     val queue = if (restoredQueue.isNotEmpty() && restoredQueue.any { it.mediaId == lastMediaId }) {
                         restoredQueue
