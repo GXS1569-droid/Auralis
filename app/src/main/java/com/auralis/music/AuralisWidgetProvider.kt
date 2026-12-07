@@ -42,6 +42,8 @@ class AuralisWidgetProvider : AppWidgetProvider() {
         val preferences = context.getSharedPreferences("auralis_preferences", Context.MODE_PRIVATE)
         val title = preferences.getString("widget_track_title", null)
         views.setTextViewText(R.id.widget_track, title ?: "Your music, your space")
+        val isPlaying = preferences.getBoolean("widget_is_playing", false)
+        views.setTextViewText(R.id.widget_play, if (isPlaying) "PAUSE" else "PLAY")
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
