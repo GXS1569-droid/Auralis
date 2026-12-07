@@ -287,6 +287,20 @@ class Mp3Id3TagWriterTest {
         assertEquals(0, output.size())
     }
 
+
+    @Test
+    fun rejectsUnknownExistingId3Revision() {
+        val header = byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 4, 1, 0, 0, 0, 0, 0)
+        val output = ByteArrayOutputStream()
+        try {
+            Mp3Id3TagWriter.writeTaggedCopy(ByteArrayInputStream(header), output, "Title", "Artist", "Album")
+            throw AssertionError("Expected unknown ID3 revision to be rejected")
+        } catch (error: IllegalArgumentException) {
+            assertTrue(error.message.orEmpty().contains("Unsupported ID3 version"))
+        }
+        assertEquals(0, output.size())
+    }
+
     private fun decodeSynchsafe(bytes: ByteArray, offset: Int): Int =
         ((bytes[offset].toInt() and 0x7F) shl 21) or
             ((bytes[offset + 1].toInt() and 0x7F) shl 14) or
