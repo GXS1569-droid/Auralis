@@ -422,35 +422,49 @@ class MusicPlaybackService : MediaLibraryService() {
             libraryExecutor.execute {
                 try {
                     val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
-                    if (isForPlayback) {
-                    mediaSession.player.repeatMode = preferences.getInt("repeat_mode", Player.REPEAT_MODE_OFF)
-                        .coerceIn(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL)
-                    mediaSession.player.shuffleModeEnabled = preferences.getBoolean("shuffle_enabled", false)
-                    mediaSession.player.playbackParameters = PlaybackParameters(
-                        preferences.getFloat("playback_speed", 1f).coerceIn(0.5f, 2f)
-                    )
-                }
-                val libraryItems = queryLibraryItems()
-                val itemsById = libraryItems.associateBy { it.mediaId }
-                val savedQueueIds = preferences.getString("last_queue_ids", "").orEmpty()
-                    .split(",").filter { it.isNotBlank() }
-                val restoredQueue = savedQueueIds.mapNotNull { itemsById[it] }
-                val lastMediaId = preferences.getString("last_media_id", null)
-                val queue = if (restoredQueue.isNotEmpty() && restoredQueue.any { it.mediaId == lastMediaId }) {
-                    restoredQueue
-                } else {
-                    listOfNotNull(lastMediaId?.let { itemsById[it] })
-                }
-                val startIndex = queue.indexOfFirst { it.mediaId == lastMediaId }
-                    .takeIf { it >= 0 } ?: preferences.getInt("last_queue_index", 0).coerceIn(0, (queue.size - 1).coerceAtLeast(0))
-                if (queue.isNotEmpty()) {
-                    val safeStartIndex = startIndex.coerceIn(0, queue.lastIndex)
-                    val lastPosition = if (isForPlayback) preferences.getLong("last_position_ms", 0L).coerceAtLeast(0L) else 0L
-                    val resumeItems = if (isForPlayback) queue else listOf(queue[safeStartIndex])
-                    val resumeIndex = if (isForPlayback) safeStartIndex else 0
-                    resultFuture.set(MediaItemsWithStartPosition(resumeItems, resumeIndex, lastPosition))
+                    val libraryItems = queryLibraryItems()
+                    val itemsById = libraryItems.associateBy { it.mediaId }
+                    val savedQueueIds = preferences.getString("last_queue_ids", "").orEmpty()
+                        .split(",").filter { it.isNotBlank() }
+                    val restoredQueue = savedQueueIds.mapNotNull { itemsById[it] }
+                    val lastMediaId = preferences.getString("last_media_id", null)
+                    val queue = if (restoredQueue.isNotEmpty() && restoredQueue.any { it.mediaId == lastMediaId }) {
+                        restoredQueue
                     } else {
+                        listOfNotNull(lastMediaId?.let { itemsById[it] })
+                    }
+                    val startIndex = queue.indexOfFirst { it.mediaId == lastMediaId }
+                        .takeIf { it >= 0 } ?: preferences.getInt("last_queue_index", 0)
+                            .coerceIn(0, (queue.size - 1).coerceAtLeast(0))
+                    if (queue.isEmpty()) {
                         resultFuture.setException(IllegalStateException("No previous track is available to resume."))
+                    } else {
+                        val safeStartIndex = startIndex.coerceIn(0, queue.lastIndex)
+                        val lastPosition = if (isForPlayback) {
+                            preferences.getLong("last_position_ms", 0L).coerceAtLeast(0L)
+                        } else 0L
+                        val resumeItems = if (isForPlayback) queue else listOf(queue[safeStartIndex])
+                        val resumeIndex = if (isForPlayback) safeStartIndex else 0
+                        val resume = MediaItemsWithStartPosition(resumeItems, resumeIndex, lastPosition)
+                        // ExoPlayer is application-looper confined; this callback's library executor
+                        // must not mutate player state directly.
+                        serviceHandler.post {
+                            try {
+                                if (isForPlayback) {
+                                    mediaSession.player.repeatMode = preferences.getInt(
+                                        "repeat_mode", Player.REPEAT_MODE_OFF
+                                    ).coerceIn(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL)
+                                    mediaSession.player.shuffleModeEnabled =
+                                        preferences.getBoolean("shuffle_enabled", false)
+                                    mediaSession.player.playbackParameters = PlaybackParameters(
+                                        preferences.getFloat("playback_speed", 1f).coerceIn(0.5f, 2f)
+                                    )
+                                }
+                                resultFuture.set(resume)
+                            } catch (error: Exception) {
+                                resultFuture.setException(error)
+                            }
+                        }
                     }
                 } catch (error: Exception) {
                     resultFuture.setException(error)
