@@ -1155,6 +1155,9 @@ private fun LibraryScreen(
     var browseMode by remember { mutableStateOf("Songs") }
     var newPlaylist by remember { mutableStateOf("") }
     var selectedPlaylist by remember { mutableStateOf("") }
+    var renamePlaylistTarget by remember { mutableStateOf<String?>(null) }
+    var renamePlaylistValue by remember { mutableStateOf("") }
+    var deletePlaylistTarget by remember { mutableStateOf<String?>(null) }
     var streamTitle by remember { mutableStateOf("") }
     var streamUrl by remember { mutableStateOf("") }
     var streamError by remember { mutableStateOf("") }
@@ -1193,6 +1196,17 @@ private fun LibraryScreen(
                     val size = playlistContents[name]?.size ?: 0
                     FilterChip(selected = selectedPlaylist == name, onClick = { selectedPlaylist = name },
                         label = { Text("$name ($size)") })
+                }
+            }
+            if (activePlaylist != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        renamePlaylistTarget = activePlaylist
+                        renamePlaylistValue = activePlaylist
+                    }) { Text("RENAME PLAYLIST") }
+                    TextButton(onClick = { deletePlaylistTarget = activePlaylist }) {
+                        Text("DELETE PLAYLIST", color = Color(0xFFFFB4AB))
+                    }
                 }
             }
         }
@@ -1280,6 +1294,47 @@ private fun LibraryScreen(
                     }
                 },
                 confirmButton = { TextButton(onClick = { addingTrackIndex = -1 }) { Text("Close") } }
+            )
+        }
+        if (renamePlaylistTarget != null) {
+            AlertDialog(
+                onDismissRequest = { renamePlaylistTarget = null },
+                title = { Text("Rename playlist") },
+                text = {
+                    OutlinedTextField(
+                        value = renamePlaylistValue,
+                        onValueChange = { renamePlaylistValue = it.take(32) },
+                        singleLine = true,
+                        label = { Text("Playlist name") }
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = renamePlaylistValue.isNotBlank() &&
+                            playlistNames.none { it.equals(renamePlaylistValue.trim(), true) && it != renamePlaylistTarget },
+                        onClick = {
+                            renamePlaylistTarget?.let { onRenamePlaylist(it, renamePlaylistValue) }
+                            selectedPlaylist = renamePlaylistValue.trim()
+                            renamePlaylistTarget = null
+                        }
+                    ) { Text("Save") }
+                },
+                dismissButton = { TextButton(onClick = { renamePlaylistTarget = null }) { Text("Cancel") } }
+            )
+        }
+        if (deletePlaylistTarget != null) {
+            AlertDialog(
+                onDismissRequest = { deletePlaylistTarget = null },
+                title = { Text("Delete playlist?") },
+                text = { Text("This removes the playlist and its saved list of tracks. Your music files remain untouched.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        deletePlaylistTarget?.let(onDeletePlaylist)
+                        selectedPlaylist = ""
+                        deletePlaylistTarget = null
+                    }) { Text("Delete", color = Color(0xFFFFB4AB)) }
+                },
+                dismissButton = { TextButton(onClick = { deletePlaylistTarget = null }) { Text("Cancel") } }
             )
         }
         if (editingTrackIndex >= 0) {
