@@ -324,6 +324,15 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun playlistNamesAreTrimmedDeduplicatedAndBounded() {
+        assertEquals(
+            listOf("Alpha", "Beta"),
+            LibraryLogic.boundedPlaylistNames(setOf(" Alpha ", "alpha", "Beta", "", "x".repeat(81)))
+        )
+        assertEquals(emptyList<String>(), LibraryLogic.boundedPlaylistNames(setOf("A"), maximumItems = 0))
+    }
+
+    @Test
     fun recentTrackIsMovedToFrontOnlyOnce() {
         assertEquals(listOf("b", "a", "c"), LibraryLogic.updatedRecentIds("b", listOf("a", "b", "c", "b")))
     }
