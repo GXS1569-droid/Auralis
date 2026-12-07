@@ -549,8 +549,22 @@ class MainActivity : ComponentActivity() {
             .putString("track_artist_${track.id}", updated.artist)
             .putString("track_album_${track.id}", updated.album)
             .apply()
-        if (currentTrack?.id == track.id) currentTrack = updated
         if (currentTrack?.id == track.id) {
+            currentTrack = updated
+            controller?.let { player ->
+                val currentItem = player.currentMediaItem
+                if (currentItem?.mediaId == track.id.toString()) {
+                    val metadata = currentItem.mediaMetadata.buildUpon()
+                        .setTitle(updated.title)
+                        .setArtist(updated.artist)
+                        .setAlbumTitle(updated.album)
+                        .build()
+                    player.replaceMediaItem(
+                        player.currentMediaItemIndex,
+                        currentItem.buildUpon().setMediaMetadata(metadata).build()
+                    )
+                }
+            }
             preferences.edit().putString("widget_track_title", updated.title).apply()
             updateAuralisWidgets()
         }
