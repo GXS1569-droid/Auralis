@@ -208,7 +208,8 @@ class MusicPlaybackService : MediaLibraryService() {
             val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
             val playCountKey = "track_play_count_${item.mediaId}"
             val recentIds = preferences.getString("recent_track_ids", "")
-                .orEmpty().split(',').filter(String::isNotBlank)
+                .orEmpty()
+            val recentIds = LibraryLogic.parseBoundedIdList(recentIds, maximumItems = 500, maximumCharacters = 32_768)
             val updatedRecentIds = LibraryLogic.updatedRecentIds(item.mediaId, recentIds)
             preferences.edit()
                 .putInt(playCountKey, (preferences.getInt(playCountKey, 0).toLong() + 1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
@@ -395,9 +396,12 @@ class MusicPlaybackService : MediaLibraryService() {
                 try {
                     val count = queryLibraryItems().count { item ->
                         val metadata = item.mediaMetadata
-                        metadata.title?.toString()?.contains(query, true) == true ||
-                            metadata.artist?.toString()?.contains(query, true) == true ||
-                            metadata.albumTitle?.toString()?.contains(query, true) == true
+                        LibraryLogic.matchesLibraryQuery(
+                            query,
+                            metadata.title?.toString(),
+                            metadata.artist?.toString(),
+                            metadata.albumTitle?.toString()
+                        )
                     }
                     session.notifySearchResultChanged(browser, query, count, params)
                 } catch (_: Exception) {
@@ -441,8 +445,11 @@ class MusicPlaybackService : MediaLibraryService() {
                     val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
                     val libraryItems = queryLibraryItems()
                     val itemsById = libraryItems.associateBy { it.mediaId }
-                    val savedQueueIds = preferences.getString("last_queue_ids", "").orEmpty()
-                        .split(",")
+                    val savedQueueIds = LibraryLogic.parseBoundedIdList(
+                        preferences.getString("last_queue_ids", "").orEmpty(),
+                        maximumItems = 5_000,
+                        maximumCharacters = 320_000
+                    )
                     // Keep intentional repeated tracks, but discard stale IDs and cap corrupted/legacy queues.
                     val restoredQueue = LibraryLogic.availableQueueIds(savedQueueIds, itemsById.keys)
                         .mapNotNull { itemsById[it] }
