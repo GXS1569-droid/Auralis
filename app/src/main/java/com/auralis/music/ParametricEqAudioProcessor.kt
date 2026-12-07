@@ -34,7 +34,7 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
     fun setParameters(gains: FloatArray, qs: FloatArray, types: Array<String>, enabled: BooleanArray, compressor: Float = compressorStrength, frequencies: FloatArray = frequenciesHz) {
         gainsDb = FloatArray(12) { gains.getOrElse(it) { 0f }.coerceIn(-12f, 12f) }
         qValues = FloatArray(12) { qs.getOrElse(it) { 1f }.coerceIn(0.2f, 10f) }
-        filterTypes = Array(12) { types.getOrElse(it) { TYPE_PEAKING }.takeIf { type -> type in TYPES } ?: TYPE_PEAKING }
+        filterTypes = Array(12) { types.getOrElse(it) { ParametricEqAudioProcessor.TYPE_PEAKING }.takeIf { type -> type in TYPES } ?: ParametricEqAudioProcessor.TYPE_PEAKING }
         enabledBands = BooleanArray(12) { enabled.getOrElse(it) { true } }
         compressorStrength = compressor.coerceIn(0f, 1f)
         frequenciesHz = FloatArray(12) { frequencies.getOrElse(it) { defaultFrequencies[it] }.coerceIn(20f, 20000f) }
@@ -116,7 +116,7 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
         const val TYPE_LOW_PASS = "LOW_PASS"
         const val TYPE_BAND_PASS = "BAND_PASS"
         const val TYPE_NOTCH = "NOTCH"
-        val TYPES = setOf(TYPE_PEAKING, TYPE_LOW_SHELF, TYPE_HIGH_SHELF, TYPE_LOW_PASS, TYPE_BAND_PASS, TYPE_NOTCH)
+        val TYPES = setOf(ParametricEqAudioProcessor.TYPE_PEAKING, ParametricEqAudioProcessor.TYPE_LOW_SHELF, ParametricEqAudioProcessor.TYPE_HIGH_SHELF, ParametricEqAudioProcessor.TYPE_LOW_PASS, ParametricEqAudioProcessor.TYPE_BAND_PASS, ParametricEqAudioProcessor.TYPE_NOTCH)
     }
 
     private class Biquad(
@@ -146,14 +146,14 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
                 val a = 10.0.pow(gainDb / 40.0).toFloat()
                 val beta = 2f * sqrt(a.toDouble()).toFloat() * alpha
                 val raw = when (type) {
-                    TYPE_LOW_PASS -> floatArrayOf((1f-c)/2f, 1f-c, (1f-c)/2f, 1f+alpha, -2f*c, 1f-alpha)
-                    TYPE_BAND_PASS -> floatArrayOf(alpha, 0f, -alpha, 1f+alpha, -2f*c, 1f-alpha)
-                    TYPE_NOTCH -> floatArrayOf(1f, -2f*c, 1f, 1f+alpha, -2f*c, 1f-alpha)
-                    TYPE_LOW_SHELF -> floatArrayOf(
+                    ParametricEqAudioProcessor.TYPE_LOW_PASS -> floatArrayOf((1f-c)/2f, 1f-c, (1f-c)/2f, 1f+alpha, -2f*c, 1f-alpha)
+                    ParametricEqAudioProcessor.TYPE_BAND_PASS -> floatArrayOf(alpha, 0f, -alpha, 1f+alpha, -2f*c, 1f-alpha)
+                    ParametricEqAudioProcessor.TYPE_NOTCH -> floatArrayOf(1f, -2f*c, 1f, 1f+alpha, -2f*c, 1f-alpha)
+                    ParametricEqAudioProcessor.TYPE_LOW_SHELF -> floatArrayOf(
                         a*((a+1f)-(a-1f)*c+beta), 2f*a*((a-1f)-(a+1f)*c), a*((a+1f)-(a-1f)*c-beta),
                         (a+1f)+(a-1f)*c+beta, -2f*((a-1f)+(a+1f)*c), (a+1f)+(a-1f)*c-beta
                     )
-                    TYPE_HIGH_SHELF -> floatArrayOf(
+                    ParametricEqAudioProcessor.TYPE_HIGH_SHELF -> floatArrayOf(
                         a*((a+1f)+(a-1f)*c+beta), -2f*a*((a-1f)+(a+1f)*c), a*((a+1f)+(a-1f)*c-beta),
                         (a+1f)-(a-1f)*c+beta, 2f*((a-1f)-(a+1f)*c), (a+1f)-(a-1f)*c-beta
                     )

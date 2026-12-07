@@ -23,7 +23,7 @@ A customizable Android music player with a glass-inspired interface.
 ## Known limitations / remaining work
 
 - The custom parametric EQ processes decoded PCM through Media3. It does not process encoded passthrough/offload paths; the supported playback path and clipping behavior need device testing.
-- A dedicated compressor, advanced reverb algorithms and more extensive DSP metering remain in progress.
+- The PCM compressor currently uses a fixed threshold and adjustable ratio; advanced attack/release, side-chain routing and DSP metering remain in progress.
 - Full drag-and-drop widget editing, navigation rearrangement and broader layout presets remain in progress.
 - Official online music-provider OAuth/API integrations are not connected yet. The current stream feature accepts direct HTTPS audio URLs only; provider catalogues, account sign-in and provider-specific playback require the provider API and credentials.
 - Background playback and audio-effect behavior still need real-device testing across Android versions and audio outputs.
