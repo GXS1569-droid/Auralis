@@ -192,9 +192,23 @@ class MusicPlaybackService : MediaLibraryService() {
                             browsableItem(ARTISTS_ID, "Artists"),
                             browsableItem(GENRES_ID, "Genres"),
                             browsableItem(FOLDERS_ID, "Folders"),
-                            browsableItem(PLAYLISTS_ID, "Playlists")
+                            browsableItem(PLAYLISTS_ID, "Playlists"),
+                            browsableItem(FAVORITES_ID, "Favorites"),
+                            browsableItem(RECENT_ID, "Recently played")
                         )
                         parentId == SONGS_ID -> songs
+                        parentId == FAVORITES_ID -> {
+                            val ids = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
+                                .getStringSet("favorite_track_ids", emptySet()) ?: emptySet()
+                            songs.filter { it.mediaId in ids }
+                        }
+                        parentId == RECENT_ID -> {
+                            val ids = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
+                                .getString("recent_track_ids", "").orEmpty()
+                                .split(",").filter(String::isNotBlank)
+                            val byId = songs.associateBy { it.mediaId }
+                            ids.mapNotNull(byId::get)
+                        }
                         parentId == PLAYLISTS_ID -> {
                             val names = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
                                 .getStringSet("playlist_names", emptySet()) ?: emptySet()
@@ -271,6 +285,8 @@ class MusicPlaybackService : MediaLibraryService() {
                         GENRES_ID -> browsableItem(GENRES_ID, "Genres")
                         FOLDERS_ID -> browsableItem(FOLDERS_ID, "Folders")
                         PLAYLISTS_ID -> browsableItem(PLAYLISTS_ID, "Playlists")
+                        FAVORITES_ID -> browsableItem(FAVORITES_ID, "Favorites")
+                        RECENT_ID -> browsableItem(RECENT_ID, "Recently played")
                         else -> {
                             val songs = queryLibraryItems()
                             when {
@@ -658,6 +674,8 @@ class MusicPlaybackService : MediaLibraryService() {
         private const val GENRES_ID = "auralis_genres"
         private const val FOLDERS_ID = "auralis_folders"
         private const val PLAYLISTS_ID = "auralis_playlists"
+        private const val FAVORITES_ID = "auralis_favorites"
+        private const val RECENT_ID = "auralis_recent"
         private const val FOLDER_PREFIX = "folder:"
         private const val PLAYLIST_PREFIX = "playlist:"
         private const val EXTRA_FOLDER_PATH = "com.auralis.music.extra.FOLDER_PATH"
