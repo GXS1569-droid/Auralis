@@ -15,6 +15,7 @@ import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -286,30 +287,70 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun loadLocalTracks() {
-        val result = mutableListOf<LocalTrack>()
-        val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.ALBUM_ID)
-        contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection,
-            "${MediaStore.Audio.Media.IS_MUSIC} != 0", null,
-            "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC")?.use { cursor ->
-            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-            val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-            val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-            val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-            val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
-            while (cursor.moveToNext()) {
-                val id = cursor.getLong(idCol)
-                result += LocalTrack(id, cursor.getString(titleCol) ?: "Unknown title",
-                    cursor.getString(artistCol)?.takeUnless { it == "<unknown>" } ?: "Unknown artist",
-                    cursor.getString(albumCol) ?: "Unknown album",
-                    cursor.getLong(albumIdCol).takeIf { it > 0 }?.let { Uri.parse("content://media/external/audio/albumart/$it") },
-                    Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString()))
+        libraryMessage = "Scanning music on this device…"
+        lifecycleScope.launch {
+            val (result, scanError) = withContext(Dispatchers.IO) {
+                try {
+                    val tracksFound = mutableListOf<LocalTrack>()
+                    val projection = arrayOf(
+                        MediaStore.Audio.Media._ID,
+                        MediaStore.Audio.Media.TITLE,
+                        MediaStore.Audio.Media.ARTIST,
+                        MediaStore.Audio.Media.ALBUM,
+                        MediaStore.Audio.Media.ALBUM_ID
+                    )
+                    val cursor = contentResolver.query(
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                        projection,
+                        "${MediaStore.Audio.Media.IS_MUSIC} != 0",
+                        null,
+                        "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+                    ) ?: return@withContext Pair(emptyList<LocalTrack>(), "Android could not read the music library. Try scanning again.")
+
+                    cursor.use {
+                        val idCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                        val titleCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+                        val artistCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+                        val albumCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+                        val albumIdCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+                        while (it.moveToNext()) {
+                            val id = it.getLong(idCol)
+                            tracksFound += LocalTrack(
+                                id,
+                                it.getString(titleCol)?.takeIf(String::isNotBlank) ?: "Unknown title",
+                                it.getString(artistCol)?.takeUnless { artist -> artist.isNullOrBlank() || artist == "<unknown>" } ?: "Unknown artist",
+                                it.getString(albumCol)?.takeIf(String::isNotBlank) ?: "Unknown album",
+                                it.getLong(albumIdCol).takeIf { albumId -> albumId > 0 }?.let {
+                                    Uri.parse("content://media/external/audio/albumart/$it")
+                                },
+                                Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString())
+                            )
+                        }
+                    }
+                    Pair(tracksFound, null)
+                } catch (_: SecurityException) {
+                    Pair(emptyList<LocalTrack>(), "Audio access was removed. Allow music access in Android settings, then scan again.")
+                } catch (_: Exception) {
+                    Pair(emptyList<LocalTrack>(), "The music library could not be scanned. Please try again.")
+                }
+            }
+
+            if (scanError != null) {
+                libraryMessage = scanError
+                return@launch
+            }
+            tracks.clear()
+            tracks.addAll(result)
+            tracks.addAll(onlineTracks)
+            libraryMessage = if (result.isEmpty()) {
+                "No music found. Add audio files and scan again."
+            } else {
+                "${result.size} tracks found on this device."
+            }
+            currentTrack = controller?.currentMediaItem?.mediaId?.toLongOrNull()?.let { id ->
+                tracks.firstOrNull { it.id == id }
             }
         }
-        tracks.clear()
-        tracks.addAll(result)
-        tracks.addAll(onlineTracks)
-        libraryMessage = if (result.isEmpty()) "No music found. Add audio files and scan again." else "${result.size} tracks found on this device."
-        currentTrack = controller?.currentMediaItem?.mediaId?.toLongOrNull()?.let { id -> tracks.firstOrNull { it.id == id } }
     }
 
     private fun streamId(url: String): Long {
