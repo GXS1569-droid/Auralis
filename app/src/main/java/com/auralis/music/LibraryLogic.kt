@@ -6,8 +6,17 @@ import java.io.InputStream
 internal data class TimedLyricLine(val timestampMs: Long, val text: String)
 
 internal object LibraryLogic {
-    fun boundedSavedStreams(streams: Set<String>, maximum: Int = 200): Set<String> =
-        streams.sorted().take(maximum.coerceAtLeast(0)).toSet()
+    fun boundedSavedStreams(streams: Set<String>, maximum: Int = 200): Set<String> {
+        if (maximum <= 0) return emptySet()
+        // Keep the lexicographically earliest saved streams without sorting/materializing
+        // a second collection proportional to an unexpectedly large preference set.
+        val bounded = java.util.TreeSet<String>()
+        for (stream in streams) {
+            bounded.add(stream)
+            if (bounded.size > maximum) bounded.pollLast()
+        }
+        return bounded.toSet()
+    }
 
 
     fun readLimitedBytes(input: InputStream, maximumBytes: Int): ByteArray {
