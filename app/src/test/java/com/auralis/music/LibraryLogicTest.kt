@@ -13,6 +13,14 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun nonFiniteFloatPcmSamplesAreSilencedWithoutChangingFiniteSamples() {
+        assertEquals(0f, LibraryLogic.finitePcmSample(Float.NaN), 0f)
+        assertEquals(0f, LibraryLogic.finitePcmSample(Float.POSITIVE_INFINITY), 0f)
+        assertEquals(0f, LibraryLogic.finitePcmSample(Float.NEGATIVE_INFINITY), 0f)
+        assertEquals(0.375f, LibraryLogic.finitePcmSample(0.375f), 0f)
+    }
+
+    @Test
     fun visualizerBucketsCoverTheFullRangeAndStayInBounds() {
         assertEquals(0, LibraryLogic.visualizerBucket(0, 240, 24))
         assertEquals(23, LibraryLogic.visualizerBucket(239, 240, 24))
