@@ -711,6 +711,8 @@ private fun PlayerScreen(
     val upcomingTracks = if (currentQueueIndex >= 0) queueTracks.drop(currentQueueIndex + 1) else queueTracks
     var showFullQueue by remember { mutableStateOf(false) }
     val visibleQueueTracks = if (showFullQueue) upcomingTracks else upcomingTracks.take(8)
+    val timedLyrics = remember(lyricsText) { LibraryLogic.parseTimedLyrics(lyricsText) }
+    val activeLyricIndex = timedLyrics.indexOfLast { it.timestampMs <= positionMs }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
         Text("NOW PLAYING", color = Color(0xFF8DEBFF), fontSize = 11.sp, letterSpacing = 2.sp)
         Spacer(Modifier.height(18.dp))
@@ -756,6 +758,31 @@ private fun PlayerScreen(
         if (lyricsText.isBlank()) {
             Text("Add synced or plain-text lyrics for this track. Lyrics are saved on this device.",
                 color = Color(0xFF9DA9C2), fontSize = 11.sp)
+        } else if (timedLyrics.isNotEmpty()) {
+            GlassPanel {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    timedLyrics.forEachIndexed { index, line ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onSeek(line.timestampMs) }.padding(vertical = 3.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            Text(
+                                formatTime(line.timestampMs),
+                                color = if (index == activeLyricIndex) Color(0xFF8DEBFF) else Color(0xFF77839D),
+                                fontSize = 9.sp,
+                                modifier = Modifier.width(42.dp)
+                            )
+                            Text(
+                                line.text,
+                                color = if (index == activeLyricIndex) Color.White else Color(0xFF9DA9C2),
+                                fontSize = if (index == activeLyricIndex) 15.sp else 13.sp,
+                                fontWeight = if (index == activeLyricIndex) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
         } else {
             GlassPanel {
                 Text(lyricsText, color = Color(0xFFE4EAF5), fontSize = 13.sp)
