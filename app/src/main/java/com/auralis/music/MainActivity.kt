@@ -198,7 +198,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val sleepFinishedFilter = IntentFilter(MusicPlaybackService.ACTION_SLEEP_TIMER_FINISHED)
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(sleepTimerFinishedReceiver, sleepFinishedFilter, RECEIVER_NOT_EXPORTED)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(sleepTimerFinishedReceiver, sleepFinishedFilter, android.content.Context.RECEIVER_NOT_EXPORTED)
         else {
             @Suppress("DEPRECATION")
             registerReceiver(sleepTimerFinishedReceiver, sleepFinishedFilter)
