@@ -61,6 +61,8 @@ class MainActivity : ComponentActivity() {
     private var glassAlpha by mutableFloatStateOf(preferences.getFloat("glass_alpha", 0.10f))
     private var glassRadius by mutableFloatStateOf(preferences.getFloat("glass_radius", 22f))
     private var playlistNames by mutableStateOf(preferences.getStringSet("playlist_names", emptySet())?.toList()?.sorted() ?: emptyList())
+    private var playlistRevision by mutableIntStateOf(0)
+    private val playlistContents: Map<String, Set<String>> get() { playlistRevision; return playlistNames.associateWith { preferences.getStringSet("playlist_$it", emptySet()) ?: emptySet() } }
     private var recentTrackIds by mutableStateOf(preferences.getString("recent_track_ids", "")?.split(",")?.filter { it.isNotBlank() } ?: emptyList())
     private val recentTracks: List<LocalTrack> get() = recentTrackIds.mapNotNull { id -> tracks.firstOrNull { it.id.toString() == id } }
 
@@ -92,6 +94,7 @@ class MainActivity : ComponentActivity() {
                     onScan = { requestAudioAccess() },
                     onPlay = { playTrack(it) },
                     playlistNames = playlistNames,
+                    playlistContents = playlistContents,
                     onCreatePlaylist = { name -> createPlaylist(name) },
                     onAddToPlaylist = { index, name -> addToPlaylist(index, name) },
                     recentTracks = recentTracks,
@@ -182,6 +185,7 @@ class MainActivity : ComponentActivity() {
         if (name.isBlank() || playlistNames.any { it.equals(name, ignoreCase = true) }) return
         playlistNames = (playlistNames + name).sorted()
         preferences.edit().putStringSet("playlist_names", playlistNames.toSet()).apply()
+        playlistRevision++
     }
 
     private fun addToPlaylist(index: Int, name: String) {
@@ -191,6 +195,7 @@ class MainActivity : ComponentActivity() {
         val ids = preferences.getStringSet(key, emptySet())?.toMutableSet() ?: mutableSetOf()
         ids.add(track.id.toString())
         preferences.edit().putStringSet(key, ids).apply()
+        playlistRevision++
     }
 
     private fun playTrack(index: Int) {
@@ -198,7 +203,7 @@ class MainActivity : ComponentActivity() {
         if (index !in tracks.indices) return
         val items = tracks.map { track ->
             MediaItem.Builder().setMediaId(track.id.toString()).setUri(track.uri).setMediaMetadata(
-                MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album).build()
+                MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album).setArtworkUri(track.artworkUri).build()
             ).build()
         }
         val trackId = tracks[index].id.toString()
@@ -224,7 +229,7 @@ private enum class AuralisTab(val label: String) { HOME("Home"), LIBRARY("Librar
 private fun AuralisApp(
     tracks: List<LocalTrack>, currentTrack: LocalTrack?, isPlaying: Boolean, libraryMessage: String,
     onScan: () -> Unit, onPlay: (Int) -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit,
-    playlistNames: List<String>, onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit,
+    playlistNames: List<String>, playlistContents: Map<String, Set<String>>, onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit,
     recentTracks: List<LocalTrack>,
     shuffleEnabled: Boolean, repeatMode: Int, onShuffle: () -> Unit, onRepeat: () -> Unit,
     glassAlpha: Float, glassRadius: Float, onGlassChange: (Float, Float) -> Unit,
@@ -307,9 +312,10 @@ private fun LibraryScreen(
 ) {
     var query by remember { mutableStateOf("") }
     var newPlaylist by remember { mutableStateOf("") }
-    var selectedPlaylist by remember { mutableStateOf(playlistNames.firstOrNull() ?: "") }
+    var selectedPlaylist by remember { mutableStateOf("") }
     val visibleTracks = tracks.mapIndexed { index, track -> index to track }.filter { (_, track) ->
-        query.isBlank() || track.title.contains(query, true) || track.artist.contains(query, true) || track.album.contains(query, true)
+        (query.isBlank() || track.title.contains(query, true) || track.artist.contains(query, true) || track.album.contains(query, true)) &&
+            (selectedPlaylist.isBlank() || playlistContents[selectedPlaylist]?.contains(track.id.toString()) == true)
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Text("Your library", color = Color.White, fontSize = 22.sp)
@@ -320,13 +326,21 @@ private fun LibraryScreen(
         }
         if (playlistNames.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                playlistNames.forEach { name -> FilterChip(selected = selectedPlaylist == name, onClick = { selectedPlaylist = name }, label = { Text(name) }) }
+                FilterChip(selected = selectedPlaylist.isBlank(), onClick = { selectedPlaylist = "" }, label = { Text("All songs") })
+                playlistNames.forEach { name ->
+                    val size = playlistContents[name]?.size ?: 0
+                    FilterChip(selected = selectedPlaylist == name, onClick = { selectedPlaylist = name },
+                        label = { Text("$name ($size)") })
+                }
             }
         }
         Text(message, color = Color(0xFFB9C5DD), fontSize = 12.sp)
         Button(onClick = onScan) { Text("Scan device music") }
         if (tracks.isEmpty()) GlassPanel { Text("Your songs will appear here after scanning.", color = Color.White) }
-        else if (visibleTracks.isEmpty()) Text("No matching tracks.", color = Color(0xFFB9C5DD))
+        else if (visibleTracks.isEmpty()) Text(
+            if (selectedPlaylist.isNotBlank()) "This playlist is empty. Add tracks with + Playlist." else "No matching tracks.",
+            color = Color(0xFFB9C5DD)
+        )
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
             itemsIndexed(visibleTracks, key = { _, pair -> pair.second.id }) { _, pair ->
                 val (originalIndex, track) = pair
