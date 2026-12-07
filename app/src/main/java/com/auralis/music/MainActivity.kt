@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
     private var showArtworkCard by mutableStateOf(preferences.getBoolean("show_artwork_card", true))
     private var showRecentCard by mutableStateOf(preferences.getBoolean("show_recent_card", true))
     private var homeCardOrder by mutableStateOf(preferences.getString("home_card_order", "artwork,recent")!!.split(",").filter { it in setOf("artwork", "recent") }.let { if (it.size == 2) it else listOf("artwork", "recent") })
+    private var tabOrder by mutableStateOf(preferences.getString("tab_order", "HOME,LIBRARY,AUDIO_LAB,CUSTOMIZE")!!.split(",").filter { key -> AuralisTab.entries.any { it.name == key } }.let { if (it.size == AuralisTab.entries.size) it else AuralisTab.entries.map { it.name } })
     private var playlistNames by mutableStateOf(preferences.getStringSet("playlist_names", emptySet())?.toList()?.sorted() ?: emptyList())
     private var playlistRevision by mutableIntStateOf(0)
     private val playlistContents: Map<String, Set<String>> get() { playlistRevision; return playlistNames.associateWith { preferences.getStringSet("playlist_$it", emptySet()) ?: emptySet() } }
@@ -152,6 +153,11 @@ class MainActivity : ComponentActivity() {
                     showArtworkCard = showArtworkCard,
                     showRecentCard = showRecentCard,
                     homeCardOrder = homeCardOrder,
+                    tabOrder = tabOrder,
+                    onTabOrderChange = { order ->
+                        tabOrder = order
+                        preferences.edit().putString("tab_order", order.joinToString(",")).apply()
+                    },
                     onHomeCardOrderChange = { order ->
                         homeCardOrder = order
                         preferences.edit().putString("home_card_order", order.joinToString(",")).apply()
@@ -384,6 +390,7 @@ private fun AuralisApp(
     panelSpacing: Float, onPanelSpacingChange: (Float) -> Unit,
     showArtworkCard: Boolean, showRecentCard: Boolean, onCardVisibilityChange: (Boolean, Boolean) -> Unit,
     homeCardOrder: List<String>, onHomeCardOrderChange: (List<String>) -> Unit,
+    tabOrder: List<String>, onTabOrderChange: (List<String>) -> Unit,
     bassStrength: Float, virtualizerStrength: Float, reverbPreset: Int,
     onEffectsChange: (Float, Float, Int) -> Unit,
     eqGains: List<Float>, eqFrequencies: List<Float>, eqQs: List<Float>, eqTypes: List<String>, eqEnabled: List<Boolean>,
@@ -408,7 +415,7 @@ private fun AuralisApp(
             Text("Your sound. Your space.", color = Color(0xFFB9C5DD), fontSize = 14.sp)
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                AuralisTab.entries.forEach { tab ->
+                tabOrder.mapNotNull { key -> AuralisTab.entries.firstOrNull { it.name == key } }.forEach { tab ->
                     Button(onClick = { selectedTab = tab }, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 8.dp)) {
                         Text(tab.label, fontSize = 10.sp)
                     }
@@ -420,7 +427,7 @@ private fun AuralisApp(
                     AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard, homeCardOrder)
                     AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, onCreatePlaylist, onAddToPlaylist, onAddStream)
                     AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, compressorStrength, onCompressorChange, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
-                    AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, panelSpacing, showArtworkCard, showRecentCard, homeCardOrder, onGlassChange, onPanelSpacingChange, onCardVisibilityChange, onHomeCardOrderChange)
+                    AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, panelSpacing, showArtworkCard, showRecentCard, homeCardOrder, tabOrder, onGlassChange, onPanelSpacingChange, onCardVisibilityChange, onHomeCardOrderChange, onTabOrderChange)
                 }
             }
             GlassPanel {
@@ -665,7 +672,7 @@ private fun AudioLabScreen(
 }
 
 @Composable
-private fun CustomizeScreen(glassAlpha: Float, glassRadius: Float, panelSpacing: Float, showArtworkCard: Boolean, showRecentCard: Boolean, homeCardOrder: List<String>, onChange: (Float, Float) -> Unit, onSpacingChange: (Float) -> Unit, onCardVisibilityChange: (Boolean, Boolean) -> Unit, onHomeCardOrderChange: (List<String>) -> Unit) {
+private fun CustomizeScreen(glassAlpha: Float, glassRadius: Float, panelSpacing: Float, showArtworkCard: Boolean, showRecentCard: Boolean, homeCardOrder: List<String>, tabOrder: List<String>, onChange: (Float, Float) -> Unit, onSpacingChange: (Float) -> Unit, onCardVisibilityChange: (Boolean, Boolean) -> Unit, onHomeCardOrderChange: (List<String>) -> Unit, onTabOrderChange: (List<String>) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Customize", color = Color.White, fontSize = 22.sp)
         GlassPanel {
@@ -702,7 +709,25 @@ private fun CustomizeScreen(glassAlpha: Float, glassRadius: Float, panelSpacing:
                     }) { Text("↓") }
                 }
             }
-            Text("Appearance, section visibility and order are saved on this device.", color = Color(0xFFB9C5DD))
+            Text("Navigation order", color = Color.White)
+            tabOrder.forEachIndexed { index, tab ->
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(AuralisTab.entries.firstOrNull { it.name == tab }?.label ?: tab, color = Color(0xFFB9C5DD), modifier = Modifier.weight(1f))
+                    TextButton(enabled = index > 0, onClick = {
+                        val reordered = tabOrder.toMutableList()
+                        val item = reordered.removeAt(index)
+                        reordered.add(index - 1, item)
+                        onTabOrderChange(reordered)
+                    }) { Text("↑") }
+                    TextButton(enabled = index < tabOrder.lastIndex, onClick = {
+                        val reordered = tabOrder.toMutableList()
+                        val item = reordered.removeAt(index)
+                        reordered.add(index + 1, item)
+                        onTabOrderChange(reordered)
+                    }) { Text("↓") }
+                }
+            }
+            Text("Appearance, section visibility, section order and navigation order are saved on this device.", color = Color(0xFFB9C5DD))
         }
     }
 }
