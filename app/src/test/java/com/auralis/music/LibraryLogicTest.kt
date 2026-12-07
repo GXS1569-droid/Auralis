@@ -133,6 +133,22 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun playbackResumeQueuePreservesRepeatedTracksAndOrderWhileFilteringStaleIds() {
+        assertEquals(
+            listOf("b", "a", "b"),
+            LibraryLogic.availableQueueIds(listOf("b", "missing", "a", "b", ""), setOf("a", "b", "c"))
+        )
+    }
+
+    @Test
+    fun playbackResumeQueueIsBoundedAndHandlesNonPositiveMaximum() {
+        val requested = listOf("a", "b", "a", "c")
+        val available = setOf("a", "b", "c")
+        assertEquals(listOf("a", "b"), LibraryLogic.availableQueueIds(requested, available, 2))
+        assertEquals(emptyList<String>(), LibraryLogic.availableQueueIds(requested, available, 0))
+    }
+
+    @Test
     fun orderedAvailableIdsPreservesOrderAndRemovesUnknownAndDuplicates() {
         assertEquals(
             listOf("b", "a"),
