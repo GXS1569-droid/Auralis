@@ -30,10 +30,13 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
+import java.util.concurrent.Executors
 
 @UnstableApi
 class MusicPlaybackService : MediaLibraryService() {
     private var mediaLibrarySession: MediaLibrarySession? = null
+    private val libraryExecutor = Executors.newSingleThreadExecutor()
     private var bassBoost: BassBoost? = null
     private var virtualizer: Virtualizer? = null
     private var presetReverb: PresetReverb? = null
@@ -105,16 +108,25 @@ class MusicPlaybackService : MediaLibraryService() {
             pageSize: Int,
             params: LibraryParams?
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
-            if (parentId != ROOT_ID) {
-                return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.of(), params))
+            val resultFuture = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+            libraryExecutor.execute {
+                try {
+                    if (parentId != ROOT_ID) {
+                        resultFuture.set(LibraryResult.ofItemList(ImmutableList.of(), params))
+                    } else {
+                        val items = queryLibraryItems()
+                        val safePageSize = pageSize.coerceAtLeast(1)
+                        val start = (page.toLong().coerceAtLeast(0L) * safePageSize)
+                            .coerceAtMost(items.size.toLong()).toInt()
+                        val end = (start + safePageSize).coerceAtMost(items.size)
+                        val pageItems = if (start < end) items.subList(start, end) else emptyList()
+                        resultFuture.set(LibraryResult.ofItemList(ImmutableList.copyOf(pageItems), params))
+                    }
+                } catch (_: Exception) {
+                    resultFuture.set(LibraryResult.ofItemList(ImmutableList.of(), params))
+                }
             }
-            val items = queryLibraryItems()
-            val safePageSize = pageSize.coerceAtLeast(1)
-            val start = (page.toLong().coerceAtLeast(0L) * safePageSize)
-                .coerceAtMost(items.size.toLong()).toInt()
-            val end = (start + safePageSize).coerceAtMost(items.size)
-            val pageItems = if (start < end) items.subList(start, end) else emptyList()
-            return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(pageItems), params))
+            return resultFuture
         }
 
         override fun onGetItem(
@@ -122,9 +134,13 @@ class MusicPlaybackService : MediaLibraryService() {
             browser: MediaSession.ControllerInfo,
             mediaId: String
         ): ListenableFuture<LibraryResult<MediaItem>> {
-            val item = queryLibraryItems().firstOrNull { it.mediaId == mediaId }
-            return if (item != null) Futures.immediateFuture(LibraryResult.ofItem(item, null))
-            else Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
+            val resultFuture = SettableFuture.create<LibraryResult<MediaItem>>()
+            libraryExecutor.execute {
+                val item = queryLibraryItems().firstOrNull { it.mediaId == mediaId }
+                if (item != null) resultFuture.set(LibraryResult.ofItem(item, null))
+                else resultFuture.set(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
+            }
+            return resultFuture
         }
     }
 
@@ -234,6 +250,7 @@ class MusicPlaybackService : MediaLibraryService() {
             release()
         }
         mediaLibrarySession = null
+        libraryExecutor.shutdownNow()
         super.onDestroy()
     }
 
