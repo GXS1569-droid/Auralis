@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
     private var panelSpacing by mutableFloatStateOf(preferences.getFloat("panel_spacing", 7f))
     private var showArtworkCard by mutableStateOf(preferences.getBoolean("show_artwork_card", true))
     private var showRecentCard by mutableStateOf(preferences.getBoolean("show_recent_card", true))
+    private var homeCardOrder by mutableStateOf(preferences.getString("home_card_order", "artwork,recent")!!.split(",").filter { it in setOf("artwork", "recent") }.let { if (it.size == 2) it else listOf("artwork", "recent") })
     private var playlistNames by mutableStateOf(preferences.getStringSet("playlist_names", emptySet())?.toList()?.sorted() ?: emptyList())
     private var playlistRevision by mutableIntStateOf(0)
     private val playlistContents: Map<String, Set<String>> get() { playlistRevision; return playlistNames.associateWith { preferences.getStringSet("playlist_$it", emptySet()) ?: emptySet() } }
@@ -143,6 +144,11 @@ class MainActivity : ComponentActivity() {
                     },
                     showArtworkCard = showArtworkCard,
                     showRecentCard = showRecentCard,
+                    homeCardOrder = homeCardOrder,
+                    onHomeCardOrderChange = { order ->
+                        homeCardOrder = order
+                        preferences.edit().putString("home_card_order", order.joinToString(",")).apply()
+                    },
                     onCardVisibilityChange = { artwork, recent ->
                         showArtworkCard = artwork
                         showRecentCard = recent
@@ -362,6 +368,7 @@ private fun AuralisApp(
     glassAlpha: Float, glassRadius: Float, onGlassChange: (Float, Float) -> Unit,
     panelSpacing: Float, onPanelSpacingChange: (Float) -> Unit,
     showArtworkCard: Boolean, showRecentCard: Boolean, onCardVisibilityChange: (Boolean, Boolean) -> Unit,
+    homeCardOrder: List<String>, onHomeCardOrderChange: (List<String>) -> Unit,
     bassStrength: Float, virtualizerStrength: Float, reverbPreset: Int,
     onEffectsChange: (Float, Float, Int) -> Unit,
     eqGains: List<Float>, eqQs: List<Float>, eqTypes: List<String>, eqEnabled: List<Boolean>,
@@ -395,10 +402,10 @@ private fun AuralisApp(
             Spacer(Modifier.height(14.dp))
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (selectedTab) {
-                    AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard)
+                    AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard, homeCardOrder)
                     AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, onCreatePlaylist, onAddToPlaylist, onAddStream)
                     AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqQs, eqTypes, eqEnabled, compressorStrength, onCompressorChange, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
-                    AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, panelSpacing, showArtworkCard, showRecentCard, onGlassChange, onPanelSpacingChange, onCardVisibilityChange)
+                    AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, panelSpacing, showArtworkCard, showRecentCard, homeCardOrder, onGlassChange, onPanelSpacingChange, onCardVisibilityChange, onHomeCardOrderChange)
                 }
             }
             GlassPanel {
@@ -431,26 +438,30 @@ private fun AuralisApp(
 }
 
 @Composable
-private fun HomeScreen(currentTrack: LocalTrack?, count: Int, recentTracks: List<LocalTrack>, showArtworkCard: Boolean, showRecentCard: Boolean) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun HomeScreen(
+    currentTrack: LocalTrack?, count: Int, recentTracks: List<LocalTrack>,
+    showArtworkCard: Boolean, showRecentCard: Boolean, homeCardOrder: List<String>
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         GlassPanel {
             Text("Welcome to AURALIS", color = Color.White, fontSize = 22.sp)
             Text("An adaptive, glass-inspired listening experience.", color = Color(0xFFD0D9EA))
+            Text("$count tracks and streams available", color = Color(0xFFB9C5DD))
+            Text(currentTrack?.let { "Playing: ${it.title}" } ?: "Open Library to start listening.", color = Color(0xFFB9C5DD))
         }
-        GlassPanel {
-            Text("Your music", color = Color.White, fontSize = 18.sp)
-            Text("$count local tracks available", color = Color(0xFFB9C5DD))
-            Text(currentTrack?.let { "Selected: ${it.title}" } ?: "Open Library to start listening.", color = Color(0xFFB9C5DD))
-            if (showArtworkCard && currentTrack != null) {
-                AlbumArtwork(currentTrack.artworkUri, Modifier.fillMaxWidth().height(190.dp))
-                Text(currentTrack.title, color = Color.White, fontSize = 18.sp)
-                Text(currentTrack.artist, color = Color(0xFFB9C5DD))
+        homeCardOrder.forEach { card ->
+            when (card) {
+                "artwork" -> if (showArtworkCard && currentTrack != null) GlassPanel {
+                    AlbumArtwork(currentTrack.artworkUri, Modifier.fillMaxWidth().height(190.dp))
+                    Text(currentTrack.title, color = Color.White, fontSize = 18.sp)
+                    Text(currentTrack.artist, color = Color(0xFFB9C5DD))
+                }
+                "recent" -> if (showRecentCard) GlassPanel {
+                    Text("Recently played", color = Color.White, fontSize = 18.sp)
+                    if (recentTracks.isEmpty()) Text("Your listening history will appear here.", color = Color(0xFFB9C5DD))
+                    else recentTracks.take(5).forEach { track -> Text("${track.title} • ${track.artist}", color = Color(0xFFB9C5DD), fontSize = 12.sp) }
+                }
             }
-        }
-        if (showRecentCard) GlassPanel {
-            Text("Recently played", color = Color.White, fontSize = 18.sp)
-            if (recentTracks.isEmpty()) Text("Your listening history will appear here.", color = Color(0xFFB9C5DD))
-            else recentTracks.take(5).forEach { track -> Text("${track.title} • ${track.artist}", color = Color(0xFFB9C5DD), fontSize = 12.sp) }
         }
     }
 }
@@ -636,7 +647,7 @@ private fun AudioLabScreen(
 }
 
 @Composable
-private fun CustomizeScreen(glassAlpha: Float, glassRadius: Float, panelSpacing: Float, showArtworkCard: Boolean, showRecentCard: Boolean, onChange: (Float, Float) -> Unit, onSpacingChange: (Float) -> Unit, onCardVisibilityChange: (Boolean, Boolean) -> Unit) {
+private fun CustomizeScreen(glassAlpha: Float, glassRadius: Float, panelSpacing: Float, showArtworkCard: Boolean, showRecentCard: Boolean, homeCardOrder: List<String>, onChange: (Float, Float) -> Unit, onSpacingChange: (Float) -> Unit, onCardVisibilityChange: (Boolean, Boolean) -> Unit, onHomeCardOrderChange: (List<String>) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Customize", color = Color.White, fontSize = 22.sp)
         GlassPanel {
@@ -655,7 +666,25 @@ private fun CustomizeScreen(glassAlpha: Float, glassRadius: Float, panelSpacing:
                 Checkbox(checked = showRecentCard, onCheckedChange = { onCardVisibilityChange(showArtworkCard, it) })
                 Text("Show recently played card", color = Color.White)
             }
-            Text("Appearance and home-card visibility are saved on this device.", color = Color(0xFFB9C5DD))
+            Text("Home section order", color = Color.White)
+            homeCardOrder.forEachIndexed { index, card ->
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(if (card == "artwork") "Album artwork" else "Recently played", color = Color(0xFFB9C5DD), modifier = Modifier.weight(1f))
+                    TextButton(enabled = index > 0, onClick = {
+                        val reordered = homeCardOrder.toMutableList()
+                        val item = reordered.removeAt(index)
+                        reordered.add(index - 1, item)
+                        onHomeCardOrderChange(reordered)
+                    }) { Text("↑") }
+                    TextButton(enabled = index < homeCardOrder.lastIndex, onClick = {
+                        val reordered = homeCardOrder.toMutableList()
+                        val item = reordered.removeAt(index)
+                        reordered.add(index + 1, item)
+                        onHomeCardOrderChange(reordered)
+                    }) { Text("↓") }
+                }
+            }
+            Text("Appearance, section visibility and order are saved on this device.", color = Color(0xFFB9C5DD))
         }
     }
 }
