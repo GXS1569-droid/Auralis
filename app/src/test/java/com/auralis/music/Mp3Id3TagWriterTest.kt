@@ -92,6 +92,27 @@ class Mp3Id3TagWriterTest {
         }
     }
 
+    @Test
+    fun rejectsInvalidSynchsafeSizeHeader() {
+        val header = byteArrayOf(
+            'I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 3, 0, 0,
+            0, 0, 0x80.toByte(), 0
+        )
+
+        try {
+            Mp3Id3TagWriter.writeTaggedCopy(
+                ByteArrayInputStream(header),
+                ByteArrayOutputStream(),
+                "Title",
+                "Artist",
+                "Album"
+            )
+            throw AssertionError("Expected invalid synchsafe size to be rejected")
+        } catch (error: IllegalArgumentException) {
+            assertTrue(error.message.orEmpty().contains("synchsafe"))
+        }
+    }
+
     private fun decodeSynchsafe(bytes: ByteArray, offset: Int): Int =
         ((bytes[offset].toInt() and 0x7F) shl 21) or
             ((bytes[offset + 1].toInt() and 0x7F) shl 14) or
