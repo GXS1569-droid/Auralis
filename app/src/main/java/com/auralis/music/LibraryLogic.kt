@@ -4,7 +4,7 @@ internal data class TimedLyricLine(val timestampMs: Long, val text: String)
 
 internal object LibraryLogic {
     fun parseTimedLyrics(raw: String): List<TimedLyricLine> {
-        val timestamp = Regex("""\\[(\\d{1,2}):(\\d{2})(?:\\.(\\d{1,3}))?]""")
+        val timestamp = Regex("""\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?]""")
         return raw.lineSequence().flatMap { line ->
             val matches = timestamp.findAll(line).toList()
             if (matches.isEmpty()) emptySequence()
@@ -37,5 +37,10 @@ internal object LibraryLogic {
     fun selectedQueue(libraryIds: List<String>, selectedIds: List<String>): List<String> {
         val availableIds = libraryIds.toSet()
         return selectedIds.distinct().filter { it in availableIds }
+    }
+
+    fun removeUpcomingQueueItem(queueIds: List<String>, removeIndex: Int, currentIndex: Int): List<String> {
+        if (removeIndex !in queueIds.indices || removeIndex <= currentIndex) return queueIds
+        return queueIds.filterIndexed { index, _ -> index != removeIndex }
     }
 }
