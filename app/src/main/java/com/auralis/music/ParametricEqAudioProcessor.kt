@@ -95,7 +95,7 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
                 if (isFloatPcm) output.putFloat(value)
                 else output.putShort((value * 32767f).roundToInt().toShort())
             }
-            val bucket = (frame.toLong() * VISUALIZER_BANDS / frameCount).toInt().coerceIn(0, VISUALIZER_BANDS - 1)
+            val bucket = LibraryLogic.visualizerBucket(frame, frameCount, VISUALIZER_BANDS)
             visualizerSums[bucket] += framePower / channelCount
             visualizerCounts[bucket]++
             frame++
