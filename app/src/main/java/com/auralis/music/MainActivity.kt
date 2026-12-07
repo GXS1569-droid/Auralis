@@ -256,6 +256,12 @@ class MainActivity : ComponentActivity() {
                     onSeek = { value -> controller?.seekTo(value) },
                     onNext = { controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() } },
                     onPrevious = { controller?.let { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() } },
+                    onPlayQueueTrack = { index -> controller?.let { player ->
+                        if (index in 0 until player.mediaItemCount) {
+                            player.seekTo(index, 0L)
+                            player.play()
+                        }
+                    } },
                     shuffleEnabled = shuffleEnabled,
                     repeatMode = repeatMode,
                     onShuffle = { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } },
@@ -686,7 +692,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PlayerScreen(
     track: LocalTrack?, isPlaying: Boolean, positionMs: Long, durationMs: Long,
-    onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit, onSeek: (Long) -> Unit,
+    onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit, onSeek: (Long) -> Unit, onPlayQueueTrack: (Int) -> Unit,
     queueTracks: List<LocalTrack>, playbackSpeed: Float, onPlaybackSpeedChange: (Float) -> Unit,
     sleepTimerMinutes: Int, onSleepTimerChange: (Int) -> Unit,
     lyricsText: String, onSaveLyrics: (String) -> Unit,
@@ -788,7 +794,7 @@ private fun PlayerScreen(
         } else {
             upcomingTracks.take(8).forEachIndexed { index, queuedTrack ->
                 GlassPanel {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clickable { onPlayQueueTrack(currentQueueIndex + index + 1) }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         AlbumArtwork(queuedTrack.artworkUri, Modifier.size(42.dp))
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
@@ -853,7 +859,7 @@ private enum class AuralisTab(val label: String) { HOME("Home"), LIBRARY("Librar
 private fun AuralisApp(
     tracks: List<LocalTrack>, currentTrack: LocalTrack?, isPlaying: Boolean, libraryMessage: String,
     onScan: () -> Unit, onPlay: (Int, String?, List<Long>?) -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit,
-    positionMs: Long, durationMs: Long, onProgressTick: () -> Unit, onSeek: (Long) -> Unit,
+    positionMs: Long, durationMs: Long, onProgressTick: () -> Unit, onSeek: (Long) -> Unit, onPlayQueueTrack: (Int) -> Unit,
     queueTracks: List<LocalTrack>, playbackSpeed: Float, onPlaybackSpeedChange: (Float) -> Unit,
     sleepTimerMinutes: Int, onSleepTimerChange: (Int) -> Unit,
     lyricsText: String, onSaveLyrics: (String) -> Unit,
@@ -943,7 +949,7 @@ private fun AuralisApp(
                     when (selectedTab) {
                         AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard, homeCardOrder)
                         AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, favoriteTrackIds, onToggleFavorite, onEditTrack, onPickArtwork, onCreatePlaylist, onAddToPlaylist, onRemoveFromPlaylist, onAddStream)
-                        AuralisTab.PLAYER -> PlayerScreen(currentTrack, isPlaying, positionMs, durationMs, onToggle, onNext, onPrevious, onSeek, queueTracks, playbackSpeed, onPlaybackSpeedChange, sleepTimerMinutes, onSleepTimerChange, lyricsText, onSaveLyrics, shuffleEnabled, repeatMode, onShuffle, onRepeat)
+                        AuralisTab.PLAYER -> PlayerScreen(currentTrack, isPlaying, positionMs, durationMs, onToggle, onNext, onPrevious, onSeek, onPlayQueueTrack, queueTracks, playbackSpeed, onPlaybackSpeedChange, sleepTimerMinutes, onSleepTimerChange, lyricsText, onSaveLyrics, shuffleEnabled, repeatMode, onShuffle, onRepeat)
                         AuralisTab.EQUALIZER -> EqualizerScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, onEqConfigChange)
                         AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, compressorStrength, onCompressorChange, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
                         AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, panelSpacing, showArtworkCard, showRecentCard, homeCardOrder, tabOrder, onGlassChange, onPanelSpacingChange, onCardVisibilityChange, onHomeCardOrderChange, onTabOrderChange)
