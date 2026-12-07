@@ -588,7 +588,7 @@ class MainActivity : ComponentActivity() {
     private fun streamId(url: String): Long = LibraryLogic.streamMediaId(url)
 
     private fun loadSavedStreams() {
-        val stored = preferences.getStringSet("online_streams", emptySet()) ?: emptySet()
+        val stored = LibraryLogic.boundedSavedStreams(preferences.getStringSet("online_streams", emptySet()) ?: emptySet())
         stored.forEach { encoded ->
             try {
                 val decoded = String(Base64.decode(encoded, Base64.NO_WRAP), Charsets.UTF_8)
@@ -610,7 +610,7 @@ class MainActivity : ComponentActivity() {
         val url = rawUrl.trim()
         val uri = try { Uri.parse(url) } catch (_: Exception) { return false }
         if (title.isBlank() || uri.scheme != "https" || uri.host.isNullOrBlank() || url.length > 2048) return false
-        if (onlineTracks.any { it.uri.toString() == url }) return false
+        if (onlineTracks.any { it.uri.toString() == url } || onlineTracks.size >= 200) return false
         val track = LocalTrack(streamId(url), title, "Online stream", "Stream", null, uri)
         onlineTracks.add(track)
         val encoded = Base64.encodeToString("$title\n$url".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
