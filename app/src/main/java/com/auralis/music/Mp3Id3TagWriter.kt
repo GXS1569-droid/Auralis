@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets
 internal object Mp3Id3TagWriter {
     private const val MAX_EXISTING_TAG_SIZE = 256 * 1024 * 1024
     private const val MAX_ARTWORK_SIZE = 16 * 1024 * 1024
+    private const val MAX_TEXT_CHARS = 16 * 1024
     private val PNG_SIGNATURE = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
     fun writeTaggedCopy(
         source: InputStream,
@@ -72,6 +73,7 @@ internal object Mp3Id3TagWriter {
     }
 
     private fun writeTextFrame(output: OutputStream, id: String, value: String) {
+        require(value.length <= MAX_TEXT_CHARS) { "Metadata text must be 16,384 characters or fewer." }
         val text = value.toByteArray(StandardCharsets.UTF_16LE)
         val body = ByteArray(text.size + 3)
         body[0] = 1
