@@ -49,6 +49,49 @@ class Mp3Id3TagWriterTest {
         assertFalse(result.toList().windowed(oldTagBody.size).any { it == oldTagBody.toList() })
     }
 
+    @Test
+    fun rejectsTruncatedExistingId3TagInsteadOfExportingCorruptAudio() {
+        val header = byteArrayOf(
+            'I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 3, 0, 0,
+            0, 0, 0, 8
+        )
+        val output = ByteArrayOutputStream()
+
+        try {
+            Mp3Id3TagWriter.writeTaggedCopy(
+                ByteArrayInputStream(header + byteArrayOf(1, 2, 3)),
+                output,
+                "Title",
+                "Artist",
+                "Album"
+            )
+            throw AssertionError("Expected truncated ID3 input to be rejected")
+        } catch (error: IllegalArgumentException) {
+            assertTrue(error.message.orEmpty().contains("truncated"))
+        }
+    }
+
+    @Test
+    fun rejectsUnsupportedExistingId3Version() {
+        val header = byteArrayOf(
+            'I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 5, 0, 0,
+            0, 0, 0, 0
+        )
+
+        try {
+            Mp3Id3TagWriter.writeTaggedCopy(
+                ByteArrayInputStream(header),
+                ByteArrayOutputStream(),
+                "Title",
+                "Artist",
+                "Album"
+            )
+            throw AssertionError("Expected unsupported ID3 version to be rejected")
+        } catch (error: IllegalArgumentException) {
+            assertTrue(error.message.orEmpty().contains("Unsupported ID3 version"))
+        }
+    }
+
     private fun decodeSynchsafe(bytes: ByteArray, offset: Int): Int =
         ((bytes[offset].toInt() and 0x7F) shl 21) or
             ((bytes[offset + 1].toInt() and 0x7F) shl 14) or
