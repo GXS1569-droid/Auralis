@@ -22,6 +22,9 @@ internal object Mp3Id3TagWriter {
         artworkBytes: ByteArray? = null,
         artworkMimeType: String? = null
     ) {
+        // Validate all metadata/artwork before consuming the source or writing any destination bytes.
+        val frames = buildFrames(title, artist, album, artworkBytes, artworkMimeType)
+        require(frames.size <= 0x0FFFFFFF) { "The generated ID3 tag is too large." }
         val input = if (source is BufferedInputStream) source else BufferedInputStream(source)
         val header = ByteArray(10)
         var headerBytes = 0
@@ -46,7 +49,6 @@ internal object Mp3Id3TagWriter {
             skipFully(input, oldTagSize.toLong())
         }
 
-        val frames = buildFrames(title, artist, album, artworkBytes, artworkMimeType)
         destination.write(byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 3, 0, 0))
         destination.write(encodeSynchsafe(frames.size))
         destination.write(frames)
