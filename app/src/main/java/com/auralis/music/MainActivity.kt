@@ -48,6 +48,7 @@ import com.google.common.util.concurrent.ListenableFuture
 
 private val LocalGlassAlpha = compositionLocalOf { 0.10f }
 private val LocalGlassRadius = compositionLocalOf { 22.dp }
+private val LocalGlassSpacing = compositionLocalOf { 7.dp }
 
 private data class LocalTrack(val id: Long, val title: String, val artist: String, val album: String, val artworkUri: Uri?, val uri: Uri)
 
@@ -69,6 +70,7 @@ class MainActivity : ComponentActivity() {
     private var reverbPreset by mutableIntStateOf(preferences.getInt("reverb_preset", PresetReverb.PRESET_NONE.toInt()))
     private var glassAlpha by mutableFloatStateOf(preferences.getFloat("glass_alpha", 0.10f))
     private var glassRadius by mutableFloatStateOf(preferences.getFloat("glass_radius", 22f))
+    private var panelSpacing by mutableFloatStateOf(preferences.getFloat("panel_spacing", 7f))
     private var showArtworkCard by mutableStateOf(preferences.getBoolean("show_artwork_card", true))
     private var showRecentCard by mutableStateOf(preferences.getBoolean("show_recent_card", true))
     private var playlistNames by mutableStateOf(preferences.getStringSet("playlist_names", emptySet())?.toList()?.sorted() ?: emptyList())
@@ -126,6 +128,11 @@ class MainActivity : ComponentActivity() {
                     onRepeat = { controller?.let { it.repeatMode = if (it.repeatMode == Player.REPEAT_MODE_OFF) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF } },
                     glassAlpha = glassAlpha,
                     glassRadius = glassRadius,
+                    panelSpacing = panelSpacing,
+                    onPanelSpacingChange = { spacing ->
+                        panelSpacing = spacing
+                        preferences.edit().putFloat("panel_spacing", spacing).apply()
+                    },
                     showArtworkCard = showArtworkCard,
                     showRecentCard = showRecentCard,
                     onCardVisibilityChange = { artwork, recent ->
@@ -285,6 +292,7 @@ private fun AuralisApp(
     recentTracks: List<LocalTrack>,
     shuffleEnabled: Boolean, repeatMode: Int, onShuffle: () -> Unit, onRepeat: () -> Unit,
     glassAlpha: Float, glassRadius: Float, onGlassChange: (Float, Float) -> Unit,
+    panelSpacing: Float, onPanelSpacingChange: (Float) -> Unit,
     showArtworkCard: Boolean, showRecentCard: Boolean, onCardVisibilityChange: (Boolean, Boolean) -> Unit,
     bassStrength: Float, virtualizerStrength: Float, reverbPreset: Int,
     onEffectsChange: (Float, Float, Int) -> Unit,
@@ -301,7 +309,7 @@ private fun AuralisApp(
         } else onProgressTick()
     }
     val background = Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.34f), Color(0xFF101522), Color(0xFF241A35)))
-    CompositionLocalProvider(LocalGlassAlpha provides glassAlpha, LocalGlassRadius provides glassRadius.dp) {
+    CompositionLocalProvider(LocalGlassAlpha provides glassAlpha, LocalGlassRadius provides glassRadius.dp, LocalGlassSpacing provides panelSpacing.dp) {
     Surface(Modifier.fillMaxSize(), color = Color(0xFF101522)) {
         Column(Modifier.fillMaxSize().background(background).padding(18.dp)) {
             Text("AURALIS", color = Color.White, fontSize = 28.sp)
@@ -320,7 +328,7 @@ private fun AuralisApp(
                     AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard)
                     AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, onCreatePlaylist, onAddToPlaylist)
                     AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, onEqChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
-                    AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, showArtworkCard, showRecentCard, onGlassChange, onCardVisibilityChange)
+                    AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, panelSpacing, showArtworkCard, showRecentCard, onGlassChange, onPanelSpacingChange, onCardVisibilityChange)
                 }
             }
             GlassPanel {
@@ -505,7 +513,7 @@ private fun AudioLabScreen(
 }
 
 @Composable
-private fun CustomizeScreen(glassAlpha: Float, glassRadius: Float, showArtworkCard: Boolean, showRecentCard: Boolean, onChange: (Float, Float) -> Unit, onCardVisibilityChange: (Boolean, Boolean) -> Unit) {
+private fun CustomizeScreen(glassAlpha: Float, glassRadius: Float, panelSpacing: Float, showArtworkCard: Boolean, showRecentCard: Boolean, onChange: (Float, Float) -> Unit, onSpacingChange: (Float) -> Unit, onCardVisibilityChange: (Boolean, Boolean) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Customize", color = Color.White, fontSize = 22.sp)
         GlassPanel {
@@ -514,6 +522,8 @@ private fun CustomizeScreen(glassAlpha: Float, glassRadius: Float, showArtworkCa
             Slider(value = glassAlpha, onValueChange = { onChange(it, glassRadius) }, valueRange = 0.04f..0.24f)
             Text("Panel corner radius", color = Color(0xFFB9C5DD), fontSize = 12.sp)
             Slider(value = glassRadius, onValueChange = { onChange(glassAlpha, it) }, valueRange = 10f..32f)
+            Text("Panel spacing", color = Color(0xFFB9C5DD), fontSize = 12.sp)
+            Slider(value = panelSpacing, onValueChange = onSpacingChange, valueRange = 2f..16f)
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Checkbox(checked = showArtworkCard, onCheckedChange = { onCardVisibilityChange(it, showRecentCard) })
                 Text("Show album artwork card", color = Color.White)
@@ -568,5 +578,5 @@ private fun AlbumArtwork(uri: Uri?, modifier: Modifier = Modifier, onPalette: ((
 @Composable
 private fun GlassPanel(content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().background(Color.White.copy(alpha = LocalGlassAlpha.current), RoundedCornerShape(LocalGlassRadius.current)).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp), content = { content() })
+        verticalArrangement = Arrangement.spacedBy(LocalGlassSpacing.current), content = { content() })
 }
