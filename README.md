@@ -14,7 +14,7 @@ A customizable Android music player with a glass-inspired interface.
 - User-added HTTPS audio stream URLs, saved locally and played through Media3; HLS sources are supported when the server permits access.
 - Persistent playlists: create, add tracks, browse contents and play a playlist-specific queue.
 - Recently played history stored locally.
-- Playback-linked twelve-band PCM parametric EQ with fixed center frequencies, per-band gain, Q, filter type (peaking, shelves, low-pass, band-pass and notch), bypass and saved presets.
+- Playback-linked twelve-band PCM parametric EQ with editable per-band frequency, gain, Q, filter type (peaking, shelves, low-pass, band-pass and notch), bypass and saved presets.
 - Additional Android bass boost, stereo virtualizer and preset reverb effects, with locally persisted settings.
 - Live glass opacity, corner radius and panel spacing customization.
 - Home-card visibility controls for artwork and recently played sections.
@@ -23,7 +23,6 @@ A customizable Android music player with a glass-inspired interface.
 ## Known limitations / remaining work
 
 - The custom parametric EQ processes decoded PCM through Media3. It does not process encoded passthrough/offload paths; the supported playback path and clipping behavior need device testing.
-- EQ center frequencies are fixed in this version; editable frequency positions and custom band counts remain future work.
 - The PCM compressor currently uses a fixed threshold and adjustable ratio; advanced attack/release, side-chain routing and DSP metering remain in progress.
 - Full drag-and-drop widget editing, navigation rearrangement and broader layout presets remain in progress.
 - Official online music-provider OAuth/API integrations are not connected yet. The current stream feature accepts direct HTTPS audio URLs only; provider catalogues, account sign-in and provider-specific playback require the provider API and credentials.

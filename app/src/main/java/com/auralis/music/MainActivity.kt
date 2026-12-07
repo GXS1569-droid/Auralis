@@ -577,7 +577,7 @@ private fun AudioLabScreen(
     )
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Audio Lab", color = Color.White, fontSize = 22.sp)
-        Text("12-band PCM parametric EQ • gain, Q, filter type and bypass per band", color = Color(0xFFD0D9EA), fontSize = 12.sp)
+        Text("12-band PCM parametric EQ • frequency, gain, Q, filter type and bypass per band", color = Color(0xFFD0D9EA), fontSize = 12.sp)
         GlassPanel {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf("Flat", "Bass", "Vocal", "Treble").forEach { preset ->
