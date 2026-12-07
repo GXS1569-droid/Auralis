@@ -5,6 +5,39 @@ import org.junit.Test
 
 class LibraryLogicTest {
     @Test
+    fun boundedStreamReadMakesProgressWhenBulkReadReturnsZero() {
+        val input = object : java.io.InputStream() {
+            private val bytes = byteArrayOf(10, 20, 30)
+            private var index = 0
+            private var firstBulkRead = true
+            override fun read(): Int =
+                if (index < bytes.size) bytes[index++].toInt() and 0xFF else -1
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                if (firstBulkRead) {
+                    firstBulkRead = false
+                    return 0
+                }
+                if (index >= bytes.size) return -1
+                val count = minOf(length, bytes.size - index)
+                bytes.copyInto(buffer, offset, index, index + count)
+                index += count
+                return count
+            }
+        }
+        assertEquals(listOf<Byte>(10, 20, 30), LibraryLogic.readLimitedBytes(input, 3).toList())
+    }
+
+    @Test
+    fun boundedStreamReadRejectsDataBeyondLimit() {
+        val input = java.io.ByteArrayInputStream(byteArrayOf(1, 2, 3, 4))
+        try {
+            LibraryLogic.readLimitedBytes(input, 3)
+            throw AssertionError("Expected input-size limit to be enforced.")
+        } catch (_: IllegalArgumentException) {
+        }
+    }
+
+    @Test
     fun pcmFrameCountIgnoresIncompleteTrailingFrameBytes() {
         assertEquals(2, LibraryLogic.completePcmFrameCount(19, 8))
         assertEquals(0, LibraryLogic.completePcmFrameCount(7, 8))
