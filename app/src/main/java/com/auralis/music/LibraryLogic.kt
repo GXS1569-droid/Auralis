@@ -122,6 +122,17 @@ internal object LibraryLogic {
             .toSet()
     }
 
+    fun boundedPlaylistNames(values: Set<String>, maximumItems: Int = 100, maximumNameLength: Int = 80): List<String> {
+        if (maximumItems <= 0 || maximumNameLength <= 0) return emptyList()
+        return values.asSequence()
+            .map(String::trim)
+            .filter { it.isNotBlank() && it.length <= maximumNameLength }
+            .distinctBy { it.lowercase() }
+            .sorted()
+            .take(maximumItems)
+            .toList()
+    }
+
     fun parseBoundedIdList(encoded: String, maximumItems: Int = 500, maximumCharacters: Int = 32_768): List<String> {
         if (maximumItems <= 0 || maximumCharacters <= 0 || encoded.isEmpty()) return emptyList()
         return encoded.take(maximumCharacters)
