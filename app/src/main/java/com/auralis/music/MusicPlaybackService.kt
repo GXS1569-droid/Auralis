@@ -757,7 +757,9 @@ class MusicPlaybackService : MediaLibraryService() {
             release()
         }
         mediaLibrarySession = null
-        libraryExecutor.shutdownNow()
+        // Drain already-accepted browser requests so their futures can finish; new submissions
+        // are rejected by submitLibraryTask and completed exceptionally during teardown.
+        libraryExecutor.shutdown()
         super.onDestroy()
     }
 
