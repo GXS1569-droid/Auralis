@@ -496,11 +496,22 @@ class MusicPlaybackService : MediaLibraryService() {
 
     private fun persistPlaybackState(resetPosition: Boolean = false) {
         val player = mediaLibrarySession?.player ?: return
-        val currentId = player.currentMediaItem?.mediaId ?: return
+        val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
+        val currentId = player.currentMediaItem?.mediaId
+        if (currentId.isNullOrBlank() || player.mediaItemCount == 0) {
+            // Do not resurrect an old queue after the user explicitly clears playback.
+            preferences.edit()
+                .remove("last_media_id")
+                .remove("last_queue_ids")
+                .remove("last_queue_index")
+                .remove("last_position_ms")
+                .apply()
+            return
+        }
         val queueIds = (0 until player.mediaItemCount).mapNotNull { index ->
             player.getMediaItemAt(index).mediaId.takeIf { it.isNotBlank() }
         }
-        getSharedPreferences("auralis_preferences", MODE_PRIVATE).edit()
+        preferences.edit()
             .putString("last_media_id", currentId)
             .putString("last_queue_ids", queueIds.joinToString(","))
             .putInt("last_queue_index", player.currentMediaItemIndex.coerceAtLeast(0))
