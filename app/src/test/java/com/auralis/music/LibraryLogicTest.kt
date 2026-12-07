@@ -5,6 +5,15 @@ import org.junit.Test
 
 class LibraryLogicTest {
     @Test
+    fun savedStreamMediaIdsAreStableNegativeAndNonZero() {
+        val url = "https://example.com/audio.mp3"
+        val first = LibraryLogic.streamMediaId(url)
+        assertEquals(first, LibraryLogic.streamMediaId(url))
+        assertEquals(true, first < 0L)
+        assertEquals(-1L, LibraryLogic.streamMediaId(""))
+    }
+
+    @Test
     fun recentTrackMovesToFrontAndIsDeduplicated() {
         assertEquals(listOf("c", "a", "b"), LibraryLogic.updatedRecentIds("c", listOf("a", "b", "c")))
     }
