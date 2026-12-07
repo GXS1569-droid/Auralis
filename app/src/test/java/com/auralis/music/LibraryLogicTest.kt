@@ -21,6 +21,15 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun browserPageSizeIsBoundedForInvalidAndOversizedRequests() {
+        assertEquals(1, LibraryLogic.safeBrowserPageSize(0))
+        assertEquals(1, LibraryLogic.safeBrowserPageSize(-20))
+        assertEquals(500, LibraryLogic.safeBrowserPageSize(Int.MAX_VALUE))
+        assertEquals(40, LibraryLogic.safeBrowserPageSize(40))
+        assertEquals(1, LibraryLogic.safeBrowserPageSize(8, 0))
+    }
+
+    @Test
     fun visualizerBucketsCoverTheFullRangeAndStayInBounds() {
         assertEquals(0, LibraryLogic.visualizerBucket(0, 240, 24))
         assertEquals(23, LibraryLogic.visualizerBucket(239, 240, 24))
