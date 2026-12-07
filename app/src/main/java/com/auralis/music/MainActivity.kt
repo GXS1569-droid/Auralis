@@ -109,6 +109,7 @@ class MainActivity : ComponentActivity() {
     private var playlistRevision by mutableIntStateOf(0)
     private val playlistContents: Map<String, Set<String>> get() { playlistRevision; return playlistNames.associateWith { preferences.getStringSet("playlist_$it", emptySet()) ?: emptySet() } }
     private var recentTrackIds by mutableStateOf(emptyList<String>())
+    private var mostPlayedTrackIds by mutableStateOf(emptyList<String>())
     private val recentTracks: List<LocalTrack> get() = recentTrackIds.mapNotNull { id -> tracks.firstOrNull { it.id.toString() == id } }
 
     private val audioPermission get() =
@@ -160,6 +161,7 @@ class MainActivity : ComponentActivity() {
             currentTrack = track
             currentLyrics = mediaItem?.mediaId?.let { preferences.getString("lyrics_$it", "") }.orEmpty()
             refreshPlaybackQueue()
+            refreshMostPlayedTrackIds()
             track?.let {
                 preferences.edit().putString("widget_track_title", it.title).apply()
                 recordRecentTrack(it)
@@ -195,6 +197,7 @@ class MainActivity : ComponentActivity() {
         val timerRemaining = preferences.getLong("sleep_timer_deadline_ms", 0L) - System.currentTimeMillis()
         sleepTimerMinutes = if (timerRemaining > 0L) ((timerRemaining + 59_999L) / 60_000L).toInt() else 0
         recentTrackIds = preferences.getString("recent_track_ids", "")?.split(",")?.filter { it.isNotBlank() } ?: emptyList()
+        refreshMostPlayedTrackIds()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -228,6 +231,7 @@ class MainActivity : ComponentActivity() {
                     onAddStream = { title, url -> addStream(title, url) },
                     recentTracks = recentTracks,
                     recentTrackIds = recentTrackIds,
+                    mostPlayedTrackIds = mostPlayedTrackIds,
                     onToggle = { controller?.let { if (it.isPlaying) it.pause() else it.play() } },
                     positionMs = positionMs,
                     durationMs = durationMs,
@@ -499,6 +503,7 @@ class MainActivity : ComponentActivity() {
             tracks.clear()
             tracks.addAll(result)
             tracks.addAll(onlineTracks)
+            refreshMostPlayedTrackIds()
             refreshPlaybackQueue()
             libraryMessage = if (result.isEmpty()) {
                 "No music found. Add audio files and scan again."
@@ -674,6 +679,15 @@ class MainActivity : ComponentActivity() {
         val key = id.toString()
         favoriteTrackIds = if (key in favoriteTrackIds) favoriteTrackIds - key else favoriteTrackIds + key
         preferences.edit().putStringSet("favorite_track_ids", favoriteTrackIds).apply()
+    }
+
+    private fun refreshMostPlayedTrackIds() {
+        val ranked = tracks.map { track ->
+            track.id.toString() to preferences.getInt("track_play_count_${track.id}", 0)
+        }.filter { it.second > 0 }
+            .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
+            .map { it.first }
+        if (ranked != mostPlayedTrackIds) mostPlayedTrackIds = ranked
     }
 
     private fun recordRecentTrack(track: LocalTrack) {
@@ -943,7 +957,7 @@ private fun AuralisApp(
     queueTracks: List<LocalTrack>, playbackSpeed: Float, onPlaybackSpeedChange: (Float) -> Unit,
     sleepTimerMinutes: Int, onSleepTimerChange: (Int) -> Unit,
     lyricsText: String, onSaveLyrics: (String) -> Unit,
-    playlistNames: List<String>, playlistContents: Map<String, Set<String>>, favoriteTrackIds: Set<String>, onToggleFavorite: (Long) -> Unit,
+    playlistNames: List<String>, playlistContents: Map<String, Set<String>>, favoriteTrackIds: Set<String>, mostPlayedTrackIds: List<String>, onToggleFavorite: (Long) -> Unit,
     onEditTrack: (Int, String, String, String) -> Unit,
     onPickArtwork: (Long) -> Unit,
     onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit, onRemoveFromPlaylist: (Int, String) -> Unit, onAddStream: (String, String) -> Boolean,
@@ -1028,7 +1042,7 @@ private fun AuralisApp(
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (selectedTab) {
                         AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard, homeCardOrder)
-                        AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, favoriteTrackIds, recentTrackIds, onToggleFavorite, onEditTrack, onPickArtwork, onCreatePlaylist, onAddToPlaylist, onRemoveFromPlaylist, onAddStream)
+                        AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, favoriteTrackIds, recentTrackIds, mostPlayedTrackIds, onToggleFavorite, onEditTrack, onPickArtwork, onCreatePlaylist, onAddToPlaylist, onRemoveFromPlaylist, onAddStream)
                         AuralisTab.PLAYER -> PlayerScreen(currentTrack, isPlaying, positionMs, durationMs, onToggle, onNext, onPrevious, onSeek, onPlayQueueTrack, onRemoveQueueTrack, queueTracks, playbackSpeed, onPlaybackSpeedChange, sleepTimerMinutes, onSleepTimerChange, lyricsText, onSaveLyrics, shuffleEnabled, repeatMode, onShuffle, onRepeat)
                         AuralisTab.EQUALIZER -> EqualizerScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, onEqConfigChange)
                         AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, compressorStrength, onCompressorChange, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
@@ -1142,7 +1156,7 @@ private fun HomeScreen(
 @Composable
 private fun LibraryScreen(
     tracks: List<LocalTrack>, message: String, onScan: () -> Unit, onPlay: (Int, String?, List<Long>?) -> Unit,
-    playlistNames: List<String>, playlistContents: Map<String, Set<String>>, favoriteTrackIds: Set<String>, recentTrackIds: List<String>, onToggleFavorite: (Long) -> Unit,
+    playlistNames: List<String>, playlistContents: Map<String, Set<String>>, favoriteTrackIds: Set<String>, recentTrackIds: List<String>, mostPlayedTrackIds: List<String>, onToggleFavorite: (Long) -> Unit,
     onEditTrack: (Int, String, String, String) -> Unit,
     onPickArtwork: (Long) -> Unit,
     onCreatePlaylist: (String) -> Unit, onRenamePlaylist: (String, String) -> Unit, onDeletePlaylist: (String) -> Unit,
@@ -1164,19 +1178,22 @@ private fun LibraryScreen(
     var editTitle by remember { mutableStateOf("") }
     var editArtist by remember { mutableStateOf("") }
     var editAlbum by remember { mutableStateOf("") }
-    val activePlaylist = selectedPlaylist.takeIf { it.isNotBlank() && it != "__favorites__" && it != "__recent__" }
+    val activePlaylist = selectedPlaylist.takeIf { it.isNotBlank() && it != "__favorites__" && it != "__recent__" && it != "__most_played__" }
     val matchingTracks = tracks.mapIndexed { index, track -> index to track }.filter { (_, track) ->
         (query.isBlank() || track.title.contains(query, true) || track.artist.contains(query, true) || track.album.contains(query, true) || track.folder.contains(query, true) || track.genre.contains(query, true)) &&
             when (selectedPlaylist) {
                 "__favorites__" -> track.id.toString() in favoriteTrackIds
                 "__recent__" -> track.id.toString() in recentTrackIds
+                "__most_played__" -> track.id.toString() in mostPlayedTrackIds
                 "" -> true
                 else -> playlistContents[selectedPlaylist]?.contains(track.id.toString()) == true
             }
     }
-    val visibleTracks = if (selectedPlaylist == "__recent__") {
-        recentTrackIds.mapNotNull { id -> matchingTracks.firstOrNull { it.second.id.toString() == id } }
-    } else matchingTracks
+    val visibleTracks = when (selectedPlaylist) {
+        "__recent__" -> recentTrackIds.mapNotNull { id -> matchingTracks.firstOrNull { it.second.id.toString() == id } }
+        "__most_played__" -> mostPlayedTrackIds.mapNotNull { id -> matchingTracks.firstOrNull { it.second.id.toString() == id } }
+        else -> matchingTracks
+    }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Text("Your library", color = Color.White, fontSize = 22.sp)
         OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search songs, artists, albums") })
@@ -1195,6 +1212,7 @@ private fun LibraryScreen(
                 FilterChip(selected = selectedPlaylist.isBlank(), onClick = { selectedPlaylist = "" }, label = { Text("All songs") })
                 FilterChip(selected = selectedPlaylist == "__favorites__", onClick = { selectedPlaylist = "__favorites__" }, label = { Text("★ Favorites (${favoriteTrackIds.size})") })
                 FilterChip(selected = selectedPlaylist == "__recent__", onClick = { selectedPlaylist = "__recent__" }, label = { Text("Recently played (${recentTrackIds.size})") })
+                FilterChip(selected = selectedPlaylist == "__most_played__", onClick = { selectedPlaylist = "__most_played__" }, label = { Text("Most played (${mostPlayedTrackIds.size})") })
                 playlistNames.forEach { name ->
                     val size = playlistContents[name]?.size ?: 0
                     FilterChip(selected = selectedPlaylist == name, onClick = { selectedPlaylist = name },
@@ -1230,7 +1248,7 @@ private fun LibraryScreen(
         }
         if (tracks.isEmpty()) GlassPanel { Text("Your songs will appear here after scanning.", color = Color.White) }
         else if (visibleTracks.isEmpty()) Text(
-            if (selectedPlaylist == "__favorites__") "No favorite tracks yet. Tap ☆ beside a song to save it." else if (selectedPlaylist == "__recent__") "Tracks will appear here after you play them." else if (selectedPlaylist.isNotBlank()) "This playlist is empty. Add tracks with + Playlist." else "No matching tracks.",
+            if (selectedPlaylist == "__favorites__") "No favorite tracks yet. Tap ☆ beside a song to save it." else if (selectedPlaylist == "__recent__") "Tracks will appear here after you play them." else if (selectedPlaylist == "__most_played__") "Tracks will appear here after you start playing them." else if (selectedPlaylist.isNotBlank()) "This playlist is empty. Add tracks with + Playlist." else "No matching tracks.",
             color = Color(0xFFB9C5DD)
         )
         else if (browseMode == "Songs") LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -1238,7 +1256,7 @@ private fun LibraryScreen(
                 val (originalIndex, track) = pair
                 GlassPanel {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).clickable { onPlay(originalIndex, activePlaylist, if (selectedPlaylist == "__favorites__" || selectedPlaylist == "__recent__") visibleTracks.map { it.second.id } else null) }) {
+                        Column(Modifier.weight(1f).clickable { onPlay(originalIndex, activePlaylist, if (selectedPlaylist == "__favorites__" || selectedPlaylist == "__recent__" || selectedPlaylist == "__most_played__") visibleTracks.map { it.second.id } else null) }) {
                             Text(track.title, color = Color.White)
                             Text("${track.artist} • ${track.album}", color = Color(0xFFB9C5DD), fontSize = 12.sp)
                         }
