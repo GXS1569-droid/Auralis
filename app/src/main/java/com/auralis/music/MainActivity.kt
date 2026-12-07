@@ -40,6 +40,8 @@ class MainActivity : ComponentActivity() {
     private val tracks = mutableStateListOf<LocalTrack>()
     private var currentTrack by mutableStateOf<LocalTrack?>(null)
     private var isPlaying by mutableStateOf(false)
+    private var shuffleEnabled by mutableStateOf(false)
+    private var repeatMode by mutableIntStateOf(Player.REPEAT_MODE_OFF)
     private var libraryMessage by mutableStateOf("Grant audio access to scan this device.")
     private var controller by mutableStateOf<MediaController?>(null)
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -57,8 +59,10 @@ class MainActivity : ComponentActivity() {
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { shuffleEnabled = shuffleModeEnabled }
+        override fun onRepeatModeChanged(repeatModeValue: Int) { repeatMode = repeatModeValue }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            currentTrack = controller?.currentMediaItemIndex?.let { tracks.getOrNull(it) }
+            currentTrack = mediaItem?.mediaId?.toLongOrNull()?.let { id -> tracks.firstOrNull { it.id == id } }
         }
     }
 
@@ -74,6 +78,10 @@ class MainActivity : ComponentActivity() {
                     onToggle = { controller?.let { if (it.isPlaying) it.pause() else it.play() } },
                     onNext = { controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() } },
                     onPrevious = { controller?.let { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() } },
+                    shuffleEnabled = shuffleEnabled,
+                    repeatMode = repeatMode,
+                    onShuffle = { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } },
+                    onRepeat = { controller?.let { it.repeatMode = if (it.repeatMode == Player.REPEAT_MODE_OFF) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF } },
                     eqGains = eqGains,
                     onEqChange = { values ->
                         eqGains = values
@@ -94,7 +102,9 @@ class MainActivity : ComponentActivity() {
                 controller = controllerFuture?.get()
                 controller?.addListener(playerListener)
                 isPlaying = controller?.isPlaying == true
-                currentTrack = controller?.currentMediaItemIndex?.let { tracks.getOrNull(it) }
+                shuffleEnabled = controller?.shuffleModeEnabled == true
+                repeatMode = controller?.repeatMode ?: Player.REPEAT_MODE_OFF
+                currentTrack = controller?.currentMediaItem?.mediaId?.toLongOrNull()?.let { id -> tracks.firstOrNull { it.id == id } }
                 sendEqToService()
             } catch (_: Exception) {
                 libraryMessage = "Playback service could not connect. Restart the app and try again."
@@ -135,14 +145,14 @@ class MainActivity : ComponentActivity() {
         tracks.clear()
         tracks.addAll(result)
         libraryMessage = if (result.isEmpty()) "No music found. Add audio files and scan again." else "${result.size} tracks found on this device."
-        currentTrack = controller?.currentMediaItemIndex?.let { tracks.getOrNull(it) }
+        currentTrack = controller?.currentMediaItem?.mediaId?.toLongOrNull()?.let { id -> tracks.firstOrNull { it.id == id } }
     }
 
     private fun playTrack(index: Int) {
         val player = controller ?: return
         if (index !in tracks.indices) return
         val items = tracks.map { track ->
-            MediaItem.Builder().setUri(track.uri).setMediaMetadata(
+            MediaItem.Builder().setMediaId(track.id.toString()).setUri(track.uri).setMediaMetadata(
                 MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album).build()
             ).build()
         }
@@ -166,6 +176,7 @@ private enum class AuralisTab(val label: String) { HOME("Home"), LIBRARY("Librar
 private fun AuralisApp(
     tracks: List<LocalTrack>, currentTrack: LocalTrack?, isPlaying: Boolean, libraryMessage: String,
     onScan: () -> Unit, onPlay: (Int) -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit,
+    shuffleEnabled: Boolean, repeatMode: Int, onShuffle: () -> Unit, onRepeat: () -> Unit,
     eqGains: List<Float>, onEqChange: (List<Float>) -> Unit
 ) {
     var selectedTab by remember { mutableStateOf(AuralisTab.HOME) }
@@ -198,6 +209,8 @@ private fun AuralisApp(
                     Button(onClick = onPrevious) { Text("Previous") }
                     Button(onClick = onToggle) { Text(if (isPlaying) "Pause" else "Play") }
                     Button(onClick = onNext) { Text("Next") }
+                    TextButton(onClick = onShuffle) { Text(if (shuffleEnabled) "Shuffle on" else "Shuffle") }
+                    TextButton(onClick = onRepeat) { Text(if (repeatMode == Player.REPEAT_MODE_ALL) "Repeat all" else "Repeat off") }
                 }
             }
         }
@@ -242,16 +255,13 @@ private fun LibraryScreen(tracks: List<LocalTrack>, message: String, onScan: () 
 @Composable
 private fun AudioLabScreen(eqGains: List<Float>, onEqChange: (List<Float>) -> Unit) {
     val frequencies = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
-    var enabled by remember { mutableStateOf(true) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Audio Lab", color = Color.White, fontSize = 22.sp)
         Text("System graphic equalizer • saved on this device", color = Color(0xFFD0D9EA), fontSize = 12.sp)
         GlassPanel {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("10-band graphic EQ", color = Color.White)
-                Switch(checked = enabled, onCheckedChange = { enabled = it
-                    onEqChange(if (it) eqGains else List(10) { 0f })
-                })
+
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf("Flat", "Bass", "Vocal", "Treble").forEach { preset ->
@@ -262,7 +272,6 @@ private fun AudioLabScreen(eqGains: List<Float>, onEqChange: (List<Float>) -> Un
                             "Treble" -> listOf(2f, 1f, 0f, 0f, -1f, 0f, 2f, 3f, 4f, 4f)
                             else -> List(10) { 0f }
                         }
-                        enabled = true
                         onEqChange(values)
                     }) { Text(preset, fontSize = 11.sp) }
                 }
@@ -273,7 +282,6 @@ private fun AudioLabScreen(eqGains: List<Float>, onEqChange: (List<Float>) -> Un
                     Slider(
                         modifier = Modifier.weight(1f),
                         value = eqGains[index],
-                        enabled = enabled,
                         onValueChange = { value -> onEqChange(eqGains.toMutableList().also { it[index] = value }) },
                         valueRange = -10f..10f
                     )
