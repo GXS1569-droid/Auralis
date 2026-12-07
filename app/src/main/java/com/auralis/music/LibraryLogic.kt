@@ -1,8 +1,35 @@
 package com.auralis.music
 
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+
 internal data class TimedLyricLine(val timestampMs: Long, val text: String)
 
 internal object LibraryLogic {
+    fun readLimitedBytes(input: InputStream, maximumBytes: Int): ByteArray {
+        require(maximumBytes >= 0) { "Maximum byte count cannot be negative." }
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(8 * 1024)
+        var total = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            if (count == 0) {
+                // Defend against unusual streams that report no progress on bulk reads.
+                val single = input.read()
+                if (single < 0) break
+                require(total < maximumBytes) { "Input exceeds the $maximumBytes-byte limit." }
+                output.write(single)
+                total++
+            } else {
+                require(count <= maximumBytes - total) { "Input exceeds the $maximumBytes-byte limit." }
+                output.write(buffer, 0, count)
+                total += count
+            }
+        }
+        return output.toByteArray()
+    }
+
     fun completePcmFrameCount(byteCount: Int, bytesPerFrame: Int): Int =
         if (byteCount <= 0 || bytesPerFrame <= 0) 0 else byteCount / bytesPerFrame
 
