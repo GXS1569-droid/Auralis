@@ -90,16 +90,22 @@ class MusicPlaybackService : MediaLibraryService() {
         }
     }
 
+    private val positionSaveRunnable = object : Runnable {
+        override fun run() {
+            persistPlaybackState()
+            serviceHandler.postDelayed(this, 10_000L)
+        }
+    }
+
     private val playerListener = object : Player.Listener {
         override fun onAudioSessionIdChanged(audioSessionId: Int) { attachEffects(audioSessionId) }
+        override fun onIsPlayingChanged(isPlaying: Boolean) { if (!isPlaying) persistPlaybackState() }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val title = mediaItem?.mediaMetadata?.title?.toString() ?: return
+            persistPlaybackState(resetPosition = true)
             getSharedPreferences("auralis_preferences", MODE_PRIVATE).edit()
-                .putString("widget_track_title", title)
-                .putString("last_media_id", mediaItem.mediaId)
-                .putInt("last_queue_index", mediaLibrarySession?.player?.currentMediaItemIndex ?: 0)
-                .putLong("last_position_ms", 0L).apply()
+                .putString("widget_track_title", title).apply()
             val manager = AppWidgetManager.getInstance(this@MusicPlaybackService)
             val component = ComponentName(this@MusicPlaybackService, AuralisWidgetProvider::class.java)
             val ids = manager.getAppWidgetIds(component)
@@ -301,6 +307,20 @@ class MusicPlaybackService : MediaLibraryService() {
         }
     }
 
+    private fun persistPlaybackState(resetPosition: Boolean = false) {
+        val player = mediaLibrarySession?.player ?: return
+        val currentId = player.currentMediaItem?.mediaId ?: return
+        val queueIds = (0 until player.mediaItemCount).mapNotNull { index ->
+            player.getMediaItemAt(index).mediaId.takeIf { it.isNotBlank() }
+        }
+        getSharedPreferences("auralis_preferences", MODE_PRIVATE).edit()
+            .putString("last_media_id", currentId)
+            .putString("last_queue_ids", queueIds.joinToString(","))
+            .putInt("last_queue_index", player.currentMediaItemIndex.coerceAtLeast(0))
+            .putLong("last_position_ms", if (resetPosition) 0L else player.currentPosition.coerceAtLeast(0L))
+            .apply()
+    }
+
     private fun browsableItem(mediaId: String, title: String, subtitle: String? = null): MediaItem =
         MediaItem.Builder().setMediaId(mediaId).setMediaMetadata(
             MediaMetadata.Builder().setTitle(title).setArtist(subtitle)
@@ -362,6 +382,7 @@ class MusicPlaybackService : MediaLibraryService() {
         )
         player.setHandleAudioBecomingNoisy(true)
         player.addListener(playerListener)
+        serviceHandler.postDelayed(positionSaveRunnable, 10_000L)
 
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -416,6 +437,8 @@ class MusicPlaybackService : MediaLibraryService() {
         try { unregisterReceiver(sleepTimerReceiver) } catch (_: Exception) {}
         sleepTimerRunnable?.let(serviceHandler::removeCallbacks)
         sleepTimerRunnable = null
+        serviceHandler.removeCallbacks(positionSaveRunnable)
+        persistPlaybackState()
         mediaLibrarySession?.run {
             player.removeListener(playerListener)
             bassBoost?.release()
