@@ -122,6 +122,16 @@ internal object LibraryLogic {
             .toSet()
     }
 
+    fun boundedFolderPaths(paths: Iterable<String>, maximumItems: Int = 10_000, maximumPathLength: Int = 8_192): List<String> {
+        if (maximumItems <= 0 || maximumPathLength <= 0) return emptyList()
+        return paths.asSequence()
+            .filter { it.isNotBlank() && it.length <= maximumPathLength }
+            .distinct()
+            .sortedWith(String.CASE_INSENSITIVE_ORDER.thenBy { it })
+            .take(maximumItems)
+            .toList()
+    }
+
     fun boundedPlaylistNames(values: Set<String>, maximumItems: Int = 100, maximumNameLength: Int = 80): List<String> {
         if (maximumItems <= 0 || maximumNameLength <= 0) return emptyList()
         return values.asSequence()
