@@ -28,7 +28,7 @@ This document tracks code-level scope separately from build and device verificat
 
 ## Stage 4 — Music management
 
-- Custom playlists, recent history and persistent Favorites filter; the Library tab exposes Recently played (ordered by recency) and Most played (ranked by persisted playback-start counts) smart collections, and both collections queue tracks in their displayed order.
+- Custom playlists, recent history and persistent Favorites filter; the Library tab exposes Recently played (ordered by recency) and Most played (ranked by persisted playback-start counts) smart collections, and both collections queue tracks in their displayed order. Most-played ranking is shared with the media-browser collection, uses deterministic tie-breaking, and refreshes while the app is playing; pure ranking tests have been added.
 - Per-track lyrics editor; user-supplied LRC-style timestamps are highlighted during playback and can be tapped to seek; plain-text lyrics remain supported.
 - Per-track title/artist/album overrides; these change AURALIS display metadata only and do not rewrite embedded audio-file tags.
 - Per-track custom artwork picker with persisted document URI access.
