@@ -168,7 +168,7 @@ class MainActivity : ComponentActivity() {
                 AuralisApp(
                     tracks, currentTrack, isPlaying, libraryMessage,
                     onScan = { requestAudioAccess() },
-                    onPlay = { index, playlist -> playTrack(index, playlist) },
+                    onPlay = { index, playlist, queue -> playTrack(index, playlist, queue) },
                     playlistNames = playlistNames,
                     playlistContents = playlistContents,
                     favoriteTrackIds = favoriteTrackIds,
@@ -527,13 +527,16 @@ class MainActivity : ComponentActivity() {
         preferences.edit().putString("recent_track_ids", recentTrackIds.joinToString(",")).apply()
     }
 
-    private fun playTrack(index: Int, playlist: String? = null) {
+    private fun playTrack(index: Int, playlist: String? = null, selectedQueueIds: List<Long>? = null) {
         val player = controller ?: return
         val selectedTrack = tracks.getOrNull(index) ?: return
-        val queueIds = if (playlist.isNullOrBlank()) tracks.map { it.id.toString() }
-            else LibraryLogic.playlistQueue(tracks.map { it.id.toString() }, playlistContents[playlist] ?: emptySet())
-        val queueIdSet = queueIds.toSet()
-        val queueTracks = tracks.filter { it.id.toString() in queueIdSet }
+        val queueTracks = selectedQueueIds?.let { ids -> ids.mapNotNull { id -> tracks.firstOrNull { it.id == id } } }
+            ?: run {
+                val queueIds = if (playlist.isNullOrBlank()) tracks.map { it.id.toString() }
+                    else LibraryLogic.playlistQueue(tracks.map { it.id.toString() }, playlistContents[playlist] ?: emptySet())
+                val queueIdSet = queueIds.toSet()
+                tracks.filter { it.id.toString() in queueIdSet }
+            }
         val queueIndex = queueTracks.indexOfFirst { it.id == selectedTrack.id }
         if (queueIndex < 0) return
         playbackQueue = queueTracks
@@ -729,7 +732,7 @@ private enum class AuralisTab(val label: String) { HOME("Home"), LIBRARY("Librar
 @Composable
 private fun AuralisApp(
     tracks: List<LocalTrack>, currentTrack: LocalTrack?, isPlaying: Boolean, libraryMessage: String,
-    onScan: () -> Unit, onPlay: (Int, String?) -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit,
+    onScan: () -> Unit, onPlay: (Int, String?, List<Long>?) -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit,
     positionMs: Long, durationMs: Long, onProgressTick: () -> Unit, onSeek: (Long) -> Unit,
     queueTracks: List<LocalTrack>, playbackSpeed: Float, onPlaybackSpeedChange: (Float) -> Unit,
     sleepTimerMinutes: Int, onSleepTimerChange: (Int) -> Unit,
@@ -930,7 +933,7 @@ private fun HomeScreen(
 
 @Composable
 private fun LibraryScreen(
-    tracks: List<LocalTrack>, message: String, onScan: () -> Unit, onPlay: (Int, String?) -> Unit,
+    tracks: List<LocalTrack>, message: String, onScan: () -> Unit, onPlay: (Int, String?, List<Long>?) -> Unit,
     playlistNames: List<String>, playlistContents: Map<String, Set<String>>, favoriteTrackIds: Set<String>, onToggleFavorite: (Long) -> Unit,
     onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit,
     onAddStream: (String, String) -> Boolean
@@ -1000,7 +1003,7 @@ private fun LibraryScreen(
                 val (originalIndex, track) = pair
                 GlassPanel {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).clickable { onPlay(originalIndex, activePlaylist) }) {
+                        Column(Modifier.weight(1f).clickable { onPlay(originalIndex, activePlaylist, null) }) {
                             Text(track.title, color = Color.White)
                             Text("${track.artist} • ${track.album}", color = Color(0xFFB9C5DD), fontSize = 12.sp)
                         }
@@ -1019,7 +1022,7 @@ private fun LibraryScreen(
                     item(key = "$browseMode-$name") {
                         val firstTrack = entries.first()
                         GlassPanel {
-                            Row(Modifier.fillMaxWidth().clickable { onPlay(firstTrack.first, activePlaylist) },
+                            Row(Modifier.fillMaxWidth().clickable { onPlay(firstTrack.first, activePlaylist, entries.map { it.second.id }) },
                                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(name.ifBlank { "Unknown $browseMode" }, color = Color.White)
