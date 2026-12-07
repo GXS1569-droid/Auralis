@@ -36,7 +36,7 @@ This document tracks code-level scope separately from build and device verificat
 
 ## Stage 5 — Android integration and release readiness
 
-- MediaLibraryService exposes a paged Songs/Albums/Artists/Genres browse hierarchy, title/artist/album search, media-ID resolution and saved-queue playback resumption to compatible media browsers.
+- MediaLibraryService exposes a paged Songs/Albums/Artists/Genres/Folders browse hierarchy, title/artist/album search, media-ID resolution and saved-queue playback resumption to compatible media browsers. Folder entries use MediaStore relative paths on Android 10+ and file paths on older supported versions.
 - Android Auto media-app descriptor and media-browser search metadata are declared in the manifest/resources.
 - Media browsers receive the app's saved title, artist, album and artwork overrides.
 - Saved HTTPS streams are also listed for compatible media browsers, including when local audio permission has not been granted.
