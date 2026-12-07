@@ -168,6 +168,23 @@ class MusicPlaybackService : MediaLibraryService() {
             return resultFuture
         }
 
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: List<MediaItem>
+        ): ListenableFuture<List<MediaItem>> {
+            val resultFuture = SettableFuture.create<List<MediaItem>>()
+            libraryExecutor.execute {
+                val libraryItems = queryLibraryItems()
+                val resolvedItems = mediaItems.mapNotNull { requested ->
+                    if (requested.localConfiguration != null) requested
+                    else libraryItems.firstOrNull { it.mediaId == requested.mediaId }
+                }
+                resultFuture.set(resolvedItems)
+            }
+            return resultFuture
+        }
+
         @OptIn(UnstableApi::class)
         override fun onPlaybackResumption(
             mediaSession: MediaSession,
