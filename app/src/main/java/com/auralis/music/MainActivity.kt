@@ -437,16 +437,15 @@ private fun PlayerScreen(
 
 @Composable
 private fun EqualizerScreen(
-    gains: List<Float>,
+    gains: List<Float>, frequencies: List<Float>, qs: List<Float>, types: List<String>, enabled: List<Boolean>,
     onConfigChange: (List<Float>, List<Float>, List<Float>, List<String>, List<Boolean>) -> Unit
 ) {
-    val frequencies = listOf(31.5f, 63f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 6000f, 8000f, 12000f, 16000f)
     val labels = listOf("31", "63", "125", "250", "500", "1k", "2k", "4k", "6k", "8k", "12k", "16k")
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Text("12-BAND EQUALIZER", color = Color(0xFF8DEBFF), fontSize = 11.sp, letterSpacing = 2.sp)
         Text("Adjust each frequency from -12 dB to +12 dB", color = Color(0xFF9DA9C2), fontSize = 11.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = { onConfigChange(List(12) { 0f }, frequencies, List(12) { 1f }, List(12) { ParametricEqAudioProcessor.TYPE_PEAKING }, List(12) { true }) }) {
+            TextButton(onClick = { onConfigChange(List(12) { 0f }, frequencies, qs, types, enabled) }) {
                 Text("RESET FLAT", color = Color(0xFF8DEBFF))
             }
         }
@@ -455,7 +454,7 @@ private fun EqualizerScreen(
                 Text(labels[index], color = Color(0xFFB8C2D8), fontSize = 11.sp, modifier = Modifier.width(34.dp))
                 Slider(value = gain.coerceIn(-12f, 12f), onValueChange = { value ->
                     val updated = gains.toMutableList().also { it[index] = value }
-                    onConfigChange(updated, frequencies, List(12) { 1f }, List(12) { ParametricEqAudioProcessor.TYPE_PEAKING }, List(12) { true })
+                    onConfigChange(updated, frequencies, qs, types, enabled)
                 }, valueRange = -12f..12f, modifier = Modifier.weight(1f))
                 Text(String.format(java.util.Locale.US, "%+.1f", gain), color = Color.White, fontSize = 10.sp, modifier = Modifier.width(42.dp))
             }
@@ -554,7 +553,7 @@ private fun AuralisApp(
                         AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard, homeCardOrder)
                         AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, onCreatePlaylist, onAddToPlaylist, onAddStream)
                         AuralisTab.PLAYER -> PlayerScreen(currentTrack, isPlaying, positionMs, durationMs, onToggle, onNext, onPrevious, onSeek, shuffleEnabled, repeatMode, onShuffle, onRepeat)
-                        AuralisTab.EQUALIZER -> EqualizerScreen(eqGains, onEqConfigChange)
+                        AuralisTab.EQUALIZER -> EqualizerScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, onEqConfigChange)
                         AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, compressorStrength, onCompressorChange, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
                         AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, panelSpacing, showArtworkCard, showRecentCard, homeCardOrder, tabOrder, onGlassChange, onPanelSpacingChange, onCardVisibilityChange, onHomeCardOrderChange, onTabOrderChange)
                     }
