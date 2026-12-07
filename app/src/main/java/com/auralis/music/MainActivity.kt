@@ -245,19 +245,28 @@ class MainActivity : ComponentActivity() {
 
     private fun connectPlaybackService() {
         val token = SessionToken(this, ComponentName(this, MusicPlaybackService::class.java))
-        controllerFuture = MediaController.Builder(this, token).buildAsync()
-        controllerFuture?.addListener({
+        val future = MediaController.Builder(this, token).buildAsync()
+        controllerFuture = future
+        future.addListener({
+            // Activity recreation can race the asynchronous MediaController connection.
+            // onDestroy() releases the future; don't attach a controller to a dead Activity.
+            if (isFinishing || isDestroyed) return@addListener
             try {
-                controller = controllerFuture?.get()
-                controller?.addListener(playerListener)
-                isPlaying = controller?.isPlaying == true
-                shuffleEnabled = controller?.shuffleModeEnabled == true
-                repeatMode = controller?.repeatMode ?: Player.REPEAT_MODE_OFF
-                currentTrack = controller?.currentMediaItem?.mediaId?.toLongOrNull()?.let { id -> tracks.firstOrNull { it.id == id } }
+                val connectedController = future.get()
+                controller = connectedController
+                connectedController.addListener(playerListener)
+                isPlaying = connectedController.isPlaying
+                shuffleEnabled = connectedController.shuffleModeEnabled
+                repeatMode = connectedController.repeatMode
+                currentTrack = connectedController.currentMediaItem?.mediaId?.toLongOrNull()?.let { id ->
+                    tracks.firstOrNull { it.id == id }
+                }
                 sendEqToService()
                 sendAudioEffectsToService()
             } catch (_: Exception) {
-                libraryMessage = "Playback service could not connect. Restart the app and try again."
+                if (!isDestroyed) {
+                    libraryMessage = "Playback service could not connect. Restart the app and try again."
+                }
             }
         }, ContextCompat.getMainExecutor(this))
     }
