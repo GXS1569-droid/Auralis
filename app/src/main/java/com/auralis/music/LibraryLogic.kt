@@ -5,7 +5,8 @@ internal data class TimedLyricLine(val timestampMs: Long, val text: String)
 internal object LibraryLogic {
     fun visualizerBucket(frameIndex: Int, frameCount: Int, bandCount: Int = ParametricEqAudioProcessor.VISUALIZER_BANDS): Int {
         if (frameCount <= 0 || bandCount <= 0) return 0
-        return (frameIndex.coerceIn(0, frameCount - 1).toLong() * bandCount / frameCount).toInt()
+        if (frameIndex >= frameCount) return bandCount - 1
+        return (frameIndex.coerceAtLeast(0).toLong() * bandCount / frameCount).toInt()
     }
 
     fun streamMediaId(url: String): Long {
