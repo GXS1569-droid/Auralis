@@ -1,6 +1,31 @@
 package com.auralis.music
 
+internal data class TimedLyricLine(val timestampMs: Long, val text: String)
+
 internal object LibraryLogic {
+    fun parseTimedLyrics(raw: String): List<TimedLyricLine> {
+        val timestamp = Regex("""\\[(\\d{1,2}):(\\d{2})(?:\\.(\\d{1,3}))?]""")
+        return raw.lineSequence().flatMap { line ->
+            val matches = timestamp.findAll(line).toList()
+            if (matches.isEmpty()) emptySequence()
+            else {
+                val text = line.replace(timestamp, "").trim()
+                matches.asSequence().map { match ->
+                    val minutes = match.groupValues[1].toLongOrNull() ?: 0L
+                    val seconds = match.groupValues[2].toLongOrNull() ?: 0L
+                    val fraction = match.groupValues[3]
+                    val millis = when (fraction.length) {
+                        1 -> fraction.toLong() * 100L
+                        2 -> fraction.toLong() * 10L
+                        3 -> fraction.toLong()
+                        else -> 0L
+                    }
+                    TimedLyricLine((minutes * 60L + seconds) * 1000L + millis, text)
+                }
+            }
+        }.sortedBy { it.timestampMs }.toList()
+    }
+
     fun updatedRecentIds(currentId: String, previousIds: List<String>, limit: Int = 30): List<String> {
         if (currentId.isBlank() || limit <= 0) return previousIds.take(limit.coerceAtLeast(0))
         return (listOf(currentId) + previousIds.filterNot { it == currentId }).take(limit)
