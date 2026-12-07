@@ -9,6 +9,8 @@ import android.media.audiofx.Virtualizer
 import android.media.audiofx.PresetReverb
 import android.os.Build
 import androidx.media3.common.Player
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
@@ -59,6 +61,14 @@ class MusicPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val player = ExoPlayer.Builder(this, AuralisRenderersFactory(this, parametricEq)).build()
+        player.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                .build(),
+            true
+        )
+        player.setHandleAudioBecomingNoisy(true)
         player.addListener(playerListener)
         mediaSession = MediaSession.Builder(this, player).build()
         val filter = IntentFilter(ACTION_EQ_CHANGED)
