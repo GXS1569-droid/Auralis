@@ -147,6 +147,14 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun encodedBrowserIdsRequireExpectedPrefixAndStayWithinBounds() {
+        assertEquals("YWJj", LibraryLogic.boundedEncodedPayload("playlist:YWJj", "playlist:", 8))
+        assertEquals(null, LibraryLogic.boundedEncodedPayload("folder:YWJj", "playlist:", 8))
+        assertEquals(null, LibraryLogic.boundedEncodedPayload("playlist:", "playlist:", 8))
+        assertEquals(null, LibraryLogic.boundedEncodedPayload("playlist:123456789", "playlist:", 8))
+    }
+
+    @Test
     fun preferenceStringSetsAreBoundedAndRejectInvalidEntries() {
         assertEquals(setOf("a", "b"), LibraryLogic.boundedPreferenceStrings(setOf("b", "a", "", "x".repeat(513))))
         assertEquals(setOf("a"), LibraryLogic.boundedPreferenceStrings(setOf("b", "a"), maximumItems = 1))
