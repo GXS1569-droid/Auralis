@@ -66,7 +66,10 @@ class MainActivity : ComponentActivity() {
     private var controller by mutableStateOf<MediaController?>(null)
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private val preferences by lazy { getSharedPreferences("auralis_preferences", MODE_PRIVATE) }
-    private var eqGains by mutableStateOf(List(10) { index -> preferences.getFloat("eq_$index", 0f) })
+    private var eqGains by mutableStateOf(List(12) { index -> preferences.getFloat("eq_$index", 0f) })
+    private var eqQs by mutableStateOf(List(12) { index -> preferences.getFloat("eq_q_$index", 1f) })
+    private var eqTypes by mutableStateOf(List(12) { index -> preferences.getString("eq_type_$index", ParametricEqAudioProcessor.TYPE_PEAKING) ?: ParametricEqAudioProcessor.TYPE_PEAKING })
+    private var eqEnabled by mutableStateOf(List(12) { index -> preferences.getBoolean("eq_enabled_$index", true) })
     private var bassStrength by mutableFloatStateOf(preferences.getFloat("bass_strength", 0f))
     private var virtualizerStrength by mutableFloatStateOf(preferences.getFloat("virtualizer_strength", 0f))
     private var reverbPreset by mutableIntStateOf(preferences.getInt("reverb_preset", PresetReverb.PRESET_NONE.toInt()))
@@ -160,11 +163,21 @@ class MainActivity : ComponentActivity() {
                         sendAudioEffectsToService()
                     },
                     eqGains = eqGains,
-                    onEqChange = { values ->
-                        eqGains = values
-                        values.forEachIndexed { index, value -> preferences.edit().putFloat("eq_$index", value).apply() }
+                    eqQs = eqQs,
+                    eqTypes = eqTypes,
+                    eqEnabled = eqEnabled,
+                    onEqConfigChange = { gains, qs, types, enabled ->
+                        eqGains = gains
+                        eqQs = qs
+                        eqTypes = types
+                        eqEnabled = enabled
+                        val editor = preferences.edit()
+                        gains.forEachIndexed { index, value -> editor.putFloat("eq_$index", value) }
+                        qs.forEachIndexed { index, value -> editor.putFloat("eq_q_$index", value) }
+                        types.forEachIndexed { index, value -> editor.putString("eq_type_$index", value) }
+                        enabled.forEachIndexed { index, value -> editor.putBoolean("eq_enabled_$index", value) }
+                        editor.apply()
                         sendEqToService()
-                        sendAudioEffectsToService()
                     }
                 )
             }
@@ -200,7 +213,10 @@ class MainActivity : ComponentActivity() {
 
     private fun sendEqToService() {
         sendBroadcast(Intent(MusicPlaybackService.ACTION_EQ_CHANGED).setPackage(packageName)
-            .putExtra(MusicPlaybackService.EXTRA_EQ_GAINS, eqGains.toFloatArray()))
+            .putExtra(MusicPlaybackService.EXTRA_EQ_GAINS, eqGains.toFloatArray())
+            .putExtra(MusicPlaybackService.EXTRA_EQ_QS, eqQs.toFloatArray())
+            .putExtra(MusicPlaybackService.EXTRA_EQ_TYPES, eqTypes.toTypedArray())
+            .putExtra(MusicPlaybackService.EXTRA_EQ_ENABLED, eqEnabled.toBooleanArray()))
     }
 
     private fun hasAudioPermission() =
@@ -340,7 +356,8 @@ private fun AuralisApp(
     showArtworkCard: Boolean, showRecentCard: Boolean, onCardVisibilityChange: (Boolean, Boolean) -> Unit,
     bassStrength: Float, virtualizerStrength: Float, reverbPreset: Int,
     onEffectsChange: (Float, Float, Int) -> Unit,
-    eqGains: List<Float>, onEqChange: (List<Float>) -> Unit
+    eqGains: List<Float>, eqQs: List<Float>, eqTypes: List<String>, eqEnabled: List<Boolean>,
+    onEqConfigChange: (List<Float>, List<Float>, List<String>, List<Boolean>) -> Unit
 ) {
     var selectedTab by remember { mutableStateOf(AuralisTab.HOME) }
     var accentColor by remember { mutableStateOf(Color(0xFF6E83B8)) }
@@ -371,7 +388,7 @@ private fun AuralisApp(
                 when (selectedTab) {
                     AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard)
                     AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, onCreatePlaylist, onAddToPlaylist, onAddStream)
-                    AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, onEqChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
+                    AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqQs, eqTypes, eqEnabled, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
                     AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, panelSpacing, showArtworkCard, showRecentCard, onGlassChange, onPanelSpacingChange, onCardVisibilityChange)
                 }
             }
