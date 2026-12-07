@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
     private var eqQs by mutableStateOf(List(12) { index -> preferences.getFloat("eq_q_$index", 1f) })
     private var eqTypes by mutableStateOf(List(12) { index -> preferences.getString("eq_type_$index", ParametricEqAudioProcessor.TYPE_PEAKING) ?: ParametricEqAudioProcessor.TYPE_PEAKING })
     private var eqEnabled by mutableStateOf(List(12) { index -> preferences.getBoolean("eq_enabled_$index", true) })
+    private var compressorStrength by mutableFloatStateOf(preferences.getFloat("compressor_strength", 0f))
     private var bassStrength by mutableFloatStateOf(preferences.getFloat("bass_strength", 0f))
     private var virtualizerStrength by mutableFloatStateOf(preferences.getFloat("virtualizer_strength", 0f))
     private var reverbPreset by mutableIntStateOf(preferences.getInt("reverb_preset", PresetReverb.PRESET_NONE.toInt()))
@@ -166,6 +167,12 @@ class MainActivity : ComponentActivity() {
                     eqQs = eqQs,
                     eqTypes = eqTypes,
                     eqEnabled = eqEnabled,
+                    compressorStrength = compressorStrength,
+                    onCompressorChange = { value ->
+                        compressorStrength = value
+                        preferences.edit().putFloat("compressor_strength", value).apply()
+                        sendEqToService()
+                    },
                     onEqConfigChange = { gains, qs, types, enabled ->
                         eqGains = gains
                         eqQs = qs
@@ -216,7 +223,8 @@ class MainActivity : ComponentActivity() {
             .putExtra(MusicPlaybackService.EXTRA_EQ_GAINS, eqGains.toFloatArray())
             .putExtra(MusicPlaybackService.EXTRA_EQ_QS, eqQs.toFloatArray())
             .putExtra(MusicPlaybackService.EXTRA_EQ_TYPES, eqTypes.toTypedArray())
-            .putExtra(MusicPlaybackService.EXTRA_EQ_ENABLED, eqEnabled.toBooleanArray()))
+            .putExtra(MusicPlaybackService.EXTRA_EQ_ENABLED, eqEnabled.toBooleanArray())
+            .putExtra(MusicPlaybackService.EXTRA_COMPRESSOR_STRENGTH, compressorStrength))
     }
 
     private fun hasAudioPermission() =
@@ -357,6 +365,7 @@ private fun AuralisApp(
     bassStrength: Float, virtualizerStrength: Float, reverbPreset: Int,
     onEffectsChange: (Float, Float, Int) -> Unit,
     eqGains: List<Float>, eqQs: List<Float>, eqTypes: List<String>, eqEnabled: List<Boolean>,
+    compressorStrength: Float, onCompressorChange: (Float) -> Unit,
     onEqConfigChange: (List<Float>, List<Float>, List<String>, List<Boolean>) -> Unit
 ) {
     var selectedTab by remember { mutableStateOf(AuralisTab.HOME) }
@@ -388,7 +397,7 @@ private fun AuralisApp(
                 when (selectedTab) {
                     AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard)
                     AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, onCreatePlaylist, onAddToPlaylist, onAddStream)
-                    AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqQs, eqTypes, eqEnabled, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
+                    AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqQs, eqTypes, eqEnabled, compressorStrength, onCompressorChange, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange)
                     AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, panelSpacing, showArtworkCard, showRecentCard, onGlassChange, onPanelSpacingChange, onCardVisibilityChange)
                 }
             }
@@ -590,6 +599,11 @@ private fun AudioLabScreen(
             }
             Text("Changes are processed in the PCM playback pipeline. Output quality still needs device testing.",
                 color = Color(0xFFB9C5DD), fontSize = 11.sp)
+        }
+        GlassPanel {
+            Text("Compressor", color = Color.White)
+            Slider(value = compressorStrength, onValueChange = onCompressorChange, valueRange = 0f..1f)
+            Text("Amount: ${(compressorStrength * 100).toInt()}% • fixed -18 dB threshold", color = Color(0xFFB9C5DD), fontSize = 11.sp)
         }
         GlassPanel {
             Text("Bass boost", color = Color.White)
