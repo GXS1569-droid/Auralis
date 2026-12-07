@@ -42,7 +42,7 @@ This document tracks code-level scope separately from build and device verificat
 - Media browsers receive the app's saved title, artist, album and artwork overrides.
 - Saved HTTPS streams are also listed for compatible media browsers, including when local audio permission has not been granted; their stable negative media IDs use a 64-bit FNV-1a hash to reduce collisions between different stream URLs.
 - Media3 media-button receiver is registered for system and headset resumption requests.
-- Shuffle, repeat and playback speed are restored during media-session resumption. Queue edits and seek positions are checkpointed immediately in addition to periodic saves; clearing the active queue also clears stale resume metadata so an old queue is not unexpectedly restored.
+- Shuffle, repeat and playback speed are restored during media-session resumption on ExoPlayer's application looper (the media-library query executor only resolves saved queue data). Queue edits and seek positions are checkpointed immediately in addition to periodic saves; clearing the active queue also clears stale resume metadata so an old queue is not unexpectedly restored.
 - Media session notification tap-through, audio focus handling and pause-on-headset-disconnect.
 - Home-screen widget with app launch and play/pause controls, including a live Play/Pause label refreshed from session state; the displayed title is cleared when the active media item/queue becomes empty.
 - Cleartext network traffic is disabled; the in-app stream form accepts HTTPS URLs only.
