@@ -66,9 +66,10 @@ This checklist is the source of truth for the progress chart.
 - [x] Make MP3 audio-payload copying resilient to zero-progress input streams, with regression coverage for complete payload preservation.
 - [x] Provide a playback-service-owned sleep timer with persisted deadline and restart restoration.
 - [x] Extend embedded tag writing to native FLAC Vorbis comments; preserve unrelated metadata blocks and existing FLAC picture blocks, with authored regression coverage.
+- [x] Embed selected JPEG/PNG artwork as a FLAC front-cover PICTURE block while retaining existing picture and unrelated metadata blocks, with authored regression coverage and 24-bit block-size validation.
 - [ ] Execute the current feature-branch unit tests and verify metadata/artwork/timer flows at runtime.
 
-**Audit result: 12 / 13 = 92%.**
+**Audit result: 13 / 14 = 93%.**
 
 ## Stage 5 — Android integration and release readiness
 
