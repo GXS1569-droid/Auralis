@@ -215,9 +215,9 @@ internal object LibraryLogic {
         return bounded.toList()
     }
 
-    fun canonicalPlaylistName(requestedName: String, storedNames: Set<String>): String? {
+    fun canonicalPlaylistName(requestedName: String, storedNames: Set<String>, maximumItems: Int = 500): String? {
         if (requestedName.isBlank() || requestedName.length > 80) return null
-        return boundedPlaylistNames(storedNames).firstOrNull { it.equals(requestedName, ignoreCase = true) }
+        return boundedPlaylistNames(storedNames, maximumItems = maximumItems).firstOrNull { it.equals(requestedName, ignoreCase = true) }
     }
 
     fun boundedPlaylistNames(values: Set<String>, maximumItems: Int = 100, maximumNameLength: Int = 80): List<String> {
