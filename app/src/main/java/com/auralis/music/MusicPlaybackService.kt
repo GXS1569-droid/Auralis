@@ -593,7 +593,9 @@ class MusicPlaybackService : MediaLibraryService() {
         val payload = requireNotNull(LibraryLogic.boundedEncodedPayload(mediaId, FOLDER_PREFIX, 8_192)) {
             "Folder identifier is missing or too long."
         }
-        return String(Base64.decode(payload, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8)
+        val decoded = String(Base64.decode(payload, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8)
+        require(LibraryLogic.isSafeFolderPath(decoded)) { "Folder identifier contains an invalid path." }
+        return decoded
     }
 
     private fun playlistMediaId(name: String): String =
