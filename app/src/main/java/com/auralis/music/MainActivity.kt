@@ -978,13 +978,15 @@ private fun PlayerScreen(
     val timedLyrics = remember(lyricsText) { LibraryLogic.parseTimedLyrics(lyricsText) }
     val activeLyricIndex = timedLyrics.indexOfLast { it.timestampMs <= positionMs }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val artworkHeight = (maxHeight * 0.28f).coerceIn(150.dp, 250.dp)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+        val compactWidth = maxWidth < 360.dp
+        val artworkHeight = (maxHeight * if (compactWidth) 0.23f else 0.28f).coerceIn(if (compactWidth) 120.dp else 150.dp, if (compactWidth) 190.dp else 250.dp)
+        val sectionGap = if (compactWidth) 10.dp else 18.dp
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = if (compactWidth) 2.dp else 0.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
         Text("NOW PLAYING", color = Color(0xFF8DEBFF), fontSize = 11.sp, letterSpacing = 2.sp)
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(sectionGap))
         AlbumArtwork(track?.artworkUri, Modifier.fillMaxWidth().height(artworkHeight))
-        Spacer(Modifier.height(18.dp))
-        Text(track?.title ?: "Nothing playing", color = Color.White, fontSize = 21.sp, maxLines = 2)
+        Spacer(Modifier.height(sectionGap))
+        Text(track?.title ?: "Nothing playing", color = Color.White, fontSize = if (compactWidth) 18.sp else 21.sp, maxLines = 2)
         Text(track?.artist ?: "Choose a track from your Library", color = Color(0xFF9DA9C2), fontSize = 13.sp)
         Slider(modifier = Modifier.semantics { contentDescription = "Playback position" }, value = positionMs.coerceIn(0L, durationMs.coerceAtLeast(1L)).toFloat(), onValueChange = { onSeek(it.toLong()) }, valueRange = 0f..durationMs.coerceAtLeast(1L).toFloat(), enabled = durationMs > 0L)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -993,14 +995,14 @@ private fun PlayerScreen(
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             TextButton(onClick = onShuffle) { Text(if (shuffleEnabled) "SHUFFLE ON" else "SHUFFLE", color = Color(0xFF8DEBFF)) }
-            TextButton(onClick = onPrevious) { Text("PREVIOUS", color = Color.White) }
-            Box(Modifier.size(58.dp).background(Brush.linearGradient(listOf(Color(0xFF63E6FF), Color(0xFF8C65FF))), RoundedCornerShape(20.dp)).clickable(role = Role.Button, onClickLabel = if (isPlaying) "Pause playback" else "Resume playback", onClick = onToggle), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            TextButton(onClick = onPrevious) { Text(if (compactWidth) "PREV" else "PREVIOUS", color = Color.White, fontSize = if (compactWidth) 10.sp else 14.sp) }
+            Box(Modifier.size(if (compactWidth) 48.dp else 58.dp).background(Brush.linearGradient(listOf(Color(0xFF63E6FF), Color(0xFF8C65FF))), RoundedCornerShape(20.dp)).clickable(role = Role.Button, onClickLabel = if (isPlaying) "Pause playback" else "Resume playback", onClick = onToggle), contentAlignment = androidx.compose.ui.Alignment.Center) {
                 Text(if (isPlaying) "Ⅱ" else "▶", color = Color(0xFF080B14), fontSize = 24.sp)
             }
-            TextButton(onClick = onNext) { Text("NEXT", color = Color.White) }
+            TextButton(onClick = onNext) { Text("NEXT", color = Color.White, fontSize = if (compactWidth) 10.sp else 14.sp) }
             TextButton(onClick = onRepeat) { Text(when (repeatMode) { Player.REPEAT_MODE_ALL -> "REPEAT ALL"; Player.REPEAT_MODE_ONE -> "REPEAT ONE"; else -> "REPEAT OFF" }, color = Color(0xFF8DEBFF)) }
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(sectionGap))
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text("PLAYBACK SPEED", color = Color(0xFF8DEBFF), fontSize = 11.sp, letterSpacing = 1.5.sp)
             Spacer(Modifier.weight(1f))
@@ -1075,7 +1077,7 @@ private fun PlayerScreen(
                 }
             )
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(sectionGap))
         Text("SLEEP TIMER", color = Color(0xFF8DEBFF), fontSize = 11.sp, letterSpacing = 1.5.sp)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(0, 15, 30, 45, 60).forEach { minutes ->
