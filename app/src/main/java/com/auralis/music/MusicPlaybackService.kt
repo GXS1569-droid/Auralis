@@ -165,7 +165,7 @@ class MusicPlaybackService : MediaLibraryService() {
                 .putInt("repeat_mode", repeatMode).apply()
         }
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
-            val safeSpeed = LibraryLogic.finiteClamped(playbackParameters.speed, 0.75f, 2f, 1f)
+            val safeSpeed = LibraryLogic.boundedPlaybackSpeed(playbackParameters.speed)
             getSharedPreferences("auralis_preferences", MODE_PRIVATE).edit()
                 .putFloat("playback_speed", safeSpeed).apply()
         }
@@ -572,7 +572,7 @@ class MusicPlaybackService : MediaLibraryService() {
                                     mediaSession.player.shuffleModeEnabled =
                                         preferences.getBoolean("shuffle_enabled", false)
                                     mediaSession.player.playbackParameters = PlaybackParameters(
-                                        LibraryLogic.finiteClamped(preferences.getFloat("playback_speed", 1f), 0.75f, 2f, 1f)
+                                        LibraryLogic.boundedPlaybackSpeed(preferences.getFloat("playback_speed", 1f))
                                     )
                                 }
                                 resultFuture.set(resume)
