@@ -633,6 +633,14 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun playbackResumePositionNeverRestoresAnEndedOrNegativePosition() {
+        assertEquals(0L, LibraryLogic.playbackResumePositionMs(245_000L, playbackEnded = true))
+        assertEquals(0L, LibraryLogic.playbackResumePositionMs(0L, playbackEnded = false))
+        assertEquals(0L, LibraryLogic.playbackResumePositionMs(-1L, playbackEnded = false))
+        assertEquals(245_000L, LibraryLogic.playbackResumePositionMs(245_000L, playbackEnded = false))
+    }
+
+    @Test
     fun recentTrackIsMovedToFrontOnlyOnce() {
         assertEquals(listOf("b", "a", "c"), LibraryLogic.updatedRecentIds("b", listOf("a", "b", "c", "b")))
     }
