@@ -21,8 +21,8 @@ class FlacVorbisCommentWriterTest {
         )
 
         val parsed = parseFlac(output.toByteArray())
-        assertArrayEquals(streamInfo, parsed.first { it.first == 0 }.second)
-        val comments = String(parsed.first { it.first == 4 }.second, StandardCharsets.UTF_8)
+        assertArrayEquals(streamInfo, parsed.first.first { it.first == 0 }.second)
+        val comments = String(parsed.first.first { it.first == 4 }.second, StandardCharsets.UTF_8)
         assertTrue(comments.contains("TITLE=AURALIS title"))
         assertTrue(comments.contains("ARTIST=Artist"))
         assertTrue(comments.contains("ALBUM=Album"))
@@ -42,8 +42,8 @@ class FlacVorbisCommentWriterTest {
         )
 
         val parsed = parseFlac(output.toByteArray())
-        assertArrayEquals(picture, parsed.first { it.first == 6 }.second)
-        assertArrayEquals(cueSheet, parsed.first { it.first == 5 }.second)
+        assertArrayEquals(picture, parsed.first.first { it.first == 6 }.second)
+        assertArrayEquals(cueSheet, parsed.first.first { it.first == 5 }.second)
         assertArrayEquals(byteArrayOf(11, 12), parsed.second)
     }
 
@@ -56,8 +56,8 @@ class FlacVorbisCommentWriterTest {
             output, "New", "Artist", "Album"
         )
         val parsed = parseFlac(output.toByteArray())
-        assertEquals(1, parsed.count { it.first == 4 })
-        assertTrue(String(parsed.first { it.first == 4 }.second, StandardCharsets.UTF_8).contains("TITLE=New"))
+        assertEquals(1, parsed.first.count { it.first == 4 })
+        assertTrue(String(parsed.first.first { it.first == 4 }.second, StandardCharsets.UTF_8).contains("TITLE=New"))
         assertArrayEquals(byteArrayOf(7), parsed.second)
     }
 
@@ -70,9 +70,9 @@ class FlacVorbisCommentWriterTest {
             output, "Title", "Artist", "Album", jpeg, "image/jpeg"
         )
         val parsed = parseFlac(output.toByteArray())
-        assertEquals(2, parsed.count { it.first == 6 })
-        assertArrayEquals(byteArrayOf(5, 4, 3), parsed.first { it.first == 6 }.second)
-        val picture = parsed.last { it.first == 6 }.second
+        assertEquals(2, parsed.first.count { it.first == 6 })
+        assertArrayEquals(byteArrayOf(5, 4, 3), parsed.first.first { it.first == 6 }.second)
+        val picture = parsed.first.last { it.first == 6 }.second
         assertEquals(3, readBigEndianInt(picture, 0))
         val mimeLength = readBigEndianInt(picture, 4)
         assertEquals("image/jpeg", String(picture, 8, mimeLength, StandardCharsets.UTF_8))
