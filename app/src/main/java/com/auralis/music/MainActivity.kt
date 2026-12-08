@@ -743,9 +743,11 @@ class MainActivity : ComponentActivity() {
         val track = LocalTrack(streamId(url), title, "Online stream", "Stream", null, uri)
         onlineTracks.add(track)
         val encoded = Base64.encodeToString("$title\n$url".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-        val saved = preferences.getStringSet("online_streams", emptySet())?.toMutableSet() ?: mutableSetOf()
+        val saved = LibraryLogic.boundedSavedStreams(
+            preferences.getStringSet("online_streams", emptySet()) ?: emptySet()
+        ).toMutableSet()
         saved.add(encoded)
-        preferences.edit().putStringSet("online_streams", saved).apply()
+        preferences.edit().putStringSet("online_streams", LibraryLogic.boundedSavedStreams(saved)).apply()
         if (hasAudioPermission()) loadLocalTracks() else tracks.add(track)
         return true
     }
@@ -762,11 +764,11 @@ class MainActivity : ComponentActivity() {
         val track = tracks.getOrNull(index) ?: return
         if (name.isBlank() || name !in playlistNames) return
         val key = "playlist_$name"
-        val ids = (preferences.getStringSet(key, emptySet()) ?: emptySet()).toMutableSet()
+        val ids = LibraryLogic.boundedPreferenceStrings(
+            preferences.getStringSet(key, emptySet()) ?: emptySet()
+        ).toMutableSet()
         ids.add(track.id.toString())
-        preferences.edit().putStringSet(
-            key, LibraryLogic.boundedPreferenceStrings(ids)
-        ).apply()
+        preferences.edit().putStringSet(key, LibraryLogic.boundedPreferenceStrings(ids)).apply()
         playlistRevision++
     }
 
