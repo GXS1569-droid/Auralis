@@ -330,7 +330,7 @@ class MusicPlaybackService : MediaLibraryService() {
                                 first.mediaMetadata.albumTitle?.toString().orEmpty().ifBlank { "Unknown album" },
                                 first.mediaMetadata.artist?.toString()
                             )
-                        }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.second }.thenBy { it.first })
+                        }.sortedWith(compareBy<Triple<String, String, String?>, String>(String.CASE_INSENSITIVE_ORDER) { it.second }.thenBy { it.first })
                             .map { (albumId, album, artist) -> browsableItem(albumId, album, artist) }
                         parentId == ARTISTS_ID -> LibraryLogic.sortedCaseInsensitiveLabels(
                             songs.map { it.mediaMetadata.artist?.toString().orEmpty().ifBlank { "Unknown artist" } }
@@ -528,8 +528,7 @@ class MusicPlaybackService : MediaLibraryService() {
         @OptIn(UnstableApi::class)
         override fun onPlaybackResumption(
             mediaSession: MediaSession,
-            controller: MediaSession.ControllerInfo,
-            isForPlayback: Boolean
+            controller: MediaSession.ControllerInfo
         ): ListenableFuture<MediaItemsWithStartPosition> {
             val resultFuture = SettableFuture.create<MediaItemsWithStartPosition>()
             submitLibraryTask(resultFuture) {
@@ -562,26 +561,20 @@ class MusicPlaybackService : MediaLibraryService() {
                         resultFuture.setException(IllegalStateException("No previous track is available to resume."))
                     } else {
                         val safeStartIndex = startIndex.coerceIn(0, queue.lastIndex)
-                        val lastPosition = if (isForPlayback) {
-                            preferences.getLong("last_position_ms", 0L).coerceAtLeast(0L)
-                        } else 0L
-                        val resumeItems = if (isForPlayback) queue else listOf(queue[safeStartIndex])
-                        val resumeIndex = if (isForPlayback) safeStartIndex else 0
-                        val resume = MediaItemsWithStartPosition(resumeItems, resumeIndex, lastPosition)
+                        val lastPosition = preferences.getLong("last_position_ms", 0L).coerceAtLeast(0L)
+                        val resume = MediaItemsWithStartPosition(queue, safeStartIndex, lastPosition)
                         // ExoPlayer is application-looper confined; this callback's library executor
                         // must not mutate player state directly.
                         val posted = serviceHandler.post {
                             try {
-                                if (isForPlayback) {
-                                    mediaSession.player.repeatMode = preferences.getInt(
-                                        "repeat_mode", Player.REPEAT_MODE_OFF
-                                    ).coerceIn(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL)
-                                    mediaSession.player.shuffleModeEnabled =
-                                        preferences.getBoolean("shuffle_enabled", false)
-                                    mediaSession.player.playbackParameters = PlaybackParameters(
-                                        LibraryLogic.boundedPlaybackSpeed(preferences.getFloat("playback_speed", 1f))
-                                    )
-                                }
+                                mediaSession.player.repeatMode = preferences.getInt(
+                                    "repeat_mode", Player.REPEAT_MODE_OFF
+                                ).coerceIn(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL)
+                                mediaSession.player.shuffleModeEnabled =
+                                    preferences.getBoolean("shuffle_enabled", false)
+                                mediaSession.player.playbackParameters = PlaybackParameters(
+                                    LibraryLogic.boundedPlaybackSpeed(preferences.getFloat("playback_speed", 1f))
+                                )
                                 resultFuture.set(resume)
                             } catch (error: Exception) {
                                 resultFuture.setException(error)

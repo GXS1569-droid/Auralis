@@ -44,6 +44,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.ln
@@ -68,6 +69,33 @@ private val EQ_DEFAULT_FREQUENCIES = listOf(31.5f, 63f, 125f, 250f, 500f, 1000f,
 private val LocalGlassAlpha = compositionLocalOf { 0.10f }
 private val LocalGlassRadius = compositionLocalOf { 22.dp }
 private val LocalGlassSpacing = compositionLocalOf { 7.dp }
+private val AuralisDarkColorScheme = darkColorScheme(
+    primary = Color(0xFF8DEBFF),
+    onPrimary = Color(0xFF07131B),
+    primaryContainer = Color(0xFF23394D),
+    onPrimaryContainer = Color(0xFFD5F7FF),
+    secondary = Color(0xFF9C84FF),
+    onSecondary = Color(0xFF120C29),
+    secondaryContainer = Color(0xFF2E2A4A),
+    onSecondaryContainer = Color(0xFFE7E1FF),
+    tertiary = Color(0xFF72E7D1),
+    onTertiary = Color(0xFF061B17),
+    background = Color(0xFF0A0B12),
+    onBackground = Color(0xFFF3F6FC),
+    surface = Color(0xFF141826),
+    onSurface = Color(0xFFF3F6FC),
+    surfaceVariant = Color(0xFF1D2337),
+    onSurfaceVariant = Color(0xFFB9C5DD),
+    surfaceContainerLowest = Color(0xFF0A0B12),
+    surfaceContainerLow = Color(0xFF111421),
+    surfaceContainer = Color(0xFF151929),
+    surfaceContainerHigh = Color(0xFF1B2033),
+    surfaceContainerHighest = Color(0xFF232940),
+    outline = Color(0xFF4B5675),
+    outlineVariant = Color(0xFF2B3249),
+    error = Color(0xFFFFB4AB),
+    onError = Color(0xFF3E0A07)
+)
 
 private data class LocalTrack(val id: Long, val title: String, val artist: String, val album: String, val artworkUri: Uri?, val uri: Uri, val folder: String = "Unknown folder", val genre: String = "Unknown genre", val albumId: Long = 0L)
 private data class Mp3ExportRequest(val track: LocalTrack, val title: String, val artist: String, val album: String)
@@ -317,7 +345,7 @@ class MainActivity : ComponentActivity() {
         playlistNames = LibraryLogic.boundedPlaylistNames(
             preferences.getStringSet("playlist_names", emptySet()) ?: emptySet()
         )
-        if (playlistNames.toSet() != (preferences.getStringSet("playlist_names", emptySet()) ?: emptySet())) {
+        if (playlistNames.toSet() != (preferences.getStringSet("playlist_names", emptySet()) ?: emptySet<String>())) {
             preferences.edit().putStringSet("playlist_names", playlistNames.toSet()).apply()
         }
         // Normalize each saved playlist membership set at load time, not only when it is edited.
@@ -333,7 +361,7 @@ class MainActivity : ComponentActivity() {
         favoriteTrackIds = LibraryLogic.boundedPreferenceStrings(
             preferences.getStringSet("favorite_track_ids", emptySet()) ?: emptySet()
         )
-        if (favoriteTrackIds != (preferences.getStringSet("favorite_track_ids", emptySet()) ?: emptySet())) {
+        if (favoriteTrackIds != (preferences.getStringSet("favorite_track_ids", emptySet()) ?: emptySet<String>())) {
             preferences.edit().putStringSet("favorite_track_ids", favoriteTrackIds).apply()
         }
         val timerRemaining = LibraryLogic.remainingSleepTimerMillis(
@@ -371,7 +399,7 @@ class MainActivity : ComponentActivity() {
         loadSavedStreams()
         connectPlaybackService()
         setContent {
-            MaterialTheme {
+            MaterialTheme(colorScheme = AuralisDarkColorScheme) {
                 AuralisApp(
                     tracks, currentTrack, isPlaying, libraryMessage,
                     onScan = { requestAudioAccess() },
@@ -1211,10 +1239,16 @@ private fun EqualizerScreen(
                     },
                     modifier = Modifier.size(32.dp)
                 )
-                Slider(modifier = Modifier.semantics { contentDescription = "${labels[index]} Hz equalizer gain in decibels" }, value = gain.coerceIn(-12f, 12f), onValueChange = { value ->
-                    val updated = gains.toMutableList().also { it[index] = value }
-                    onConfigChange(updated, frequencies, qs, types, enabled)
-                }, valueRange = -12f..12f, enabled = enabled.getOrElse(index) { true }, modifier = Modifier.weight(1f))
+                Slider(
+                    modifier = Modifier.weight(1f).semantics { contentDescription = "${labels[index]} Hz equalizer gain in decibels" },
+                    value = gain.coerceIn(-12f, 12f),
+                    onValueChange = { value ->
+                        val updated = gains.toMutableList().also { it[index] = value }
+                        onConfigChange(updated, frequencies, qs, types, enabled)
+                    },
+                    valueRange = -12f..12f,
+                    enabled = enabled.getOrElse(index) { true }
+                )
                 Text(String.format(java.util.Locale.US, "%+.1f", gain), color = if (enabled.getOrElse(index) { true }) Color.White else Color(0xFF69748A), fontSize = 10.sp, modifier = Modifier.width(42.dp))
             }
         }
@@ -1228,13 +1262,13 @@ private fun AuralisApp(
     tracks: List<LocalTrack>, currentTrack: LocalTrack?, isPlaying: Boolean, libraryMessage: String,
     onScan: () -> Unit, onPlay: (Int, String?, List<Long>?) -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit,
     positionMs: Long, durationMs: Long, onProgressTick: () -> Unit, onSeek: (Long) -> Unit, onPlayQueueTrack: (Int) -> Unit, onRemoveQueueTrack: (Int) -> Unit,
-    queueTracks: List<LocalTrack>, playbackSpeed: Float, onPlaybackSpeedChange: (Float) -> Unit,
+    queueTracks: List<LocalTrack>, currentQueueIndex: Int, playbackSpeed: Float, onPlaybackSpeedChange: (Float) -> Unit,
     sleepTimerMinutes: Int, onSleepTimerChange: (Int) -> Unit,
     lyricsText: String, onSaveLyrics: (String) -> Unit,
     playlistNames: List<String>, playlistContents: Map<String, Set<String>>, favoriteTrackIds: Set<String>, mostPlayedTrackIds: List<String>, onToggleFavorite: (Long) -> Unit,
     onEditTrack: (Int, String, String, String) -> Unit,
     onPickArtwork: (Long) -> Unit,
-    onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit, onRemoveFromPlaylist: (Int, String) -> Unit, onAddStream: (String, String) -> Boolean,
+    onCreatePlaylist: (String) -> Unit, onRenamePlaylist: (String, String) -> Unit, onDeletePlaylist: (String) -> Unit, onAddToPlaylist: (Int, String) -> Unit, onRemoveFromPlaylist: (Int, String) -> Unit, onAddStream: (String, String) -> Boolean,
     recentTracks: List<LocalTrack>, recentTrackIds: List<String>,
     shuffleEnabled: Boolean, repeatMode: Int, onShuffle: () -> Unit, onRepeat: () -> Unit,
     glassAlpha: Float, glassRadius: Float, onGlassChange: (Float, Float) -> Unit,
@@ -1322,7 +1356,7 @@ private fun AuralisApp(
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (selectedTab) {
                         AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard, homeCardOrder)
-                        AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, favoriteTrackIds, recentTrackIds, mostPlayedTrackIds, onToggleFavorite, onEditTrack, onPickArtwork, onCreatePlaylist, onAddToPlaylist, onRemoveFromPlaylist, onAddStream, onExportMp3)
+                        AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, favoriteTrackIds, recentTrackIds, mostPlayedTrackIds, onToggleFavorite, onEditTrack, onPickArtwork, onCreatePlaylist, onRenamePlaylist, onDeletePlaylist, onAddToPlaylist, onRemoveFromPlaylist, onAddStream, onExportMp3)
                         AuralisTab.PLAYER -> PlayerScreen(currentTrack, isPlaying, positionMs, durationMs, onToggle, onNext, onPrevious, onSeek, onPlayQueueTrack, onRemoveQueueTrack, queueTracks, currentQueueIndex, playbackSpeed, onPlaybackSpeedChange, sleepTimerMinutes, onSleepTimerChange, lyricsText, onSaveLyrics, shuffleEnabled, repeatMode, onShuffle, onRepeat)
                         AuralisTab.EQUALIZER -> EqualizerScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, onEqConfigChange)
                         AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, compressorStrength, onCompressorChange, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange, visualizerLevels)
@@ -1637,7 +1671,7 @@ private fun LibraryScreen(
                                     onAddToPlaylist(addingTrackIndex, name)
                                     addingTrackIndex = -1
                                 }
-                            ) { Text(name, color = Color.White) }
+                            ) { Text(name, color = MaterialTheme.colorScheme.onSurface) }
                         }
                     }
                 },
