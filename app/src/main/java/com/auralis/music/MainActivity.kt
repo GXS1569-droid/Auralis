@@ -259,7 +259,7 @@ class MainActivity : ComponentActivity() {
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { shuffleEnabled = shuffleModeEnabled }
         override fun onRepeatModeChanged(repeatModeValue: Int) { repeatMode = repeatModeValue }
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
-            playbackSpeed = LibraryLogic.finiteClamped(playbackParameters.speed, 0.75f, 2f, 1f)
+            playbackSpeed = LibraryLogic.boundedPlaybackSpeed(playbackParameters.speed)
         }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val track = mediaItem?.mediaId?.toLongOrNull()?.let { id -> tracks.firstOrNull { it.id == id } }
@@ -285,7 +285,7 @@ class MainActivity : ComponentActivity() {
         bassStrength = preferences.getFloat("bass_strength", 0f)
         virtualizerStrength = preferences.getFloat("virtualizer_strength", 0f)
         reverbPreset = preferences.getInt("reverb_preset", PresetReverb.PRESET_NONE.toInt())
-        playbackSpeed = LibraryLogic.finiteClamped(preferences.getFloat("playback_speed", 1f), 0.75f, 2f, 1f)
+        playbackSpeed = LibraryLogic.boundedPlaybackSpeed(preferences.getFloat("playback_speed", 1f))
         glassAlpha = preferences.getFloat("glass_alpha", 0.10f)
         glassRadius = preferences.getFloat("glass_radius", 22f)
         panelSpacing = preferences.getFloat("panel_spacing", 7f)
@@ -380,9 +380,10 @@ class MainActivity : ComponentActivity() {
                     sleepTimerMinutes = sleepTimerMinutes,
                     onSleepTimerChange = { minutes -> setSleepTimer(minutes) },
                     onPlaybackSpeedChange = { speed ->
-                        playbackSpeed = speed
-                        preferences.edit().putFloat("playback_speed", speed).apply()
-                        controller?.playbackParameters = PlaybackParameters(speed)
+                        val safeSpeed = LibraryLogic.boundedPlaybackSpeed(speed)
+                        playbackSpeed = safeSpeed
+                        preferences.edit().putFloat("playback_speed", safeSpeed).apply()
+                        controller?.playbackParameters = PlaybackParameters(safeSpeed)
                     },
                     onProgressTick = {
                         val player = controller
