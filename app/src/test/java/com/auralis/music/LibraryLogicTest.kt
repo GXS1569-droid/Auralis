@@ -271,7 +271,7 @@ class LibraryLogicTest {
         assertEquals(expected, actual)
         assertEquals("track-6500", actual.first[actual.second])
         assertEquals(queue.size - 1, actual.first.last().let { queue.indexOf(it) })
-        assertEquals(true, reads < queue.size * 3)
+        assertEquals(queue.size * 2, reads)
     }
 
     @Test
