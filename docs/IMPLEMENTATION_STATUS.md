@@ -56,3 +56,8 @@ This document tracks code-level scope separately from build and device verificat
 - Test Android Auto/media-browser browsing, widget actions, notification/lock-screen controls, Bluetooth/headset behavior and audio effects on real devices.
 - Embedded tag export is limited to MP3/ID3v2.3 and creates a separate copy, including supported JPEG/PNG cover art; other audio formats are not writable yet. Source streams are scoped so they are closed even when destination creation fails. True crossfade remains unfinished. The live PCM visualizer and MP3 tag writer need runtime/build verification.
 - A signed release build and store/distribution checks are still separate release tasks.
+
+
+## Latest responsive Player adjustment
+
+The Player screen now sizes its artwork to 28% of the available content height, clamped between 150 dp and 250 dp. The Player column remains vertically scrollable so transport, lyrics, timer, and queue controls remain reachable on shorter displays. This is a source-level responsive improvement; the separate small-screen interaction review and visual verification remain pending until device/build validation is approved.
