@@ -253,26 +253,59 @@ internal object LibraryLogic {
         queueIds: List<String>,
         currentIndex: Int,
         maximum: Int = 5_000
+    ): Pair<List<String>, Int> = boundedQueueSnapshot(queueIds.size, currentIndex, maximum, queueIds::get)
+
+    /**
+     * Creates a bounded persisted queue without first materializing every player item ID.
+     * The accessor is read twice so memory stays proportional to [maximum], even for
+     * unusually large in-memory queues.
+     */
+    fun boundedQueueSnapshot(
+        queueSize: Int,
+        currentIndex: Int,
+        maximum: Int = 5_000,
+        queueIdAt: (Int) -> String
     ): Pair<List<String>, Int> {
-        if (maximum <= 0 || queueIds.isEmpty()) return emptyList<String>() to 0
-        val validEntries = queueIds.withIndex().filter { it.value.isNotBlank() }
-        if (validEntries.isEmpty()) return emptyList<String>() to 0
-        val currentEntry = validEntries.firstOrNull { it.index == currentIndex }
-            ?: validEntries.firstOrNull { it.index >= currentIndex }
-            ?: validEntries.last()
-        if (validEntries.size <= maximum) {
-            val restoredIndex = validEntries.indexOf(currentEntry)
-            return validEntries.map { it.value } to restoredIndex
+        if (maximum <= 0 || queueSize <= 0) return emptyList<String>() to 0
+        var validCount = 0
+        var activeOriginalIndex = -1
+        var activeValidPosition = -1
+        var firstAtOrAfterCurrentIndex = -1
+        var lastValidIndex = -1
+        for (index in 0 until queueSize) {
+            if (queueIdAt(index).isBlank()) continue
+            if (firstAtOrAfterCurrentIndex < 0 && index >= currentIndex) {
+                firstAtOrAfterCurrentIndex = index
+                if (index == currentIndex) activeOriginalIndex = index
+            }
+            if (index == currentIndex) activeOriginalIndex = index
+            lastValidIndex = index
+            validCount++
         }
-        // Keep a window around the active item so large queues retain useful
-        // previous/next context instead of silently dropping the current track.
-        val currentPosition = validEntries.indexOf(currentEntry)
-        val before = (maximum / 4).coerceAtMost(currentPosition)
-        val start = currentPosition - before
-        val end = (start + maximum).coerceAtMost(validEntries.size)
+        if (validCount == 0) return emptyList<String>() to 0
+        if (activeOriginalIndex < 0) activeOriginalIndex = firstAtOrAfterCurrentIndex.takeIf { it >= 0 } ?: lastValidIndex
+        var validPosition = 0
+        for (index in 0 until queueSize) {
+            if (queueIdAt(index).isBlank()) continue
+            if (index == activeOriginalIndex) {
+                activeValidPosition = validPosition
+                break
+            }
+            validPosition++
+        }
+        val before = (maximum / 4).coerceAtMost(activeValidPosition)
+        val start = activeValidPosition - before
+        val end = (start + maximum).coerceAtMost(validCount)
         val windowStart = (end - maximum).coerceAtLeast(0)
-        val window = validEntries.subList(windowStart, end)
-        return window.map { it.value } to (currentPosition - windowStart)
+        val saved = ArrayList<String>((end - windowStart).coerceAtMost(maximum))
+        validPosition = 0
+        for (index in 0 until queueSize) {
+            val id = queueIdAt(index)
+            if (id.isBlank()) continue
+            if (validPosition in windowStart until end) saved += id
+            validPosition++
+        }
+        return saved to (activeValidPosition - windowStart)
     }
 
     fun restoredQueueIndex(queueIds: List<String>, currentId: String?, savedIndex: Int): Int {
