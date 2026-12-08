@@ -81,6 +81,44 @@ class FlacVorbisCommentWriterTest {
     }
 
     @Test
+    fun replacesOldFlacFrontCoverButPreservesOtherPictureTypes() {
+        val oldCover = flacPictureBlock(3, byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 1))
+        val artistPhoto = flacPictureBlock(8, byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 2))
+        val newCover = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 3, 4)
+        val output = ByteArrayOutputStream()
+        FlacVorbisCommentWriter.writeTaggedCopy(
+            ByteArrayInputStream(
+                flacFile(listOf(0 to ByteArray(34), 6 to oldCover, 6 to artistPhoto), byteArrayOf(6, 7))
+            ),
+            output, "Title", "Artist", "Album", newCover, "image/jpeg"
+        )
+        val pictures = parseFlac(output.toByteArray()).first.filter { it.first == 6 }.map { it.second }
+        assertEquals(2, pictures.size)
+        assertEquals(8, readBigEndianInt(pictures.first(), 0))
+        assertEquals(3, readBigEndianInt(pictures.last(), 0))
+        assertArrayEquals(newCover, pictures.last().copyOfRange(pictures.last().size - newCover.size, pictures.last().size))
+    }
+
+    private fun flacPictureBlock(type: Int, image: ByteArray): ByteArray {
+        val output = ByteArrayOutputStream()
+        fun writeInt(value: Int) {
+            output.write((value ushr 24) and 0xFF)
+            output.write((value ushr 16) and 0xFF)
+            output.write((value ushr 8) and 0xFF)
+            output.write(value and 0xFF)
+        }
+        val mime = "image/jpeg".toByteArray(StandardCharsets.UTF_8)
+        writeInt(type)
+        writeInt(mime.size)
+        output.write(mime)
+        writeInt(0) // Description.
+        repeat(4) { writeInt(0) } // Dimensions, depth and indexed colors.
+        writeInt(image.size)
+        output.write(image)
+        return output.toByteArray()
+    }
+
+    @Test
     fun rejectsPictureBlockThatExceedsFlacTwentyFourBitLengthBeforeWriting() {
         val jpeg = ByteArray(16 * 1024 * 1024).also {
             it[0] = 0xFF.toByte()
