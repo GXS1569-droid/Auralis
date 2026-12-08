@@ -642,6 +642,16 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun playlistCreationValidationRejectsBlankDuplicateOversizedAndFullLibrary() {
+        assertTrue(LibraryLogic.canCreatePlaylist(" Road Trip ", setOf("Focus")))
+        assertFalse(LibraryLogic.canCreatePlaylist("   ", emptySet()))
+        assertFalse(LibraryLogic.canCreatePlaylist("road trip", setOf("Road Trip")))
+        assertFalse(LibraryLogic.canCreatePlaylist("x".repeat(33), emptySet()))
+        assertFalse(LibraryLogic.canCreatePlaylist("New", setOf("A", "B"), maximumItems = 2))
+        assertFalse(LibraryLogic.canCreatePlaylist("New", emptySet(), maximumItems = 0))
+    }
+
+    @Test
     fun playlistNamesAreTrimmedDeduplicatedAndBounded() {
         assertEquals(
             listOf("Alpha", "Beta"),
