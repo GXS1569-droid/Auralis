@@ -266,7 +266,9 @@ class MainActivity : ComponentActivity() {
         if (favoriteTrackIds != (preferences.getStringSet("favorite_track_ids", emptySet()) ?: emptySet())) {
             preferences.edit().putStringSet("favorite_track_ids", favoriteTrackIds).apply()
         }
-        val timerRemaining = preferences.getLong("sleep_timer_deadline_ms", 0L) - System.currentTimeMillis()
+        val timerRemaining = LibraryLogic.remainingSleepTimerMillis(
+            preferences.getLong("sleep_timer_deadline_ms", 0L), System.currentTimeMillis()
+        )
         sleepTimerMinutes = if (timerRemaining > 0L) ((timerRemaining + 59_999L) / 60_000L).toInt() else 0
         recentTrackIds = LibraryLogic.parseBoundedIdList(
             preferences.getString("recent_track_ids", "").orEmpty()
