@@ -137,15 +137,19 @@ class LibraryLogicTest {
     }
 
     @Test
-    fun controllerMediaUrisAllowOnlyHttpsAndMediaStoreContent() {
-        assertTrue(LibraryLogic.isAllowedControllerMediaUri("https", "music.example", true))
-        assertTrue(LibraryLogic.isAllowedControllerMediaUri("HTTPS", "music.example", true))
-        assertTrue(LibraryLogic.isAllowedControllerMediaUri("content", "media", false))
-        assertFalse(LibraryLogic.isAllowedControllerMediaUri("http", "music.example", true))
-        assertFalse(LibraryLogic.isAllowedControllerMediaUri("https", null, false))
-        assertFalse(LibraryLogic.isAllowedControllerMediaUri("content", "com.example.provider", false))
-        assertFalse(LibraryLogic.isAllowedControllerMediaUri("file", null, false))
-        assertFalse(LibraryLogic.isAllowedControllerMediaUri("android.resource", "com.auralis.music", false))
+    fun controllerMediaUrisAllowOnlyHttpsAndMediaStoreAudio() {
+        assertTrue(LibraryLogic.isAllowedControllerMediaUri("https", "music.example", true, "/track.mp3"))
+        assertTrue(LibraryLogic.isAllowedControllerMediaUri("HTTPS", "music.example", true, "/track.mp3"))
+        assertTrue(LibraryLogic.isAllowedControllerMediaUri("content", "media", false, "/external/audio/media/42"))
+        assertTrue(LibraryLogic.isAllowedControllerMediaUri("content", "media", false, "/external_primary/audio/media/42"))
+        assertFalse(LibraryLogic.isAllowedControllerMediaUri("http", "music.example", true, "/track.mp3"))
+        assertFalse(LibraryLogic.isAllowedControllerMediaUri("https", null, false, "/track.mp3"))
+        assertFalse(LibraryLogic.isAllowedControllerMediaUri("content", "com.example.provider", false, "/external/audio/media/42"))
+        assertFalse(LibraryLogic.isAllowedControllerMediaUri("content", "media", false, "/external/images/media/42"))
+        assertFalse(LibraryLogic.isAllowedControllerMediaUri("content", "media", false, "/external/audio/albumart/42"))
+        assertFalse(LibraryLogic.isAllowedControllerMediaUri("content", "media", false, null))
+        assertFalse(LibraryLogic.isAllowedControllerMediaUri("file", null, false, "/track.mp3"))
+        assertFalse(LibraryLogic.isAllowedControllerMediaUri("android.resource", "com.auralis.music", false, "/raw/track"))
     }
 
     @Test
