@@ -652,6 +652,18 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun playlistRenameValidationRejectsNoOpsAndCaseInsensitiveDuplicates() {
+        val names = setOf("Road Trip", "Focus")
+        assertTrue(LibraryLogic.canRenamePlaylist("Road Trip", " ROAD TRIP ", names))
+        assertTrue(LibraryLogic.canRenamePlaylist("Road Trip", "Evening Mix", names))
+        assertFalse(LibraryLogic.canRenamePlaylist("Road Trip", "Road Trip", names))
+        assertFalse(LibraryLogic.canRenamePlaylist("Road Trip", " focus ", names))
+        assertFalse(LibraryLogic.canRenamePlaylist("Missing", "New Name", names))
+        assertFalse(LibraryLogic.canRenamePlaylist("Road Trip", "x".repeat(33), names))
+        assertFalse(LibraryLogic.canRenamePlaylist("Road Trip", "  ", names))
+    }
+
+    @Test
     fun playlistNamesAreTrimmedDeduplicatedAndBounded() {
         assertEquals(
             listOf("Alpha", "Beta"),
