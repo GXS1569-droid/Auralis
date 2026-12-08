@@ -296,6 +296,7 @@ class MusicPlaybackService : MediaLibraryService() {
                         parentId == FOLDERS_ID -> songs
                             .mapNotNull { item -> item.mediaMetadata.extras?.getString(EXTRA_FOLDER_PATH)?.takeIf(String::isNotBlank) }
                             .let { LibraryLogic.boundedFolderPaths(it) }
+                            .filter(LibraryLogic::isSafeFolderPath)
                             .map { folder -> browsableItem(folderMediaId(folder), folder.trimEnd('/').substringAfterLast('/').ifBlank { "Music" }, folder) }
                         parentId.startsWith(FOLDER_PREFIX) -> {
                             val folder = decodeFolderMediaId(parentId)
