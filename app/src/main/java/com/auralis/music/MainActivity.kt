@@ -600,9 +600,9 @@ class MainActivity : ComponentActivity() {
                             val defaultAlbum = it.getString(albumCol)?.takeIf(String::isNotBlank) ?: "Unknown album"
                             tracksFound += LocalTrack(
                                 id,
-                                preferences.getString("track_title_$id", defaultTitle) ?: defaultTitle,
-                                preferences.getString("track_artist_$id", defaultArtist) ?: defaultArtist,
-                                preferences.getString("track_album_$id", defaultAlbum) ?: defaultAlbum,
+                                LibraryLogic.boundedTrackMetadata(preferences.getString("track_title_$id", defaultTitle), defaultTitle, 160),
+                                LibraryLogic.boundedTrackMetadata(preferences.getString("track_artist_$id", defaultArtist), defaultArtist, 120),
+                                LibraryLogic.boundedTrackMetadata(preferences.getString("track_album_$id", defaultAlbum), defaultAlbum, 120),
                                 preferences.getString("track_artwork_$id", null)?.let(Uri::parse)
                                     ?: it.getLong(albumIdCol).takeIf { albumId -> albumId > 0 }?.let {
                                         Uri.parse("content://media/external/audio/albumart/$it")
@@ -783,9 +783,9 @@ class MainActivity : ComponentActivity() {
     private fun saveTrackMetadata(index: Int, rawTitle: String, rawArtist: String, rawAlbum: String) {
         val track = tracks.getOrNull(index) ?: return
         val updated = track.copy(
-            title = rawTitle.trim().ifBlank { track.title }.take(160),
-            artist = rawArtist.trim().ifBlank { track.artist }.take(120),
-            album = rawAlbum.trim().ifBlank { track.album }.take(120)
+            title = LibraryLogic.boundedTrackMetadata(rawTitle, track.title, 160),
+            artist = LibraryLogic.boundedTrackMetadata(rawArtist, track.artist, 120),
+            album = LibraryLogic.boundedTrackMetadata(rawAlbum, track.album, 120)
         )
         tracks[index] = updated
         playbackQueue = playbackQueue.map { queued -> if (queued.id == track.id) updated else queued }
