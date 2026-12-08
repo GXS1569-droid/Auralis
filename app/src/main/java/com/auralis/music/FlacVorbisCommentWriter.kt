@@ -69,6 +69,8 @@ internal object FlacVorbisCommentWriter {
             if (type == 4) {
                 require(!foundComments) { "Multiple FLAC Vorbis comment blocks are not supported." }
                 foundComments = true
+            } else if (type == 6 && pictureBlock != null && isFrontCoverPicture(data)) {
+                // Replace old front covers so readers do not keep selecting stale artwork.
             } else {
                 blocks += type to data
             }
@@ -141,6 +143,15 @@ internal object FlacVorbisCommentWriter {
         writeBigEndianInt(output, image.size)
         output.write(image)
         return output.toByteArray()
+    }
+
+    private fun isFrontCoverPicture(data: ByteArray): Boolean {
+        if (data.size < 4) return false
+        val pictureType = ((data[0].toInt() and 0xFF) shl 24) or
+            ((data[1].toInt() and 0xFF) shl 16) or
+            ((data[2].toInt() and 0xFF) shl 8) or
+            (data[3].toInt() and 0xFF)
+        return pictureType == 3
     }
 
     private fun writeBigEndianInt(output: OutputStream, value: Int) {
