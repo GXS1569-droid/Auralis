@@ -496,9 +496,13 @@ class MusicPlaybackService : MediaLibraryService() {
                     } else {
                         listOfNotNull(lastMediaId?.let { itemsById[it] })
                     }
-                    val startIndex = queue.indexOfFirst { it.mediaId == lastMediaId }
-                        .takeIf { it >= 0 } ?: preferences.getInt("last_queue_index", 0)
-                            .coerceIn(0, (queue.size - 1).coerceAtLeast(0))
+                    // Prefer the saved index when it still identifies the active media ID;
+                    // this preserves the exact occurrence when a queue intentionally repeats a track.
+                    val startIndex = LibraryLogic.restoredQueueIndex(
+                        queue.map { it.mediaId },
+                        lastMediaId,
+                        preferences.getInt("last_queue_index", 0)
+                    )
                     if (queue.isEmpty()) {
                         resultFuture.setException(IllegalStateException("No previous track is available to resume."))
                     } else {
