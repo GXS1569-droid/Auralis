@@ -244,7 +244,9 @@ class MusicPlaybackService : MediaLibraryService() {
             submitLibraryTask(resultFuture) {
                 try {
                     require(LibraryLogic.isSafeBrowserIdentifier(parentId)) { "Browser parent identifier is invalid." }
-                    val songs = queryLibraryItems()
+                    // The root contains only fixed category entries; defer MediaStore scanning
+                    // until a child branch actually needs track metadata.
+                    val songs by lazy(LazyThreadSafetyMode.NONE) { queryLibraryItems() }
                     val children = when {
                         parentId == ROOT_ID -> listOf(
                             browsableItem(SONGS_ID, "Songs"),
