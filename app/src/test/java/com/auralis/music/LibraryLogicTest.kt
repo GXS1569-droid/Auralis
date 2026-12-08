@@ -137,6 +137,18 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun controllerMediaUrisAllowOnlyHttpsAndMediaStoreContent() {
+        assertTrue(LibraryLogic.isAllowedControllerMediaUri("https", "music.example", true))
+        assertTrue(LibraryLogic.isAllowedControllerMediaUri("HTTPS", "music.example", true))
+        assertTrue(LibraryLogic.isAllowedControllerMediaUri("content", "media", false))
+        assertFalse(LibraryLogic.isAllowedControllerMediaUri("http", "music.example", true))
+        assertFalse(LibraryLogic.isAllowedControllerMediaUri("https", null, false))
+        assertFalse(LibraryLogic.isAllowedControllerMediaUri("content", "com.example.provider", false))
+        assertFalse(LibraryLogic.isAllowedControllerMediaUri("file", null, false))
+        assertFalse(LibraryLogic.isAllowedControllerMediaUri("android.resource", "com.auralis.music", false))
+    }
+
+    @Test
     fun visualizerBucketsCoverTheFullRangeAndStayInBounds() {
         assertEquals(0, LibraryLogic.visualizerBucket(0, 240, 24))
         assertEquals(23, LibraryLogic.visualizerBucket(239, 240, 24))
