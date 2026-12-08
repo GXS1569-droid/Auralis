@@ -325,12 +325,12 @@ class MusicPlaybackService : MediaLibraryService() {
                             )
                         }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.second }.thenBy { it.first })
                             .map { (albumId, album, artist) -> browsableItem(albumId, album, artist) }
-                        parentId == ARTISTS_ID -> songs.groupBy { it.mediaMetadata.artist?.toString().orEmpty().ifBlank { "Unknown artist" } }
-                            .toSortedMap(String.CASE_INSENSITIVE_ORDER)
-                            .map { (artist, _) -> browsableItem("artist:$artist", artist) }
-                        parentId == GENRES_ID -> songs.groupBy { it.mediaMetadata.genre?.toString().orEmpty().ifBlank { "Unknown genre" } }
-                            .toSortedMap(String.CASE_INSENSITIVE_ORDER)
-                            .map { (genre, _) -> browsableItem("genre:$genre", genre) }
+                        parentId == ARTISTS_ID -> LibraryLogic.sortedCaseInsensitiveLabels(
+                            songs.map { it.mediaMetadata.artist?.toString().orEmpty().ifBlank { "Unknown artist" } }
+                        ).map { artist -> browsableItem("artist:$artist", artist) }
+                        parentId == GENRES_ID -> LibraryLogic.sortedCaseInsensitiveLabels(
+                            songs.map { it.mediaMetadata.genre?.toString().orEmpty().ifBlank { "Unknown genre" } }
+                        ).map { genre -> browsableItem("genre:$genre", genre) }
                         parentId.startsWith("genre:") -> {
                             val genre = parentId.removePrefix("genre:")
                             songs.filter { it.mediaMetadata.genre?.toString().orEmpty().ifBlank { "Unknown genre" } == genre }
