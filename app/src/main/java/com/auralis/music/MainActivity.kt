@@ -1534,11 +1534,11 @@ private fun LibraryScreen(
                             editTitle = track.title
                             editArtist = track.artist
                             editAlbum = track.album
-                        }) { Text("EDIT") }
-                        TextButton(onClick = { onPickArtwork(track.id) }) { Text("ART") }
-                        TextButton(onClick = { onToggleFavorite(track.id) }) { Text(if (track.id.toString() in favoriteTrackIds) "★" else "☆") }
-                        if (playlistNames.isNotEmpty()) TextButton(onClick = { addingTrackIndex = originalIndex }) { Text("LIST") }
-                        if (activePlaylist != null) TextButton(onClick = { onRemoveFromPlaylist(originalIndex, activePlaylist) }) { Text("REMOVE") }
+                        }, modifier = Modifier.semantics { contentDescription = "Edit metadata for ${track.title}" }) { Text("EDIT") }
+                        TextButton(onClick = { onPickArtwork(track.id) }, modifier = Modifier.semantics { contentDescription = "Choose artwork for ${track.title}" }) { Text("ART") }
+                        TextButton(onClick = { onToggleFavorite(track.id) }, modifier = Modifier.semantics { contentDescription = if (track.id.toString() in favoriteTrackIds) "Remove ${track.title} from favorites" else "Add ${track.title} to favorites" }) { Text(if (track.id.toString() in favoriteTrackIds) "★" else "☆") }
+                        if (playlistNames.isNotEmpty()) TextButton(onClick = { addingTrackIndex = originalIndex }, modifier = Modifier.semantics { contentDescription = "Add ${track.title} to a playlist" }) { Text("LIST") }
+                        if (activePlaylist != null) TextButton(onClick = { onRemoveFromPlaylist(originalIndex, activePlaylist) }, modifier = Modifier.semantics { contentDescription = "Remove ${track.title} from $activePlaylist" }) { Text("REMOVE") }
                     }
                 }
             }
