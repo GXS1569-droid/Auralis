@@ -18,6 +18,9 @@ internal object LibraryLogic {
         return ordered + available.filterNot { it in ordered }
     }
 
+    fun normalizedHomeCardOrder(requested: List<String>): List<String> =
+        normalizedTabOrder(requested, listOf("artwork", "recent"))
+
     fun shouldReleaseArtworkGrant(
         previousUri: String?,
         replacementUri: String,
