@@ -151,7 +151,7 @@ class LibraryLogicTest {
         assertEquals(true, LibraryLogic.matchesLibraryQuery("ok computer", null, null, "OK Computer"))
         assertEquals(true, LibraryLogic.matchesLibraryQuery("  jazz  ", null, null, null, genre = "Jazz"))
         assertEquals(true, LibraryLogic.matchesLibraryQuery("folder", null, null, null, folder = "Music/Folder"))
-        assertEquals(true, LibraryLogic.matchesLibraryQuery("   ", null, null, null))
+        assertEquals(false, LibraryLogic.matchesLibraryQuery("   ", null, null, null))
     }
 
     @Test
