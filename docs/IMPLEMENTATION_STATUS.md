@@ -73,3 +73,6 @@ Widget track-title handling is now bounded at 160 UTF-16 code units in both the 
 
 
 Per-track display metadata is now bounded on both persistence and read paths. Titles are capped at 160 characters; artist and album overrides at 120. Legacy preference values are normalized during library scanning and media-browser item creation, and newly edited values use the same trim/fallback and surrogate-pair-safe truncation helper. Regression tests cover blank and null values, fallback behavior, limits, Unicode boundaries, and invalid limits. Test execution remains pending under the agreed no-test workflow.
+
+
+FLAC tagged-copy export now accepts the selected per-track JPEG/PNG artwork and writes it as a native FLAC PICTURE metadata block with picture type 3 (front cover). Image signatures are checked against the MIME type; unsupported image formats and images over 16 MB are rejected. Existing picture blocks and unrelated metadata remain preserved, with the selected cover added as an additional front-cover block. Generated FLAC metadata block lengths are checked against the format's 24-bit length field before any destination bytes are written. Regression tests cover selected-cover encoding, existing-picture preservation, MIME mismatch, and the 24-bit block-size boundary. These tests have been authored but not executed.
