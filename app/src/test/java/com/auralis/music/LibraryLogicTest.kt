@@ -7,6 +7,15 @@ import org.junit.Test
 
 class LibraryLogicTest {
     @Test
+    fun artworkGrantIsReleasedOnlyWhenNoOtherTrackReferencesIt() {
+        val oldUri = "content://provider/document/cover-1"
+        assertFalse(LibraryLogic.shouldReleaseArtworkGrant(oldUri, oldUri, emptyList()))
+        assertFalse(LibraryLogic.shouldReleaseArtworkGrant(oldUri, "content://provider/document/cover-2", listOf(oldUri)))
+        assertTrue(LibraryLogic.shouldReleaseArtworkGrant(oldUri, "content://provider/document/cover-2", listOf("content://provider/document/cover-3")))
+        assertFalse(LibraryLogic.shouldReleaseArtworkGrant(null, "content://provider/document/cover-2", emptyList()))
+    }
+
+    @Test
     fun albumCollectionsDistinguishSameNamedAlbumsByArtistAndPreferMediaStoreIds() {
         assertEquals("album:id:42", LibraryLogic.albumCollectionId(42L, "Shared Album", "Artist A"))
         assertEquals("album:id:42", LibraryLogic.albumCollectionId(42L, "Shared Album", "Artist B"))
