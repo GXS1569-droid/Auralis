@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -194,10 +195,34 @@ class MainActivity : ComponentActivity() {
         val trackId = pendingArtworkTrackId
         pendingArtworkTrackId = null
         if (uri != null && trackId != null) {
-            try {
+            val permissionPersisted = try {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            } catch (_: Exception) {}
-            preferences.edit().putString("track_artwork_$trackId", uri.toString()).apply()
+                true
+            } catch (_: SecurityException) {
+                false
+            } catch (_: Exception) {
+                false
+            }
+            if (!permissionPersisted) {
+                Toast.makeText(this, "AURALIS couldn't keep access to that image. Choose an image from a provider that supports persistent access.", Toast.LENGTH_LONG).show()
+                return@registerForActivityResult
+            }
+
+            val preferenceKey = "track_artwork_$trackId"
+            val previousArtworkUri = preferences.getString(preferenceKey, null)?.let(Uri::parse)
+            preferences.edit().putString(preferenceKey, uri.toString()).apply()
+            if (previousArtworkUri != null && previousArtworkUri != uri) {
+                try {
+                    contentResolver.releasePersistableUriPermission(
+                        previousArtworkUri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (_: SecurityException) {
+                    // The previous provider grant may already have been revoked.
+                } catch (_: Exception) {
+                    // Releasing an obsolete grant must not undo the newly saved artwork.
+                }
+            }
             val index = tracks.indexOfFirst { it.id == trackId }
             if (index >= 0) {
                 val updated = tracks[index].copy(artworkUri = uri)
