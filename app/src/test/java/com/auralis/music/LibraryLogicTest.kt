@@ -376,6 +376,17 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun widgetTrackTitlesAreTrimmedBoundedAndUnicodeSafe() {
+        assertEquals("Unknown track", LibraryLogic.boundedWidgetTrackTitle(null))
+        assertEquals("Unknown track", LibraryLogic.boundedWidgetTrackTitle("   "))
+        assertEquals("Track", LibraryLogic.boundedWidgetTrackTitle("  Track  "))
+        assertEquals("AB", LibraryLogic.boundedWidgetTrackTitle("AB😀C", maximumCharacters = 3))
+        assertEquals("Unknown track", LibraryLogic.boundedWidgetTrackTitle("😀title", maximumCharacters = 1))
+        assertEquals("A", LibraryLogic.boundedWidgetTrackTitle("A very long title", maximumCharacters = 1))
+        assertEquals("Unknown track", LibraryLogic.boundedWidgetTrackTitle("Title", maximumCharacters = 0))
+    }
+
+    @Test
     fun removingUpcomingQueueItemKeepsCurrentAndOtherItems() {
         assertEquals(listOf("a", "b", "d"),
             LibraryLogic.removeUpcomingQueueItem(listOf("a", "b", "c", "d"), 2, 1))
