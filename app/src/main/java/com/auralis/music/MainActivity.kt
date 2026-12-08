@@ -773,10 +773,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun renamePlaylist(oldName: String, rawNewName: String) {
-        val newName = rawNewName.trim().take(32)
-        if (oldName !in playlistNames || newName.isBlank() ||
-            playlistNames.any { it.equals(newName, ignoreCase = true) && it != oldName } || newName == oldName
-        ) return
+        val newName = rawNewName.trim()
+        if (!LibraryLogic.canRenamePlaylist(oldName, newName, playlistNames.toSet())) return
         val ids = LibraryLogic.boundedPreferenceStrings(
             preferences.getStringSet("playlist_$oldName", emptySet()) ?: emptySet()
         )
@@ -1647,8 +1645,9 @@ private fun LibraryScreen(
                 },
                 confirmButton = {
                     TextButton(
-                        enabled = renamePlaylistValue.isNotBlank() &&
-                            playlistNames.none { it.equals(renamePlaylistValue.trim(), true) && it != renamePlaylistTarget },
+                        enabled = renamePlaylistTarget?.let { target ->
+                            LibraryLogic.canRenamePlaylist(target, renamePlaylistValue, playlistNames.toSet())
+                        } == true,
                         onClick = {
                             renamePlaylistTarget?.let { onRenamePlaylist(it, renamePlaylistValue) }
                             selectedPlaylist = renamePlaylistValue.trim()
