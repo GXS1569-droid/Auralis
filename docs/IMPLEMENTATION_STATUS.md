@@ -14,7 +14,7 @@ This document tracks code-level scope separately from build and device verificat
 ## Stage 2 — Complete interface and library
 
 - Six main tabs: Home, Library, Player, Equalizer, Audio Lab and Settings.
-- Primary playback toggles, lyrics-seek rows, library play rows, grouped collection play rows and tab navigation expose button semantics and spoken action labels. Playback-position, custom sleep-duration and per-band EQ sliders also expose descriptive screen-reader labels; small-screen interaction and device verification remain outstanding.
+- Primary playback toggles, lyrics-seek rows, library play rows, grouped collection play rows and tab navigation expose button semantics and spoken action labels. Playback-position, compact-player position, custom sleep-duration, per-band EQ, glass-opacity, corner-radius and panel-spacing sliders also expose descriptive screen-reader labels; small-screen interaction and device verification remain outstanding.
 - Library views for Songs, Albums, Artists, Folders and Genres.
 - Selecting an album, artist, folder or genre queues that group.
 - Player queue overview with direct track selection, safe removal of upcoming items and expandable full-queue view, alongside transport controls and playback progress.
