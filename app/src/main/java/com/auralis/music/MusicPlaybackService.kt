@@ -165,8 +165,9 @@ class MusicPlaybackService : MediaLibraryService() {
                 .putInt("repeat_mode", repeatMode).apply()
         }
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            val safeSpeed = LibraryLogic.finiteClamped(playbackParameters.speed, 0.75f, 2f, 1f)
             getSharedPreferences("auralis_preferences", MODE_PRIVATE).edit()
-                .putFloat("playback_speed", playbackParameters.speed).apply()
+                .putFloat("playback_speed", safeSpeed).apply()
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             persistPlaybackState()
