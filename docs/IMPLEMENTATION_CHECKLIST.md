@@ -2,7 +2,7 @@
 
 This checklist is the source of truth for the implementation progress chart.
 
-**Overall implementation audit: 53 / 58 = 91%.**
+**Overall implementation audit: 54 / 59 = 92%.**
 
 ## Counting rules
 
@@ -41,9 +41,10 @@ This checklist is the source of truth for the implementation progress chart.
 - [x] Adapt Player artwork height, control sizing, and spacing for compact-width screens while preserving vertical access to playback, lyrics, timer, and queue controls.
 - [x] Add screen-reader descriptions for Audio Lab frequency, Q-factor, compressor, bass-boost, and stereo-widening controls.
 - [x] Add track-specific screen-reader action labels for Library metadata editing, artwork selection, favorites, playlist assignment, and removal.
+- [x] Keep long plain-text and timestamped lyrics compact in Player with explicit expand/collapse controls.
 - [ ] Complete small-screen interaction review and visual verification on supported Android devices.
 
-**Implementation audit result: 13 / 14 = 93%.**
+**Implementation audit result: 14 / 15 = 93%.**
 
 ## Stage 3 — Advanced audio and playback
 
