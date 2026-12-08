@@ -702,7 +702,7 @@ class MainActivity : ComponentActivity() {
                     val url = parts[1].trim()
                     if (title.isNotBlank() && url.length <= 2048) {
                         val uri = Uri.parse(url)
-                        if (uri.scheme == "https" && !uri.host.isNullOrBlank()) {
+                        if (LibraryLogic.isAllowedHttpsStream(uri.scheme, uri.host, url.length)) {
                             onlineTracks.add(LocalTrack(streamId(url), title, "Online stream", "Stream", null, uri))
                         }
                     }
@@ -717,7 +717,7 @@ class MainActivity : ComponentActivity() {
         val title = rawTitle.trim().take(80)
         val url = rawUrl.trim()
         val uri = try { Uri.parse(url) } catch (_: Exception) { return false }
-        if (title.isBlank() || uri.scheme != "https" || uri.host.isNullOrBlank() || url.length > 2048) return false
+        if (title.isBlank() || !LibraryLogic.isAllowedHttpsStream(uri.scheme, uri.host, url.length)) return false
         if (onlineTracks.any { it.uri.toString() == url } || onlineTracks.size >= 200) return false
         val track = LocalTrack(streamId(url), title, "Online stream", "Stream", null, uri)
         onlineTracks.add(track)
