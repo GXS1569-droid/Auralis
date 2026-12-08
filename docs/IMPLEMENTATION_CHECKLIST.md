@@ -22,7 +22,7 @@ This checklist is the source of truth for the progress chart.
 - [ ] Re-run build and unit tests against the current feature-branch tip.
 - [ ] Complete physical-device scanning, playback, and background-resume checks.
 
-**Audit result: 7 / 9 = 78%.**
+**Audit result: 6 / 8 = 75%.**
 
 ## Stage 2 — Complete interface and library
 
@@ -49,7 +49,7 @@ This checklist is the source of truth for the progress chart.
 - [ ] Implement genuine crossfade between simultaneously playing tracks.
 - [ ] Verify gapless transitions and DSP behavior on actual supported device audio paths.
 
-**Audit result: 9 / 11 = 82%.**
+**Audit result: 6 / 8 = 75%.**
 
 ## Stage 4 — Music management
 
@@ -65,7 +65,7 @@ This checklist is the source of truth for the progress chart.
 - [ ] Extend embedded tag writing beyond the currently supported MP3/ID3 workflow.
 - [ ] Execute the current feature-branch unit tests and verify metadata/artwork/timer flows at runtime.
 
-**Audit result: 6 / 8 = 75%.**
+**Audit result: 9 / 11 = 82%.**
 
 ## Stage 5 — Android integration and release readiness
 
