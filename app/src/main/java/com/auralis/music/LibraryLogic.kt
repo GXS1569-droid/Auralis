@@ -129,7 +129,11 @@ internal object LibraryLogic {
             val segments = path.orEmpty().split('/').filter(String::isNotEmpty)
             // MediaStore audio URIs use /<volume>/audio/media[/<id>].
             authority.equals("media", ignoreCase = true) &&
-                segments.size >= 3 && segments[1] == "audio" && segments[2] == "media"
+                segments.size == 4 &&
+                segments[0].isNotBlank() &&
+                segments[1] == "audio" &&
+                segments[2] == "media" &&
+                segments[3].toLongOrNull()?.let { it > 0L } == true
         }
         else -> false
     }
