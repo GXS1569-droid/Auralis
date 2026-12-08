@@ -63,10 +63,10 @@ This checklist is the source of truth for the progress chart.
 - [x] Make MP3 export header inspection resilient to zero-progress input streams, with regression coverage preserving the audio payload.
 - [x] Make MP3 audio-payload copying resilient to zero-progress input streams, with regression coverage for complete payload preservation.
 - [x] Provide a playback-service-owned sleep timer with persisted deadline and restart restoration.
-- [ ] Extend embedded tag writing beyond the currently supported MP3/ID3 workflow.
+- [x] Extend embedded tag writing to native FLAC Vorbis comments; preserve unrelated metadata blocks and existing FLAC picture blocks, with authored regression coverage.
 - [ ] Execute the current feature-branch unit tests and verify metadata/artwork/timer flows at runtime.
 
-**Audit result: 10 / 12 = 83%.**
+**Audit result: 11 / 12 = 92%.**
 
 ## Stage 5 — Android integration and release readiness
 
