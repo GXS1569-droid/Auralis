@@ -115,6 +115,18 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun playbackSpeedIsFiniteAndClampedToSupportedPlayerRange() {
+        assertEquals(1f, LibraryLogic.boundedPlaybackSpeed(Float.NaN), 0f)
+        assertEquals(1f, LibraryLogic.boundedPlaybackSpeed(Float.POSITIVE_INFINITY), 0f)
+        assertEquals(1f, LibraryLogic.boundedPlaybackSpeed(Float.NEGATIVE_INFINITY), 0f)
+        assertEquals(LibraryLogic.MIN_PLAYBACK_SPEED, LibraryLogic.boundedPlaybackSpeed(0.5f), 0f)
+        assertEquals(LibraryLogic.MIN_PLAYBACK_SPEED, LibraryLogic.boundedPlaybackSpeed(0.75f), 0f)
+        assertEquals(1.25f, LibraryLogic.boundedPlaybackSpeed(1.25f), 0f)
+        assertEquals(LibraryLogic.MAX_PLAYBACK_SPEED, LibraryLogic.boundedPlaybackSpeed(2f), 0f)
+        assertEquals(LibraryLogic.MAX_PLAYBACK_SPEED, LibraryLogic.boundedPlaybackSpeed(3f), 0f)
+    }
+
+    @Test
     fun librarySearchMatchesTitleArtistAndAlbumWithoutCaseSensitivity() {
         assertEquals(true, LibraryLogic.matchesLibraryQuery("  blue moon  ", "Blue Moon", null, null))
         assertEquals(true, LibraryLogic.matchesLibraryQuery("radiohead", null, "Radiohead", null))
