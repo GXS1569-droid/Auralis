@@ -64,3 +64,6 @@ The Player screen now sizes its artwork to 28% of the available content height, 
 
 
 The horizontally scrollable tab strip now uses fixed-width tab items instead of weighted children. Weighted children inside an unbounded horizontal scroll container do not provide meaningful width allocation; fixed widths make the six navigation targets predictable on narrow displays while preserving horizontal scrolling. This source correction is not counted as a separate checklist completion and still needs visual verification on device.
+
+
+The home-screen widget now sets screen-reader descriptions for its displayed track, app-launch control, and state-dependent playback toggle (Pause playback / Resume playback). The widget text also falls back to its default title when a stored title is blank. This is source-level accessibility work; launcher-specific rendering and TalkBack behavior remain part of the pending physical-device review.
