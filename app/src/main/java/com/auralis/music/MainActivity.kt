@@ -306,9 +306,9 @@ class MainActivity : ComponentActivity() {
         panelSpacing = preferences.getFloat("panel_spacing", 7f)
         showArtworkCard = preferences.getBoolean("show_artwork_card", true)
         showRecentCard = preferences.getBoolean("show_recent_card", true)
-        homeCardOrder = preferences.getString("home_card_order", "artwork,recent")
-            .orEmpty().split(",").filter { it in setOf("artwork", "recent") }
-            .let { if (it.size == 2) it else listOf("artwork", "recent") }
+        homeCardOrder = LibraryLogic.normalizedHomeCardOrder(
+            preferences.getString("home_card_order", "artwork,recent").orEmpty().split(",")
+        )
         tabOrder = LibraryLogic.normalizedTabOrder(
             preferences.getString("tab_order", "HOME,LIBRARY,PLAYER,EQUALIZER,AUDIO_LAB,CUSTOMIZE")
                 .orEmpty().split(","),
