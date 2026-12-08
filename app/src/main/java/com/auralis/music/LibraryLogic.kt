@@ -126,10 +126,10 @@ internal object LibraryLogic {
     ): Boolean = when {
         scheme.equals("https", ignoreCase = true) -> hasHost
         scheme.equals("content", ignoreCase = true) -> {
-            if (!authority.equals("media", ignoreCase = true)) return false
             val segments = path.orEmpty().split('/').filter(String::isNotEmpty)
             // MediaStore audio URIs use /<volume>/audio/media[/<id>].
-            segments.size >= 3 && segments[1] == "audio" && segments[2] == "media"
+            authority.equals("media", ignoreCase = true) &&
+                segments.size >= 3 && segments[1] == "audio" && segments[2] == "media"
         }
         else -> false
     }
