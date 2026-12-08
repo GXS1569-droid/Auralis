@@ -154,6 +154,11 @@ internal object LibraryLogic {
         return (frameIndex.coerceAtLeast(0).toLong() * bandCount / frameCount).toInt()
     }
 
+    fun isAllowedHttpsStream(scheme: String?, host: String?, urlLength: Int, maximumUrlLength: Int = 2_048): Boolean =
+        scheme.equals("https", ignoreCase = true) &&
+            !host.isNullOrBlank() &&
+            urlLength in 1..maximumUrlLength
+
     fun streamMediaId(url: String): Long {
         // 64-bit FNV-1a avoids the frequent collisions of String.hashCode() for saved streams.
         var hash = -3750763034362895579L
