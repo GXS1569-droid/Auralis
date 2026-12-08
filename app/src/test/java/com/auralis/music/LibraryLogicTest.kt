@@ -170,8 +170,23 @@ class LibraryLogicTest {
     @Test
     fun boundedRecentIdParsingHonorsExplicitQueueLimits() {
         assertEquals(listOf("a", "b"), LibraryLogic.parseBoundedIdList("a,b,c", maximumItems = 2, maximumCharacters = 100))
-        assertEquals(listOf("a"), LibraryLogic.parseBoundedIdList("a,b,c", maximumItems = 5, maximumCharacters = 1))
+        assertEquals(emptyList<String>(), LibraryLogic.parseBoundedIdList("a,b,c", maximumItems = 5, maximumCharacters = 1))
+        assertEquals(listOf("a"), LibraryLogic.parseBoundedIdList("a,b,c", maximumItems = 5, maximumCharacters = 3))
+        assertEquals(listOf("a", "b"), LibraryLogic.parseBoundedIdList("a,b,c", maximumItems = 5, maximumCharacters = 4))
         assertEquals(emptyList<String>(), LibraryLogic.parseBoundedIdList("a,b", maximumItems = 5, maximumCharacters = 0))
+    }
+
+    @Test
+    fun truncatedSavedIdListNeverReturnsPartialFinalIdentifier() {
+        assertEquals(listOf("track-1"), LibraryLogic.parseBoundedIdList(
+            "track-1,track-2,track-3", maximumItems = 10, maximumCharacters = 15
+        ))
+        assertEquals(emptyList<String>(), LibraryLogic.parseBoundedIdList(
+            "track-12345", maximumItems = 10, maximumCharacters = 5
+        ))
+        assertEquals(listOf("track-1"), LibraryLogic.parseBoundedIdList(
+            "track-1,", maximumItems = 10, maximumCharacters = 8
+        ))
     }
 
     @Test
