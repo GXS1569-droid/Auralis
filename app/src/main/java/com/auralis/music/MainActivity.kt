@@ -221,7 +221,7 @@ class MainActivity : ComponentActivity() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val track = mediaItem?.mediaId?.toLongOrNull()?.let { id -> tracks.firstOrNull { it.id == id } }
             currentTrack = track
-            currentLyrics = mediaItem?.mediaId?.let { preferences.getString("lyrics_$it", "") }.orEmpty()
+            currentLyrics = LibraryLogic.boundedLyricsText(mediaItem?.mediaId?.let { preferences.getString("lyrics_$it", "") }.orEmpty())
             refreshPlaybackQueue()
             refreshMostPlayedTrackIds()
             track?.let {
@@ -328,8 +328,9 @@ class MainActivity : ComponentActivity() {
                     lyricsText = currentLyrics,
                     onSaveLyrics = { value ->
                         currentTrack?.let { track ->
-                            preferences.edit().putString("lyrics_${track.id}", value).apply()
-                            currentLyrics = value
+                            val boundedLyrics = LibraryLogic.boundedLyricsText(value)
+                            preferences.edit().putString("lyrics_${track.id}", boundedLyrics).apply()
+                            currentLyrics = boundedLyrics
                         }
                     },
                     playbackSpeed = playbackSpeed,
@@ -484,7 +485,7 @@ class MainActivity : ComponentActivity() {
                 currentTrack = connectedController.currentMediaItem?.mediaId?.toLongOrNull()?.let { id ->
                     tracks.firstOrNull { it.id == id }
                 }
-                currentLyrics = connectedController.currentMediaItem?.mediaId?.let { preferences.getString("lyrics_$it", "") }.orEmpty()
+                currentLyrics = LibraryLogic.boundedLyricsText(connectedController.currentMediaItem?.mediaId?.let { preferences.getString("lyrics_$it", "") }.orEmpty())
                 refreshPlaybackQueue()
                 sendEqToService()
                 sendAudioEffectsToService()
@@ -988,7 +989,7 @@ private fun PlayerScreen(
                 text = {
                     OutlinedTextField(
                         value = lyricsDraft,
-                        onValueChange = { lyricsDraft = it },
+                        onValueChange = { if (it.length <= LibraryLogic.MAX_LYRICS_CHARACTERS) lyricsDraft = it },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp),
                         placeholder = { Text("Paste or type lyrics you have permission to store…") },
                         minLines = 6
