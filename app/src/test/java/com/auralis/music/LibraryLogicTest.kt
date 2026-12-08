@@ -64,6 +64,17 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun restoredSleepTimerDeadlineIsExpiredOrCappedSafely() {
+        assertEquals(0L, LibraryLogic.remainingSleepTimerMillis(0L, 1_000L))
+        assertEquals(0L, LibraryLogic.remainingSleepTimerMillis(-1L, 1_000L))
+        assertEquals(0L, LibraryLogic.remainingSleepTimerMillis(999L, 1_000L))
+        assertEquals(60_000L, LibraryLogic.remainingSleepTimerMillis(61_000L, 1_000L))
+        assertEquals(10_800_000L, LibraryLogic.remainingSleepTimerMillis(Long.MAX_VALUE, 1_000L))
+        assertEquals(0L, LibraryLogic.remainingSleepTimerMillis(10_000L, -1L))
+        assertEquals(0L, LibraryLogic.remainingSleepTimerMillis(10_000L, 1_000L, maximumMinutes = 0))
+    }
+
+    @Test
     fun nonFiniteFloatPcmSamplesAreSilencedWithoutChangingFiniteSamples() {
         assertEquals(0f, LibraryLogic.finitePcmSample(Float.NaN), 0f)
         assertEquals(0f, LibraryLogic.finitePcmSample(Float.POSITIVE_INFINITY), 0f)
