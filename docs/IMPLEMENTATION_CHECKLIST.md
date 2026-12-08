@@ -2,7 +2,7 @@
 
 This checklist is the source of truth for the implementation progress chart.
 
-**Overall implementation audit: 48 / 53 = 91%.**
+**Overall implementation audit: 49 / 54 = 91%.**
 
 ## Counting rules
 
