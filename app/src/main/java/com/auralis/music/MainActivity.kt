@@ -1235,10 +1235,14 @@ private fun AuralisApp(
     )
     CompositionLocalProvider(LocalGlassAlpha provides maxOf(glassAlpha, 0.075f), LocalGlassRadius provides maxOf(glassRadius, 20f).dp, LocalGlassSpacing provides panelSpacing.dp) {
         Surface(Modifier.fillMaxSize(), color = Color(0xFF0A0B12)) {
-            Column(Modifier.fillMaxSize().background(background).padding(horizontal = 18.dp, vertical = 14.dp)) {
+            BoxWithConstraints(Modifier.fillMaxSize().background(background)) {
+                val compactWidth = maxWidth < 360.dp
+                val horizontalInset = if (compactWidth) 12.dp else 18.dp
+                val verticalInset = if (compactWidth) 10.dp else 14.dp
+                Column(Modifier.fillMaxSize().padding(horizontal = horizontalInset, vertical = verticalInset)) {
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Box(
-                        Modifier.size(42.dp).background(
+                        Modifier.size(if (compactWidth) 36.dp else 42.dp).background(
                             Brush.linearGradient(listOf(Color(0xFF63E6FF), Color(0xFF8C65FF))),
                             RoundedCornerShape(15.dp)
                         ),
@@ -1248,25 +1252,25 @@ private fun AuralisApp(
                     }
                     Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("AURALIS", color = Color.White, fontSize = 21.sp, letterSpacing = 3.sp)
+                        Text("AURALIS", color = Color.White, fontSize = if (compactWidth) 18.sp else 21.sp, letterSpacing = 3.sp)
                         Text("YOUR SOUND. YOUR SPACE.", color = Color(0xFF9AA5C0), fontSize = 9.sp, letterSpacing = 1.5.sp)
                     }
                     Box(Modifier.background(Color(0xFF171B2A), RoundedCornerShape(50.dp)).padding(horizontal = 11.dp, vertical = 7.dp)) {
                         Text(if (isPlaying) "●  PLAYING" else "●  READY", color = if (isPlaying) Color(0xFF72E7D1) else Color(0xFF9AA5C0), fontSize = 9.sp)
                     }
                 }
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(if (compactWidth) 12.dp else 20.dp))
                 Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).background(Color(0xFF151827), RoundedCornerShape(18.dp)).padding(5.dp),
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).background(Color(0xFF151827), RoundedCornerShape(18.dp)).padding(if (compactWidth) 3.dp else 5.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     tabOrder.mapNotNull { key -> AuralisTab.entries.firstOrNull { it.name == key } }.forEach { tab ->
                         val selected = selectedTab == tab
                         Column(
-                            Modifier.width(66.dp).background(
+                            Modifier.width(if (compactWidth) 60.dp else 66.dp).background(
                                 if (selected) Brush.linearGradient(listOf(Color(0xFF343052), Color(0xFF252C43))) else Brush.linearGradient(listOf(Color.Transparent, Color.Transparent)),
                                 RoundedCornerShape(14.dp)
-                            ).clickable(role = Role.Button, onClickLabel = "Open ${tab.label}", onClick = { selectedTab = tab }).padding(vertical = 10.dp),
+                            ).clickable(role = Role.Button, onClickLabel = "Open ${tab.label}", onClick = { selectedTab = tab }).padding(vertical = if (compactWidth) 7.dp else 10.dp),
                             horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
                         ) {
                             Text(
@@ -1280,11 +1284,11 @@ private fun AuralisApp(
                                 },
                                 color = if (selected) Color(0xFF8DEBFF) else Color(0xFF8993AA), fontSize = 17.sp
                             )
-                            Text(tab.label, color = if (selected) Color.White else Color(0xFF8993AA), fontSize = 9.sp)
+                            Text(tab.label, color = if (selected) Color.White else Color(0xFF8993AA), fontSize = if (compactWidth) 8.sp else 9.sp, maxLines = 1)
                         }
                     }
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(if (compactWidth) 10.dp else 16.dp))
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (selectedTab) {
                         AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard, homeCardOrder)
@@ -1295,12 +1299,12 @@ private fun AuralisApp(
                         AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, panelSpacing, showArtworkCard, showRecentCard, homeCardOrder, tabOrder, onGlassChange, onPanelSpacingChange, onCardVisibilityChange, onHomeCardOrderChange, onTabOrderChange)
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(if (compactWidth) 8.dp else 12.dp))
                 GlassPanel {
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                        AlbumArtwork(currentTrack?.artworkUri, Modifier.size(50.dp), onPalette = { rgb -> accentColor = Color(rgb) })
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (compactWidth) 8.dp else 11.dp)) {
+                        AlbumArtwork(currentTrack?.artworkUri, Modifier.size(if (compactWidth) 42.dp else 50.dp), onPalette = { rgb -> accentColor = Color(rgb) })
                         Column(Modifier.weight(1f)) {
-                            Text(currentTrack?.title ?: "Nothing playing", color = Color.White, fontSize = 13.sp, maxLines = 1)
+                            Text(currentTrack?.title ?: "Nothing playing", color = Color.White, fontSize = if (compactWidth) 12.sp else 13.sp, maxLines = 1)
                             Text(currentTrack?.artist ?: "Choose a song from Library", color = Color(0xFF9DA9C2), fontSize = 10.sp, maxLines = 1)
                         }
                         Text(if (isPlaying) "LIVE" else "AUDIO", color = Color(0xFF80E8F0), fontSize = 9.sp, letterSpacing = 1.sp)
@@ -1321,12 +1325,13 @@ private fun AuralisApp(
                         TextButton(onClick = onShuffle) { Text(if (shuffleEnabled) "SHUFFLE ON" else "SHUFFLE", color = if (shuffleEnabled) Color(0xFF83E8F3) else Color(0xFF9BA6BE), fontSize = 9.sp) }
                         TextButton(onClick = onPrevious) { Text("Ⅱ◀", color = Color.White, fontSize = 17.sp) }
                         Box(
-                            Modifier.size(48.dp).background(Brush.linearGradient(listOf(Color(0xFF66E6F2), Color(0xFF9674FF))), RoundedCornerShape(17.dp)).clickable(role = Role.Button, onClickLabel = if (isPlaying) "Pause playback" else "Resume playback", onClick = onToggle),
+                            Modifier.size(if (compactWidth) 42.dp else 48.dp).background(Brush.linearGradient(listOf(Color(0xFF66E6F2), Color(0xFF9674FF))), RoundedCornerShape(17.dp)).clickable(role = Role.Button, onClickLabel = if (isPlaying) "Pause playback" else "Resume playback", onClick = onToggle),
                             contentAlignment = androidx.compose.ui.Alignment.Center
                         ) { Text(if (isPlaying) "Ⅱ" else "▶", color = Color(0xFF090C16), fontSize = 19.sp) }
                         TextButton(onClick = onNext) { Text("▶Ⅱ", color = Color.White, fontSize = 17.sp) }
                         TextButton(onClick = onRepeat) { Text(when (repeatMode) { Player.REPEAT_MODE_ALL -> "REPEAT ALL"; Player.REPEAT_MODE_ONE -> "REPEAT ONE"; else -> "REPEAT OFF" }, color = if (repeatMode == Player.REPEAT_MODE_OFF) Color(0xFF9BA6BE) else Color(0xFF83E8F3), fontSize = 9.sp) }
                     }
+                }
                 }
             }
         }
