@@ -283,7 +283,7 @@ class MainActivity : ComponentActivity() {
         bassStrength = preferences.getFloat("bass_strength", 0f)
         virtualizerStrength = preferences.getFloat("virtualizer_strength", 0f)
         reverbPreset = preferences.getInt("reverb_preset", PresetReverb.PRESET_NONE.toInt())
-        playbackSpeed = preferences.getFloat("playback_speed", 1f).coerceIn(0.5f, 2f)
+        playbackSpeed = LibraryLogic.finiteClamped(preferences.getFloat("playback_speed", 1f), 0.75f, 2f, 1f)
         glassAlpha = preferences.getFloat("glass_alpha", 0.10f)
         glassRadius = preferences.getFloat("glass_radius", 22f)
         panelSpacing = preferences.getFloat("panel_spacing", 7f)
