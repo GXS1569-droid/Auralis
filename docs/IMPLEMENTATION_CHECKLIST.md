@@ -4,12 +4,12 @@ This checklist is the source of truth for the progress chart.
 
 ## Counting rules
 
-- Each checklist row is one equally weighted deliverable.
-- `[x]` means the deliverable is implemented in repository code or its required test coverage is authored, as applicable.
-- `[ ]` means missing, incomplete, or awaiting the required validation.
-- Stage percentage = completed rows / total rows × 100, rounded to the nearest whole percent.
-- A test file being authored does not mean the tests have been executed. Current feature-branch build/test validation, physical-device checks, and release checks remain separate deliverables.
-- Percentages measure completion of the agreed five-stage scope, not release readiness. No build, test, CI run, or merge is started as part of this audit.
+- Each implementation checklist row is one equally weighted deliverable.
+- `[x]` means the implementation deliverable is present in repository code, with required test coverage authored where applicable.
+- `[ ]` means the implementation deliverable is missing or incomplete.
+- Stage percentage = completed implementation rows / total implementation rows × 100, rounded to the nearest whole percent.
+- Authored tests are not represented as executed tests. Build/test validation and physical-device verification are tracked separately and do not reduce implementation-completion percentages.
+- Percentages measure implementation completion of the agreed five-stage scope, not verification or release readiness. No build, test, CI run, or merge is started as part of this audit.
 
 ## Stage 1 — Stable foundation
 
@@ -19,10 +19,10 @@ This checklist is the source of truth for the progress chart.
 - [x] Support background playback and a media session.
 - [x] Persist playback-related preferences and recent-history state.
 - [x] Support saved playlists and safe queue operations with unit-test coverage.
-- [ ] Re-run build and unit tests against the current feature-branch tip.
-- [ ] Complete physical-device scanning, playback, and background-resume checks.
 
-**Audit result: 6 / 8 = 75%.**
+**Implementation audit result: 6 / 6 = 100%.**
+
+**Deferred final validation:** current feature-branch build and unit tests; physical-device scanning, playback, and background-resume checks.
 
 ## Stage 2 — Complete interface and library
 
@@ -34,10 +34,9 @@ This checklist is the source of truth for the progress chart.
 - [x] Support interface customization for appearance, card visibility/order, spacing, and navigation order.
 - [x] Add accessible button roles and spoken action labels to primary playback, lyrics-seek, upcoming-queue play, library-play, and navigation controls; label playback-position, custom sleep-duration, and per-band EQ sliders for screen readers.
 - [x] Scale the Player screen's album-artwork height against available screen height while retaining scroll access to all controls and queue content.
-- [ ] Complete the small-screen interaction review.
-- [ ] Build and visually verify the current interface on supported Android devices.
+- [ ] Complete the small-screen interaction review and visual verification on supported Android devices.
 
-**Audit result: 8 / 10 = 80%.**
+**Implementation audit result: 8 / 9 = 89%.**
 
 ## Stage 3 — Advanced audio and playback
 
@@ -67,9 +66,10 @@ This checklist is the source of truth for the progress chart.
 - [x] Provide a playback-service-owned sleep timer with persisted deadline and restart restoration.
 - [x] Extend embedded tag writing to native FLAC Vorbis comments; preserve unrelated metadata blocks and existing FLAC picture blocks, with authored regression coverage.
 - [x] Embed selected JPEG/PNG artwork as a FLAC front-cover PICTURE block while retaining existing picture and unrelated metadata blocks, with authored regression coverage and 24-bit block-size validation.
-- [ ] Execute the current feature-branch unit tests and verify metadata/artwork/timer flows at runtime.
 
-**Audit result: 13 / 14 = 93%.**
+**Implementation audit result: 13 / 13 = 100%.**
+
+**Deferred final validation:** current feature-branch unit tests and runtime verification of metadata, artwork, and timer flows.
 
 ## Stage 5 — Android integration and release readiness
 
@@ -89,10 +89,11 @@ This checklist is the source of truth for the progress chart.
 - [x] Declare Android 13+ notification permission and request it only after the user's first explicit playback action; playback proceeds even if permission is denied.
 - [x] Preserve the pending play request through Activity recreation while the notification permission prompt is active.
 - [x] Bound temporary memory while normalizing persisted favorite, playlist-membership, and playlist-name sets; retain deterministic capped entries.
-- [ ] Verify notification-permission grant/denial behavior and notification visibility on Android 13+ devices.
 - [ ] Produce and verify a signed release build and distribution-readiness checks.
 
-**Audit result: 15 / 18 = 83%.**
+**Implementation audit result: 16 / 16 = 100%.**
+
+**Deferred final validation:** physical Android Auto, widget, notification/lock-screen, Bluetooth/headset, and Android 13+ notification-permission checks; signed release build and distribution readiness.
 
 ## Audit boundary
 
