@@ -32,7 +32,15 @@ internal object Mp3Id3TagWriter {
         while (headerBytes < header.size) {
             val read = input.read(header, headerBytes, header.size - headerBytes)
             if (read < 0) break
-            headerBytes += read
+            if (read == 0) {
+                // Some custom streams can report zero progress for a non-empty read.
+                // Fall back to a single-byte read so header inspection cannot spin forever.
+                val single = input.read()
+                if (single < 0) break
+                header[headerBytes++] = single.toByte()
+            } else {
+                headerBytes += read
+            }
         }
 
         val hasId3Prefix = headerBytes >= 3 &&
