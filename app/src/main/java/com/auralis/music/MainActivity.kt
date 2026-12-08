@@ -920,10 +920,12 @@ private fun PlayerScreen(
     val visibleQueueTracks = if (showFullQueue) upcomingTracks else upcomingTracks.take(8)
     val timedLyrics = remember(lyricsText) { LibraryLogic.parseTimedLyrics(lyricsText) }
     val activeLyricIndex = timedLyrics.indexOfLast { it.timestampMs <= positionMs }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val artworkHeight = (maxHeight * 0.28f).coerceIn(150.dp, 250.dp)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
         Text("NOW PLAYING", color = Color(0xFF8DEBFF), fontSize = 11.sp, letterSpacing = 2.sp)
         Spacer(Modifier.height(18.dp))
-        AlbumArtwork(track?.artworkUri, Modifier.fillMaxWidth().height(250.dp))
+        AlbumArtwork(track?.artworkUri, Modifier.fillMaxWidth().height(artworkHeight))
         Spacer(Modifier.height(18.dp))
         Text(track?.title ?: "Nothing playing", color = Color.White, fontSize = 21.sp, maxLines = 2)
         Text(track?.artist ?: "Choose a track from your Library", color = Color(0xFF9DA9C2), fontSize = 13.sp)
@@ -1078,6 +1080,7 @@ private fun PlayerScreen(
                     Text(if (showFullQueue) "SHOW LESS" else "SHOW ALL ${upcomingTracks.size} TRACKS", color = Color(0xFF8DEBFF))
                 }
             }
+        }
         }
     }
 }
