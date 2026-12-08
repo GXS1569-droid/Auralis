@@ -320,6 +320,16 @@ class MainActivity : ComponentActivity() {
         if (playlistNames.toSet() != (preferences.getStringSet("playlist_names", emptySet()) ?: emptySet())) {
             preferences.edit().putStringSet("playlist_names", playlistNames.toSet()).apply()
         }
+        // Normalize each saved playlist membership set at load time, not only when it is edited.
+        // Process one set at a time so legacy oversized preferences are never copied wholesale.
+        playlistNames.forEach { name ->
+            val key = "playlist_$name"
+            val storedIds = preferences.getStringSet(key, emptySet()) ?: emptySet()
+            val boundedIds = LibraryLogic.boundedPreferenceStrings(storedIds)
+            if (boundedIds != storedIds) {
+                preferences.edit().putStringSet(key, boundedIds).apply()
+            }
+        }
         favoriteTrackIds = LibraryLogic.boundedPreferenceStrings(
             preferences.getStringSet("favorite_track_ids", emptySet()) ?: emptySet()
         )
