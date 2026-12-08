@@ -22,7 +22,7 @@ This checklist is the source of truth for the progress chart.
 - [ ] Re-run build and unit tests against the current feature-branch tip.
 - [ ] Complete physical-device scanning, playback, and background-resume checks.
 
-**Audit result: 6 / 8 = 75%.**
+**Audit result: 7 / 9 = 78%.**
 
 ## Stage 2 — Complete interface and library
 
@@ -58,6 +58,7 @@ This checklist is the source of truth for the progress chart.
 - [x] Support per-track title, artist, and album display-metadata overrides.
 - [x] Support per-track custom artwork selection and persisted URI access.
 - [x] Export tagged MP3 copies with validated ID3 metadata and supported JPEG/PNG cover art, without overwriting the source.
+- [x] Make MP3 export header inspection resilient to zero-progress input streams, with regression coverage preserving the audio payload.
 - [x] Provide a playback-service-owned sleep timer with persisted deadline and restart restoration.
 - [ ] Extend embedded tag writing beyond the currently supported MP3/ID3 workflow.
 - [ ] Execute the current feature-branch unit tests and verify metadata/artwork/timer flows at runtime.
