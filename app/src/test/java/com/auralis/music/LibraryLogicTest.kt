@@ -513,6 +513,16 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun canonicalPlaylistLookupUsesNormalizedCaseInsensitiveNames() {
+        val names = setOf("  Road Trip  ", "road trip", "Focus", " ")
+        assertEquals("Focus", LibraryLogic.canonicalPlaylistName("focus", names))
+        assertEquals("Road Trip", LibraryLogic.canonicalPlaylistName("ROAD TRIP", names))
+        assertEquals(null, LibraryLogic.canonicalPlaylistName("Missing", names))
+        assertEquals(null, LibraryLogic.canonicalPlaylistName(" ", names))
+        assertEquals(null, LibraryLogic.canonicalPlaylistName("x".repeat(81), names))
+    }
+
+    @Test
     fun playlistNamesAreTrimmedDeduplicatedAndBounded() {
         assertEquals(
             listOf("Alpha", "Beta"),
