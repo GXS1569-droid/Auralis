@@ -186,6 +186,19 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun secureStreamValidationAcceptsHttpsCaseInsensitivelyAndBoundsUrlLength() {
+        assertTrue(LibraryLogic.isAllowedHttpsStream("https", "example.com", 1))
+        assertTrue(LibraryLogic.isAllowedHttpsStream("HTTPS", "example.com", 2_048))
+        assertFalse(LibraryLogic.isAllowedHttpsStream("http", "example.com", 100))
+        assertFalse(LibraryLogic.isAllowedHttpsStream(null, "example.com", 100))
+        assertFalse(LibraryLogic.isAllowedHttpsStream("https", null, 100))
+        assertFalse(LibraryLogic.isAllowedHttpsStream("https", "", 100))
+        assertFalse(LibraryLogic.isAllowedHttpsStream("https", "example.com", 0))
+        assertFalse(LibraryLogic.isAllowedHttpsStream("https", "example.com", 2_049))
+        assertTrue(LibraryLogic.isAllowedHttpsStream("https", "example.com", 100, 100))
+    }
+
+    @Test
     fun savedStreamMediaIdsAreStableNegativeAndNonZero() {
         val url = "https://example.com/audio.mp3"
         val first = LibraryLogic.streamMediaId(url)
