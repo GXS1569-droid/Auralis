@@ -1428,6 +1428,7 @@ private fun LibraryScreen(
     var streamTitle by remember { mutableStateOf("") }
     var streamUrl by remember { mutableStateOf("") }
     var streamError by remember { mutableStateOf("") }
+    var showStreamTools by remember { mutableStateOf(false) }
     var editingTrackIndex by remember { mutableIntStateOf(-1) }
     var addingTrackIndex by remember { mutableIntStateOf(-1) }
     var editTitle by remember { mutableStateOf("") }
@@ -1489,17 +1490,28 @@ private fun LibraryScreen(
         Text(message, color = Color(0xFFB9C5DD), fontSize = 12.sp)
         Button(onClick = onScan) { Text("Scan device music") }
         GlassPanel {
-            Text("Add an authorized HTTPS audio stream", color = Color.White)
-            OutlinedTextField(value = streamTitle, onValueChange = { streamTitle = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Stream title") })
-            OutlinedTextField(value = streamUrl, onValueChange = { streamUrl = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("HTTPS stream URL") })
-            Button(onClick = {
-                if (onAddStream(streamTitle, streamUrl)) {
-                    streamTitle = ""
-                    streamUrl = ""
-                    streamError = ""
-                } else streamError = "Enter a title and a valid HTTPS audio URL you are allowed to use."
-            }, enabled = streamTitle.isNotBlank() && streamUrl.isNotBlank()) { Text("Add stream") }
-            if (streamError.isNotBlank()) Text(streamError, color = Color(0xFFFFB4AB), fontSize = 11.sp)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("STREAM SOURCES", color = Color.White)
+                    Text("Add an authorized HTTPS audio stream", color = Color(0xFF9DA9C2), fontSize = 11.sp)
+                }
+                TextButton(onClick = { showStreamTools = !showStreamTools }) {
+                    Text(if (showStreamTools) "HIDE" else "ADD", color = Color(0xFF8DEBFF))
+                }
+            }
+            if (showStreamTools) {
+                OutlinedTextField(value = streamTitle, onValueChange = { streamTitle = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Stream title") })
+                OutlinedTextField(value = streamUrl, onValueChange = { streamUrl = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("HTTPS stream URL") })
+                Button(onClick = {
+                    if (onAddStream(streamTitle, streamUrl)) {
+                        streamTitle = ""
+                        streamUrl = ""
+                        streamError = ""
+                        showStreamTools = false
+                    } else streamError = "Enter a title and a valid HTTPS audio URL you are allowed to use."
+                }, enabled = streamTitle.isNotBlank() && streamUrl.isNotBlank()) { Text("Add stream") }
+                if (streamError.isNotBlank()) Text(streamError, color = Color(0xFFFFB4AB), fontSize = 11.sp)
+            }
         }
         if (tracks.isEmpty()) GlassPanel { Text("Your songs will appear here after scanning.", color = Color.White) }
         else if (visibleTracks.isEmpty()) Text(
