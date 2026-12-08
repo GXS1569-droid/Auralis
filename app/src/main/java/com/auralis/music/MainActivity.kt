@@ -469,10 +469,6 @@ class MainActivity : ComponentActivity() {
             libraryMessage = "Embedded tag export supports MP3 and native FLAC files."
             return
         }
-        if (isFlac && track.artworkUri != null) {
-            libraryMessage = "FLAC export preserves existing picture blocks but does not add selected artwork yet."
-            return
-        }
         pendingMp3Export = Mp3ExportRequest(track, title.trim(), artist.trim(), album.trim())
         val safeName = title.trim().ifBlank { track.title }
             .replace(Regex("[\\\\/:*?\"<>|]"), "_").take(80).ifBlank { "AURALIS track" }
