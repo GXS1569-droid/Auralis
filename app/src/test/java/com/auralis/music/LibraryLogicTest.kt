@@ -244,6 +244,20 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun persistedQueueSnapshotKeepsCurrentTrackInsideBoundedWindow() {
+        val queue = (0 until 8_000).map { "track-$it" }
+        val (saved, index) = LibraryLogic.boundedQueueSnapshot(queue, 6_500, maximum = 5_000)
+        assertEquals(5_000, saved.size)
+        assertEquals("track-6500", saved[index])
+        assertEquals("track-1500", saved.first())
+        assertEquals("track-6499", saved.last())
+        val (small, smallIndex) = LibraryLogic.boundedQueueSnapshot(listOf("a", "", "b"), 1)
+        assertEquals(listOf("a", "b"), small)
+        assertEquals(1, smallIndex)
+        assertEquals(emptyList<String>(), LibraryLogic.boundedQueueSnapshot(queue, 0, 0).first)
+    }
+
+    @Test
     fun playbackResumeQueuePreservesRepeatedTracksAndOrderWhileFilteringStaleIds() {
         assertEquals(
             listOf("b", "a", "b"),
