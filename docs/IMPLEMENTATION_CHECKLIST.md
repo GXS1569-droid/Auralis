@@ -1,6 +1,8 @@
 # AURALIS five-stage implementation audit
 
-This checklist is the source of truth for the progress chart.
+This checklist is the source of truth for the implementation progress chart.
+
+**Overall implementation audit: 48 / 53 = 91%.**
 
 ## Counting rules
 
@@ -91,7 +93,7 @@ This checklist is the source of truth for the progress chart.
 - [x] Bound temporary memory while normalizing persisted favorite, playlist-membership, and playlist-name sets; retain deterministic capped entries.
 - [ ] Produce and verify a signed release build and distribution-readiness checks.
 
-**Implementation audit result: 16 / 16 = 100%.**
+**Implementation audit result: 15 / 17 = 88%.**
 
 **Deferred final validation:** physical Android Auto, widget, notification/lock-screen, Bluetooth/headset, and Android 13+ notification-permission checks; signed release build and distribution readiness.
 
