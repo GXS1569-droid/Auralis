@@ -201,6 +201,8 @@ class Mp3Id3TagWriterTest {
         } catch (error: IllegalArgumentException) {
             assertTrue(error.message.orEmpty().contains("truncated"))
         }
+        // A corrupt source must not leave a destination that looks like a valid export.
+        assertEquals(0, output.size())
     }
 
     @Test
