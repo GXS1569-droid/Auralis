@@ -80,8 +80,29 @@ internal object Mp3Id3TagWriter {
         destination.write(byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 3, 0, 0))
         destination.write(encodeSynchsafe(frames.size))
         destination.write(frames)
-        input.copyTo(destination)
+        copyToSafely(input, destination)
         destination.flush()
+    }
+
+    /**
+     * InputStream implementations should not return zero for a non-empty read,
+     * but custom/provider streams sometimes do. Fall back to a single-byte read
+     * so export cannot spin forever and every source byte is either copied or EOF.
+     */
+    private fun copyToSafely(input: InputStream, destination: OutputStream) {
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (true) {
+            val read = input.read(buffer, 0, buffer.size)
+            when {
+                read < 0 -> return
+                read == 0 -> {
+                    val single = input.read()
+                    if (single < 0) return
+                    destination.write(single)
+                }
+                else -> destination.write(buffer, 0, read)
+            }
+        }
     }
 
     private fun buildFrames(
