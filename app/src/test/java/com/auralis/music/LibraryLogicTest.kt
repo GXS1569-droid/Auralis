@@ -687,4 +687,53 @@ class LibraryLogicTest {
         assertEquals(listOf("b", "a", "c"), LibraryLogic.updatedRecentIds("b", listOf("a", "b", "c", "b")))
     }
 
+    @Test
+    fun missingAdaptivePaletteResetsToDefaultAuralisTheme() {
+        assertEquals(
+            LibraryLogic.DEFAULT_ADAPTIVE_THEME,
+            LibraryLogic.normalizeAdaptiveTheme(null, null, null, null, null)
+        )
+    }
+
+    @Test
+    fun adaptiveThemeClampsVeryBrightAndVeryDarkColorsForContrastReadability() {
+        val darkSurfaceRgb = 0xFF151929.toInt()
+        val buttonGlyphRgb = 0xFF080B14.toInt()
+        val whiteTextRgb = 0xFFF3F6FC.toInt()
+
+        val sampleInputs = listOf(
+            // Pure white artwork
+            LibraryLogic.normalizeAdaptiveTheme(0xFFFFFFFF.toInt(), null, 0xFFFAFAFA.toInt(), null, null),
+            // Pure black artwork
+            LibraryLogic.normalizeAdaptiveTheme(0xFF000000.toInt(), null, 0xFF050505.toInt(), 0xFF020202.toInt(), null),
+            // Neon yellow / bright cover
+            LibraryLogic.normalizeAdaptiveTheme(0xFFFFFF00.toInt(), 0xFFFFFF99.toInt(), 0xFFEEDD00.toInt(), 0xFF665500.toInt(), null),
+            // Deep crimson + indigo cover
+            LibraryLogic.normalizeAdaptiveTheme(0xFF7A0010.toInt(), null, 0xFF140822.toInt(), 0xFF1F1654.toInt(), 0xFF423A5C.toInt())
+        )
+
+        sampleInputs.forEach { theme ->
+            assertTrue(
+                "Primary accent must remain readable on dark glass surfaces",
+                LibraryLogic.contrastRatio(theme.primaryAccentRgb, darkSurfaceRgb) >= 4.5
+            )
+            assertTrue(
+                "Dark play glyph must remain readable on primary accent gradient",
+                LibraryLogic.contrastRatio(buttonGlyphRgb, theme.primaryAccentRgb) >= 4.5
+            )
+            assertTrue(
+                "Secondary accent must remain readable on dark glass surfaces",
+                LibraryLogic.contrastRatio(theme.secondaryAccentRgb, darkSurfaceRgb) >= 4.5
+            )
+            assertTrue(
+                "Light text must remain readable over atmospheric background tint",
+                LibraryLogic.contrastRatio(whiteTextRgb, theme.backgroundTintRgb) >= 10.0
+            )
+            assertTrue(
+                "Primary and secondary accents should remain visually distinct",
+                theme.primaryAccentRgb != theme.secondaryAccentRgb
+            )
+        }
+    }
+
 }

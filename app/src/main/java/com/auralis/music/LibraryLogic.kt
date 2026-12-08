@@ -5,6 +5,12 @@ import java.io.InputStream
 
 internal data class TimedLyricLine(val timestampMs: Long, val text: String)
 
+internal data class AdaptiveThemeRgb(
+    val primaryAccentRgb: Int,
+    val secondaryAccentRgb: Int,
+    val backgroundTintRgb: Int
+)
+
 internal object LibraryLogic {
     const val MAX_LYRICS_CHARACTERS = 262_144
     const val MAX_TIMED_LYRIC_LINES = 5_000
@@ -12,6 +18,14 @@ internal object LibraryLogic {
     const val MAX_SAVED_PLAYLISTS = 100
     const val MIN_PLAYBACK_SPEED = 0.75f
     const val MAX_PLAYBACK_SPEED = 2f
+    const val DEFAULT_PRIMARY_ACCENT_RGB = 0xFF8DEBFF.toInt()
+    const val DEFAULT_SECONDARY_ACCENT_RGB = 0xFF8C65FF.toInt()
+    const val DEFAULT_BACKGROUND_TINT_RGB = 0xFF17152A.toInt()
+    val DEFAULT_ADAPTIVE_THEME = AdaptiveThemeRgb(
+        primaryAccentRgb = DEFAULT_PRIMARY_ACCENT_RGB,
+        secondaryAccentRgb = DEFAULT_SECONDARY_ACCENT_RGB,
+        backgroundTintRgb = DEFAULT_BACKGROUND_TINT_RGB
+    )
 
     fun normalizedTabOrder(requested: List<String>, available: List<String>): List<String> {
         val allowed = available.toSet()
@@ -417,5 +431,141 @@ internal object LibraryLogic {
     fun removeUpcomingQueueItem(queueIds: List<String>, removeIndex: Int, currentIndex: Int): List<String> {
         if (removeIndex !in queueIds.indices || removeIndex <= currentIndex) return queueIds
         return queueIds.filterIndexed { index, _ -> index != removeIndex }
+    }
+
+    fun relativeLuminance(rgb: Int): Double {
+        fun linearize(channel: Int): Double {
+            val srgb = channel / 255.0
+            return if (srgb <= 0.04045) srgb / 12.92 else Math.pow((srgb + 0.055) / 1.055, 2.4)
+        }
+        val r = linearize((rgb ushr 16) and 0xFF)
+        val g = linearize((rgb ushr 8) and 0xFF)
+        val b = linearize(rgb and 0xFF)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    fun contrastRatio(foregroundRgb: Int, backgroundRgb: Int): Double {
+        val lumA = relativeLuminance(foregroundRgb)
+        val lumB = relativeLuminance(backgroundRgb)
+        val lighter = maxOf(lumA, lumB)
+        val darker = minOf(lumA, lumB)
+        return (lighter + 0.05) / (darker + 0.05)
+    }
+
+    fun rgbToHsl(rgb: Int): FloatArray {
+        val r = ((rgb ushr 16) and 0xFF) / 255f
+        val g = ((rgb ushr 8) and 0xFF) / 255f
+        val b = (rgb and 0xFF) / 255f
+        val max = maxOf(r, g, b)
+        val min = minOf(r, g, b)
+        val l = (max + min) / 2f
+        val d = max - min
+        if (d == 0f) return floatArrayOf(0f, 0f, l)
+        val s = if (l > 0.5f) d / (2f - max - min) else d / (max + min)
+        val h = when (max) {
+            r -> ((g - b) / d + (if (g < b) 6f else 0f)) * 60f
+            g -> ((b - r) / d + 2f) * 60f
+            else -> ((r - g) / d + 4f) * 60f
+        }
+        return floatArrayOf((h % 360f + 360f) % 360f, s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))
+    }
+
+    fun hslToRgb(hue: Float, saturation: Float, lightness: Float): Int {
+        val h = ((hue % 360f) + 360f) % 360f
+        val s = saturation.coerceIn(0f, 1f)
+        val l = lightness.coerceIn(0f, 1f)
+        val c = (1f - kotlin.math.abs(2f * l - 1f)) * s
+        val x = c * (1f - kotlin.math.abs((h / 60f) % 2f - 1f))
+        val m = l - c / 2f
+        val (rp, gp, bp) = when {
+            h < 60f -> Triple(c, x, 0f)
+            h < 120f -> Triple(x, c, 0f)
+            h < 180f -> Triple(0f, c, x)
+            h < 240f -> Triple(0f, x, c)
+            h < 300f -> Triple(x, 0f, c)
+            else -> Triple(c, 0f, x)
+        }
+        val r = ((rp + m) * 255f).toInt().coerceIn(0, 255)
+        val g = ((gp + m) * 255f).toInt().coerceIn(0, 255)
+        val b = ((bp + m) * 255f).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    private fun clampForegroundAccent(
+        rawRgb: Int,
+        hueOffset: Float = 0f,
+        minLum: Double = 0.40,
+        maxLum: Double = 0.78
+    ): Int {
+        val hsl = rgbToHsl(rawRgb)
+        val monochrome = hsl[1] < 0.10f
+        val hue = if (monochrome) (212f + hueOffset) % 360f else (hsl[0] + hueOffset + 360f) % 360f
+        val sat = if (monochrome) 0.16f else hsl[1].coerceIn(0.45f, 0.86f)
+        var lightness = hsl[2].coerceIn(0.58f, 0.74f)
+        var candidate = hslToRgb(hue, sat, lightness)
+        repeat(16) {
+            val lum = relativeLuminance(candidate)
+            if (lum < minLum && lightness < 0.90f) {
+                lightness = (lightness + 0.03f).coerceAtMost(0.90f)
+                candidate = hslToRgb(hue, sat, lightness)
+            } else if (lum > maxLum && lightness > 0.40f) {
+                lightness = (lightness - 0.03f).coerceAtLeast(0.40f)
+                candidate = hslToRgb(hue, sat, lightness)
+            } else {
+                return candidate
+            }
+        }
+        return candidate
+    }
+
+    private fun clampBackgroundTint(rawRgb: Int): Int {
+        val hsl = rgbToHsl(rawRgb)
+        val monochrome = hsl[1] < 0.10f
+        val hue = if (monochrome) 225f else hsl[0]
+        val sat = if (monochrome) 0.18f else hsl[1].coerceIn(0.22f, 0.50f)
+        var lightness = hsl[2].coerceIn(0.09f, 0.16f)
+        var candidate = hslToRgb(hue, sat, lightness)
+        repeat(8) {
+            if (relativeLuminance(candidate) > 0.032 && lightness > 0.06f) {
+                lightness = (lightness - 0.015f).coerceAtLeast(0.06f)
+                candidate = hslToRgb(hue, sat, lightness)
+            } else {
+                return candidate
+            }
+        }
+        return candidate
+    }
+
+    fun normalizeAdaptiveTheme(
+        vibrantRgb: Int?,
+        lightVibrantRgb: Int?,
+        dominantRgb: Int?,
+        darkVibrantRgb: Int?,
+        mutedRgb: Int?
+    ): AdaptiveThemeRgb {
+        val primarySource = vibrantRgb ?: lightVibrantRgb ?: dominantRgb ?: darkVibrantRgb ?: mutedRgb
+            ?: return DEFAULT_ADAPTIVE_THEME
+        val backgroundSource = darkVibrantRgb ?: dominantRgb ?: mutedRgb ?: primarySource
+        val secondarySource = listOfNotNull(darkVibrantRgb, mutedRgb, lightVibrantRgb, dominantRgb, vibrantRgb)
+            .firstOrNull { candidate ->
+                val primaryHue = rgbToHsl(primarySource)[0]
+                val candidateHue = rgbToHsl(candidate)[0]
+                val delta = kotlin.math.abs(primaryHue - candidateHue)
+                val circularDelta = minOf(delta, 360f - delta)
+                circularDelta >= 22f
+            }
+
+        val primaryAccent = clampForegroundAccent(primarySource)
+        val secondaryAccent = if (secondarySource != null) {
+            clampForegroundAccent(secondarySource, minLum = 0.36, maxLum = 0.74)
+        } else {
+            clampForegroundAccent(primarySource, hueOffset = 38f, minLum = 0.36, maxLum = 0.74)
+        }
+        val backgroundTint = clampBackgroundTint(backgroundSource)
+        return AdaptiveThemeRgb(
+            primaryAccentRgb = primaryAccent,
+            secondaryAccentRgb = secondaryAccent,
+            backgroundTintRgb = backgroundTint
+        )
     }
 }
