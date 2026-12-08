@@ -78,6 +78,7 @@ This checklist is the source of truth for the progress chart.
 - [x] Integrate the media session with system notification and lock-screen controls.
 - [x] Handle audio focus and pause on headset disconnect.
 - [x] Provide a home-screen widget with app launch and playback toggle/state.
+- [x] Add screen-reader descriptions to widget track, app-launch, and playback-toggle controls.
 - [x] Restore saved queue, current item, position, repeat, shuffle, and playback speed.
 - [x] Restrict saved network streams to HTTPS and disable cleartext traffic.
 - [ ] Complete physical Android Auto, widget, notification/lock-screen, and Bluetooth/headset checks.
@@ -87,8 +88,8 @@ This checklist is the source of truth for the progress chart.
 - [ ] Verify notification-permission grant/denial behavior and notification visibility on Android 13+ devices.
 - [ ] Produce and verify a signed release build and distribution-readiness checks.
 
-**Audit result: 12 / 15 = 80%.**
+**Audit result: 13 / 16 = 81%.**
 
 ## Audit boundary
 
-This audit is based on source and test-file inspection on `stage-2/interface-completion`, plus the existing implementation-status record. It does not claim that newly authored tests pass, that current-branch code builds, or that device integrations work. Those checks remain explicitly open above.
+This audit is based on source and test-file inspection on `stage-2/interface-completion`, plus the existing implementation-status record. The widget now exposes spoken descriptions for the current track, app-launch action, and state-dependent playback toggle. It does not claim that newly authored tests pass, that current-branch code builds, or that device integrations work. Those checks remain explicitly open above.
