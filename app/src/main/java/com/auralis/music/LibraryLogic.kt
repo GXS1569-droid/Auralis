@@ -153,6 +153,9 @@ internal object LibraryLogic {
         return bounded.toSet()
     }
 
+    fun isSafeFolderPath(path: String, maximumUtf8Bytes: Int = 6_138): Boolean =
+        path.isNotBlank() && maximumUtf8Bytes > 0 && path.toByteArray(Charsets.UTF_8).size <= maximumUtf8Bytes
+
     fun boundedFolderPaths(paths: Iterable<String>, maximumItems: Int = 10_000, maximumPathLength: Int = 8_192): List<String> {
         if (maximumItems <= 0 || maximumPathLength <= 0) return emptyList()
         val comparator = String.CASE_INSENSITIVE_ORDER.thenBy { it }
