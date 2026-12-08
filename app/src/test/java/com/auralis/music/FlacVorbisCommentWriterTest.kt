@@ -62,6 +62,45 @@ class FlacVorbisCommentWriterTest {
     }
 
     @Test
+    fun embedsSelectedJpegAsFlacFrontCoverPictureBlock() {
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 1, 2, 3)
+        val output = ByteArrayOutputStream()
+        FlacVorbisCommentWriter.writeTaggedCopy(
+            ByteArrayInputStream(flacFile(listOf(0 to ByteArray(34)), byteArrayOf(7, 8))),
+            output, "Title", "Artist", "Album", jpeg, "image/jpeg"
+        )
+        val parsed = parseFlac(output.toByteArray())
+        val picture = parsed.first { it.first == 6 }.second
+        assertEquals(3, readBigEndianInt(picture, 0))
+        val mimeLength = readBigEndianInt(picture, 4)
+        assertEquals("image/jpeg", String(picture, 8, mimeLength, StandardCharsets.UTF_8))
+        assertArrayEquals(jpeg, picture.copyOfRange(picture.size - jpeg.size, picture.size))
+        assertArrayEquals(byteArrayOf(7, 8), parsed.second)
+    }
+
+    @Test
+    fun preservesExistingPicturesAndRejectsMismatchedSelectedArtworkBeforeWriting() {
+        val existingPicture = byteArrayOf(4, 3, 2, 1)
+        val output = ByteArrayOutputStream()
+        try {
+            FlacVorbisCommentWriter.writeTaggedCopy(
+                ByteArrayInputStream(flacFile(listOf(0 to ByteArray(34), 6 to existingPicture), byteArrayOf(9))),
+                output, "Title", "Artist", "Album", byteArrayOf(1, 2, 3), "image/jpeg"
+            )
+            throw AssertionError("Expected mismatched artwork to be rejected")
+        } catch (error: IllegalArgumentException) {
+            assertTrue(error.message.orEmpty().contains("JPEG"))
+        }
+        assertEquals(0, output.size())
+    }
+
+    private fun readBigEndianInt(bytes: ByteArray, offset: Int): Int =
+        ((bytes[offset].toInt() and 0xFF) shl 24) or
+            ((bytes[offset + 1].toInt() and 0xFF) shl 16) or
+            ((bytes[offset + 2].toInt() and 0xFF) shl 8) or
+            (bytes[offset + 3].toInt() and 0xFF)
+
+    @Test
     fun rejectsInvalidFlacBeforeWritingDestination() {
         val output = ByteArrayOutputStream()
         try {
