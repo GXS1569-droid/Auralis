@@ -490,7 +490,8 @@ class MusicPlaybackService : MediaLibraryService() {
                             if (LibraryLogic.isAllowedControllerMediaUri(
                                     uri.scheme,
                                     uri.authority,
-                                    !uri.host.isNullOrBlank()
+                                    !uri.host.isNullOrBlank(),
+                                    uri.path
                                 )
                             ) requested else null
                         } else {
