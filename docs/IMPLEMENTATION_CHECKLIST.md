@@ -2,7 +2,7 @@
 
 This checklist is the source of truth for the implementation progress chart.
 
-**Overall implementation audit: 49 / 54 = 91%.**
+**Overall implementation audit: 50 / 55 = 91%.**
 
 ## Counting rules
 
@@ -37,9 +37,10 @@ This checklist is the source of truth for the implementation progress chart.
 - [x] Add accessible button roles and spoken action labels to primary playback, lyrics-seek, upcoming-queue play, library-play, and navigation controls; label playback-position, custom sleep-duration, and per-band EQ sliders for screen readers.
 - [x] Scale the Player screen's album-artwork height against available screen height while retaining scroll access to all controls and queue content.
 - [x] Adapt navigation spacing, tab sizing, header, and mini-player controls for compact-width screens.
+- [x] Make the Library stream-source editor collapsible so the track list has more usable space when stream entry is not needed.
 - [ ] Complete small-screen interaction review and visual verification on supported Android devices.
 
-**Implementation audit result: 9 / 10 = 90%.**
+**Implementation audit result: 10 / 11 = 91%.**
 
 ## Stage 3 — Advanced audio and playback
 
