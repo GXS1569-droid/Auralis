@@ -104,11 +104,8 @@ class MainActivity : ComponentActivity() {
                 val isFlac = mimeType in setOf("audio/flac", "audio/x-flac") || sourceName.endsWith(".flac")
                 val isMp3 = mimeType == "audio/mpeg" || sourceName.endsWith(".mp3")
                 require(isFlac || isMp3) { "Embedded tag export supports MP3 and native FLAC files." }
-                require(!isFlac || request.track.artworkUri == null) {
-                    "FLAC export preserves existing picture blocks but does not add selected artwork."
-                }
-                val artworkBytes = if (isMp3) request.track.artworkUri?.let(::readArtworkBytes) else null
-                val artworkMimeType = if (isMp3) request.track.artworkUri?.let(contentResolver::getType) else null
+                val artworkBytes = request.track.artworkUri?.let(::readArtworkBytes)
+                val artworkMimeType = request.track.artworkUri?.let(contentResolver::getType)
                 val source = contentResolver.openInputStream(request.track.uri)
                     ?: throw IllegalStateException("The source audio file could not be opened.")
                 source.use { input ->
@@ -116,7 +113,10 @@ class MainActivity : ComponentActivity() {
                         ?: throw IllegalStateException("The destination file could not be created.")
                     output.use { stream ->
                         if (isFlac) {
-                            FlacVorbisCommentWriter.writeTaggedCopy(input, stream, request.title, request.artist, request.album)
+                            FlacVorbisCommentWriter.writeTaggedCopy(
+                                input, stream, request.title, request.artist, request.album,
+                                artworkBytes, artworkMimeType
+                            )
                         } else {
                             Mp3Id3TagWriter.writeTaggedCopy(
                                 input, stream, request.title, request.artist, request.album,
