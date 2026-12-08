@@ -244,6 +244,32 @@ internal object LibraryLogic {
             .toList()
     }
 
+    fun boundedQueueSnapshot(
+        queueIds: List<String>,
+        currentIndex: Int,
+        maximum: Int = 5_000
+    ): Pair<List<String>, Int> {
+        if (maximum <= 0 || queueIds.isEmpty()) return emptyList<String>() to 0
+        val validEntries = queueIds.withIndex().filter { it.value.isNotBlank() }
+        if (validEntries.isEmpty()) return emptyList<String>() to 0
+        val currentEntry = validEntries.firstOrNull { it.index == currentIndex }
+            ?: validEntries.firstOrNull { it.index >= currentIndex }
+            ?: validEntries.last()
+        if (validEntries.size <= maximum) {
+            val restoredIndex = validEntries.indexOf(currentEntry)
+            return validEntries.map { it.value } to restoredIndex
+        }
+        // Keep a window around the active item so large queues retain useful
+        // previous/next context instead of silently dropping the current track.
+        val currentPosition = validEntries.indexOf(currentEntry)
+        val before = (maximum / 4).coerceAtMost(currentPosition)
+        val start = currentPosition - before
+        val end = (start + maximum).coerceAtMost(validEntries.size)
+        val windowStart = (end - maximum).coerceAtLeast(0)
+        val window = validEntries.subList(windowStart, end)
+        return window.map { it.value } to (currentPosition - windowStart)
+    }
+
     fun availableQueueIds(requestedIds: List<String>, availableIds: Set<String>, maximum: Int = 5_000): List<String> =
         if (maximum <= 0) emptyList() else requestedIds.asSequence()
             .filter { it.isNotBlank() && it in availableIds }
