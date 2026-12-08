@@ -8,7 +8,13 @@ internal data class TimedLyricLine(val timestampMs: Long, val text: String)
 internal object LibraryLogic {
     const val MAX_LYRICS_CHARACTERS = 262_144
 
-    fun boundedLyricsText(raw: String): String = raw.take(MAX_LYRICS_CHARACTERS)
+    fun boundedLyricsText(raw: String): String {
+        if (raw.length <= MAX_LYRICS_CHARACTERS) return raw
+        var end = MAX_LYRICS_CHARACTERS
+        // Avoid cutting a UTF-16 surrogate pair in half at the truncation boundary.
+        if (end > 0 && raw[end - 1].isHighSurrogate() && raw[end].isLowSurrogate()) end--
+        return raw.substring(0, end)
+    }
 
     fun boundedSavedStreams(streams: Set<String>, maximum: Int = 200): Set<String> {
         if (maximum <= 0) return emptySet()
