@@ -92,7 +92,7 @@ This checklist is the source of truth for the progress chart.
 - [ ] Verify notification-permission grant/denial behavior and notification visibility on Android 13+ devices.
 - [ ] Produce and verify a signed release build and distribution-readiness checks.
 
-**Audit result: 14 / 17 = 82%.**
+**Audit result: 15 / 18 = 83%.**
 
 ## Audit boundary
 
