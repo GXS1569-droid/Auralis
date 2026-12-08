@@ -10,6 +10,7 @@ import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import java.util.UUID
 
 class AuralisWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
@@ -21,6 +22,9 @@ class AuralisWidgetProvider : AppWidgetProvider() {
             super.onReceive(context, intent)
             return
         }
+        val expectedToken = context.getSharedPreferences("auralis_preferences", Context.MODE_PRIVATE)
+            .getString(PREF_WIDGET_ACTION_TOKEN, null)
+        if (expectedToken.isNullOrBlank() || intent.getStringExtra(EXTRA_ACTION_TOKEN) != expectedToken) return
         val pendingResult = goAsync()
         val token = SessionToken(context, ComponentName(context, MusicPlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
@@ -41,6 +45,8 @@ class AuralisWidgetProvider : AppWidgetProvider() {
         val views = RemoteViews(context.packageName, R.layout.auralis_widget)
         val preferences = context.getSharedPreferences("auralis_preferences", Context.MODE_PRIVATE)
         val title = preferences.getString("widget_track_title", null)
+        val actionToken = preferences.getString(PREF_WIDGET_ACTION_TOKEN, null)
+            ?: UUID.randomUUID().toString().also { preferences.edit().putString(PREF_WIDGET_ACTION_TOKEN, it).apply() }
         views.setTextViewText(R.id.widget_track, title ?: "Your music, your space")
         val isPlaying = preferences.getBoolean("widget_is_playing", false)
         views.setTextViewText(R.id.widget_play, if (isPlaying) "PAUSE" else "PLAY")
@@ -50,7 +56,9 @@ class AuralisWidgetProvider : AppWidgetProvider() {
         val openPendingIntent = PendingIntent.getActivity(
             context, 0, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val toggleIntent = Intent(context, AuralisWidgetProvider::class.java).setAction(ACTION_PLAY_PAUSE)
+        val toggleIntent = Intent(context, AuralisWidgetProvider::class.java)
+            .setAction(ACTION_PLAY_PAUSE)
+            .putExtra(EXTRA_ACTION_TOKEN, actionToken)
         val togglePendingIntent = PendingIntent.getBroadcast(
             context, 1, toggleIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -61,5 +69,7 @@ class AuralisWidgetProvider : AppWidgetProvider() {
 
     companion object {
         const val ACTION_PLAY_PAUSE = "com.auralis.music.WIDGET_PLAY_PAUSE"
+        private const val PREF_WIDGET_ACTION_TOKEN = "widget_action_token"
+        private const val EXTRA_ACTION_TOKEN = "widget_action_token"
     }
 }
