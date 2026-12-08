@@ -49,7 +49,7 @@ This checklist is the source of truth for the progress chart.
 - [ ] Implement genuine crossfade between simultaneously playing tracks.
 - [ ] Verify gapless transitions and DSP behavior on actual supported device audio paths.
 
-**Audit result: 6 / 8 = 75%.**
+**Audit result: 8 / 10 = 80%.**
 
 ## Stage 4 — Music management
 
@@ -59,6 +59,7 @@ This checklist is the source of truth for the progress chart.
 - [x] Support per-track custom artwork selection and persisted URI access.
 - [x] Export tagged MP3 copies with validated ID3 metadata and supported JPEG/PNG cover art, without overwriting the source.
 - [x] Make MP3 export header inspection resilient to zero-progress input streams, with regression coverage preserving the audio payload.
+- [x] Make MP3 audio-payload copying resilient to zero-progress input streams, with regression coverage for complete payload preservation.
 - [x] Provide a playback-service-owned sleep timer with persisted deadline and restart restoration.
 - [ ] Extend embedded tag writing beyond the currently supported MP3/ID3 workflow.
 - [ ] Execute the current feature-branch unit tests and verify metadata/artwork/timer flows at runtime.
