@@ -1208,10 +1208,10 @@ private fun AuralisApp(
                     tabOrder.mapNotNull { key -> AuralisTab.entries.firstOrNull { it.name == key } }.forEach { tab ->
                         val selected = selectedTab == tab
                         Column(
-                            Modifier.weight(1f).background(
+                            Modifier.width(66.dp).background(
                                 if (selected) Brush.linearGradient(listOf(Color(0xFF343052), Color(0xFF252C43))) else Brush.linearGradient(listOf(Color.Transparent, Color.Transparent)),
                                 RoundedCornerShape(14.dp)
-                            ).clickable(role = Role.Button, onClickLabel = "Open ${tab.label}", onClick = { selectedTab = tab }).width(66.dp).padding(vertical = 10.dp),
+                            ).clickable(role = Role.Button, onClickLabel = "Open ${tab.label}", onClick = { selectedTab = tab }).padding(vertical = 10.dp),
                             horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
                         ) {
                             Text(
