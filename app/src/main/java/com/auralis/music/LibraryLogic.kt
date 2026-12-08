@@ -12,6 +12,12 @@ internal object LibraryLogic {
     const val MIN_PLAYBACK_SPEED = 0.75f
     const val MAX_PLAYBACK_SPEED = 2f
 
+    fun normalizedTabOrder(requested: List<String>, available: List<String>): List<String> {
+        val allowed = available.toSet()
+        val ordered = requested.filter { it in allowed }.distinct()
+        return ordered + available.filterNot { it in ordered }
+    }
+
     fun shouldReleaseArtworkGrant(
         previousUri: String?,
         replacementUri: String,
