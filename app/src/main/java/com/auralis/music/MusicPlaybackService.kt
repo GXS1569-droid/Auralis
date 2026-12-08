@@ -327,10 +327,7 @@ class MusicPlaybackService : MediaLibraryService() {
                         }
                         else -> emptyList()
                     }
-                    val safePageSize = LibraryLogic.safeBrowserPageSize(pageSize)
-                    val start = (page.toLong().coerceAtLeast(0L) * safePageSize)
-                        .coerceAtMost(children.size.toLong()).toInt()
-                    val end = (start.toLong() + safePageSize).coerceAtMost(children.size.toLong()).toInt()
+                    val (start, end) = LibraryLogic.browserPageBounds(children.size, page, pageSize)
                     val pageItems = if (start < end) children.subList(start, end) else emptyList()
                     resultFuture.set(LibraryResult.ofItemList(ImmutableList.copyOf(pageItems), params))
                 } catch (_: Exception) {
@@ -530,10 +527,7 @@ class MusicPlaybackService : MediaLibraryService() {
                             metadata.albumTitle?.toString()
                         )
                     }
-                    val safePageSize = LibraryLogic.safeBrowserPageSize(pageSize)
-                    val start = (page.toLong().coerceAtLeast(0L) * safePageSize)
-                        .coerceAtMost(matches.size.toLong()).toInt()
-                    val end = (start.toLong() + safePageSize).coerceAtMost(matches.size.toLong()).toInt()
+                    val (start, end) = LibraryLogic.browserPageBounds(matches.size, page, pageSize)
                     val pageItems = if (start < end) matches.subList(start, end) else emptyList()
                     resultFuture.set(LibraryResult.ofItemList(ImmutableList.copyOf(pageItems), params))
                 } catch (_: Exception) {
