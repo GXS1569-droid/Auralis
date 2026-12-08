@@ -975,7 +975,8 @@ private fun PlayerScreen(
     val safeCurrentQueueIndex = currentQueueIndex.takeIf { it in queueTracks.indices && queueTracks[it].id == track?.id } ?: queueTracks.indexOfFirst { it.id == track?.id }
     val upcomingTracks = if (safeCurrentQueueIndex >= 0) queueTracks.drop(safeCurrentQueueIndex + 1) else queueTracks
     var showFullQueue by remember { mutableStateOf(false) }
-    var showAllLyrics by remember { mutableStateOf(false) }
+    // Expanded lyrics belong to the current track; reset the disclosure state on track changes.
+    var showAllLyrics by remember(track?.id) { mutableStateOf(false) }
     val visibleQueueTracks = if (showFullQueue) upcomingTracks else upcomingTracks.take(8)
     val timedLyrics = remember(lyricsText) { LibraryLogic.parseTimedLyrics(lyricsText) }
     val activeLyricIndex = timedLyrics.indexOfLast { it.timestampMs <= positionMs }
