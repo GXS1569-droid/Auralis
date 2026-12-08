@@ -33,10 +33,11 @@ This checklist is the source of truth for the progress chart.
 - [x] Support playlist creation, track assignment/removal, rename, and confirmed deletion.
 - [x] Support interface customization for appearance, card visibility/order, spacing, and navigation order.
 - [x] Add accessible button roles and spoken action labels to primary playback, lyrics-seek, upcoming-queue play, library-play, and navigation controls; label playback-position, custom sleep-duration, and per-band EQ sliders for screen readers.
+- [x] Scale the Player screen's album-artwork height against available screen height while retaining scroll access to all controls and queue content.
 - [ ] Complete the small-screen interaction review.
 - [ ] Build and visually verify the current interface on supported Android devices.
 
-**Audit result: 7 / 9 = 78%.**
+**Audit result: 8 / 10 = 80%.**
 
 ## Stage 3 — Advanced audio and playback
 
