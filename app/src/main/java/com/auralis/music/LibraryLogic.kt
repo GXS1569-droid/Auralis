@@ -46,6 +46,12 @@ internal object LibraryLogic {
     fun completePcmFrameCount(byteCount: Int, bytesPerFrame: Int): Int =
         if (byteCount <= 0 || bytesPerFrame <= 0) 0 else byteCount / bytesPerFrame
 
+    fun remainingSleepTimerMillis(deadlineMs: Long, nowMs: Long, maximumMinutes: Int = 180): Long {
+        if (deadlineMs <= 0L || nowMs < 0L || deadlineMs <= nowMs || maximumMinutes <= 0) return 0L
+        val maximumMs = maximumMinutes.toLong() * 60_000L
+        return (deadlineMs - nowMs).coerceAtMost(maximumMs)
+    }
+
     fun finitePcmSample(value: Float): Float = if (value.isFinite()) value else 0f
 
     fun finiteClamped(value: Float, minimum: Float, maximum: Float, fallback: Float): Float =
