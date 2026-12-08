@@ -83,6 +83,14 @@ internal object LibraryLogic {
     fun safeBrowserPageSize(requested: Int, maximum: Int = 500): Int =
         requested.coerceIn(1, maximum.coerceAtLeast(1))
 
+    fun browserPageBounds(totalItems: Int, page: Int, requestedPageSize: Int, maximumPageSize: Int = 500): Pair<Int, Int> {
+        val total = totalItems.coerceAtLeast(0)
+        val size = safeBrowserPageSize(requestedPageSize, maximumPageSize)
+        val start = (page.toLong().coerceAtLeast(0L) * size.toLong()).coerceAtMost(total.toLong()).toInt()
+        val end = (start.toLong() + size.toLong()).coerceAtMost(total.toLong()).toInt()
+        return start to end
+    }
+
     fun visualizerBucket(frameIndex: Int, frameCount: Int, bandCount: Int = ParametricEqAudioProcessor.VISUALIZER_BANDS): Int {
         if (frameCount <= 0 || bandCount <= 0) return 0
         if (frameIndex >= frameCount) return bandCount - 1
