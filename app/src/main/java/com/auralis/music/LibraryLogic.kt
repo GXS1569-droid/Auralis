@@ -118,6 +118,14 @@ internal object LibraryLogic {
     fun safeBrowserRequestCount(requested: Int, maximum: Int = 500): Int =
         requested.coerceIn(0, maximum.coerceAtLeast(0))
 
+    fun isAllowedControllerMediaUri(scheme: String?, authority: String?, hasHost: Boolean): Boolean =
+        when {
+            scheme.equals("https", ignoreCase = true) -> hasHost
+            scheme.equals("content", ignoreCase = true) ->
+                authority.equals("media", ignoreCase = true)
+            else -> false
+        }
+
     fun safeBrowserPageSize(requested: Int, maximum: Int = 500): Int =
         requested.coerceIn(1, maximum.coerceAtLeast(1))
 
