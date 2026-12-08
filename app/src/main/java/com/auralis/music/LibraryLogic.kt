@@ -9,6 +9,15 @@ internal object LibraryLogic {
     const val MAX_LYRICS_CHARACTERS = 262_144
     const val MAX_TIMED_LYRIC_LINES = 5_000
 
+    fun shouldReleaseArtworkGrant(
+        previousUri: String?,
+        replacementUri: String,
+        otherReferencedUris: Iterable<String>
+    ): Boolean {
+        if (previousUri.isNullOrBlank() || previousUri == replacementUri) return false
+        return otherReferencedUris.none { it == previousUri }
+    }
+
     fun boundedLyricsText(raw: String): String {
         if (raw.length <= MAX_LYRICS_CHARACTERS) return raw
         var end = MAX_LYRICS_CHARACTERS
