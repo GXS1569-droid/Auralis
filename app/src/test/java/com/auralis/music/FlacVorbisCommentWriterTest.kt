@@ -99,6 +99,24 @@ class FlacVorbisCommentWriterTest {
         assertArrayEquals(newCover, pictures.last().copyOfRange(pictures.last().size - newCover.size, pictures.last().size))
     }
 
+    @Test
+    fun preservesMalformedFrontCoverPictureInsteadOfDeletingIt() {
+        // A type-3 prefix alone is not enough to establish a valid FLAC PICTURE block.
+        val malformedCover = byteArrayOf(0, 0, 0, 3, 0, 0, 0, 20, 1, 2)
+        val selectedCover = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 5)
+        val output = ByteArrayOutputStream()
+        FlacVorbisCommentWriter.writeTaggedCopy(
+            ByteArrayInputStream(
+                flacFile(listOf(0 to ByteArray(34), 6 to malformedCover), byteArrayOf(4, 5))
+            ),
+            output, "Title", "Artist", "Album", selectedCover, "image/jpeg"
+        )
+        val pictures = parseFlac(output.toByteArray()).first.filter { it.first == 6 }.map { it.second }
+        assertEquals(2, pictures.size)
+        assertArrayEquals(malformedCover, pictures.first())
+        assertEquals(3, readBigEndianInt(pictures.last(), 0))
+    }
+
     private fun flacPictureBlock(type: Int, image: ByteArray): ByteArray {
         val output = ByteArrayOutputStream()
         fun writeInt(value: Int) {
