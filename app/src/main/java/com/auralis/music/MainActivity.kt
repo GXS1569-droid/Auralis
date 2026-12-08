@@ -1653,9 +1653,9 @@ private fun LibraryScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Save changes for AURALIS, or export a new MP3/FLAC copy with embedded metadata. The source file is never overwritten.",
                             color = Color(0xFF9DA9C2), fontSize = 11.sp)
-                        OutlinedTextField(value = editTitle, onValueChange = { editTitle = it }, label = { Text("Title") }, singleLine = true)
-                        OutlinedTextField(value = editArtist, onValueChange = { editArtist = it }, label = { Text("Artist") }, singleLine = true)
-                        OutlinedTextField(value = editAlbum, onValueChange = { editAlbum = it }, label = { Text("Album") }, singleLine = true)
+                        OutlinedTextField(value = editTitle, onValueChange = { editTitle = it.take(160) }, label = { Text("Title") }, supportingText = { Text("${editTitle.length}/160") }, singleLine = true)
+                        OutlinedTextField(value = editArtist, onValueChange = { editArtist = it.take(120) }, label = { Text("Artist") }, supportingText = { Text("${editArtist.length}/120") }, singleLine = true)
+                        OutlinedTextField(value = editAlbum, onValueChange = { editAlbum = it.take(120) }, label = { Text("Album") }, supportingText = { Text("${editAlbum.length}/120") }, singleLine = true)
                         TextButton(
                             onClick = {
                                 tracks.getOrNull(editingTrackIndex)?.let { track ->
