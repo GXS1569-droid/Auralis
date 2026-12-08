@@ -257,8 +257,8 @@ internal object LibraryLogic {
 
     /**
      * Creates a bounded persisted queue without first materializing every player item ID.
-     * The accessor is read twice so memory stays proportional to [maximum], even for
-     * unusually large in-memory queues.
+     * Two indexed passes locate the active occurrence and collect the bounded window;
+     * temporary memory remains proportional to [maximum].
      */
     fun boundedQueueSnapshot(
         queueSize: Int,
@@ -268,37 +268,28 @@ internal object LibraryLogic {
     ): Pair<List<String>, Int> {
         if (maximum <= 0 || queueSize <= 0) return emptyList<String>() to 0
         var validCount = 0
-        var activeOriginalIndex = -1
         var activeValidPosition = -1
-        var firstAtOrAfterCurrentIndex = -1
-        var lastValidIndex = -1
+        var firstAtOrAfterCurrentPosition = -1
+        var lastValidPosition = -1
         for (index in 0 until queueSize) {
             if (queueIdAt(index).isBlank()) continue
-            if (firstAtOrAfterCurrentIndex < 0 && index >= currentIndex) {
-                firstAtOrAfterCurrentIndex = index
-                if (index == currentIndex) activeOriginalIndex = index
+            if (index == currentIndex) activeValidPosition = validCount
+            if (firstAtOrAfterCurrentPosition < 0 && index >= currentIndex) {
+                firstAtOrAfterCurrentPosition = validCount
             }
-            if (index == currentIndex) activeOriginalIndex = index
-            lastValidIndex = index
+            lastValidPosition = validCount
             validCount++
         }
         if (validCount == 0) return emptyList<String>() to 0
-        if (activeOriginalIndex < 0) activeOriginalIndex = firstAtOrAfterCurrentIndex.takeIf { it >= 0 } ?: lastValidIndex
-        var validPosition = 0
-        for (index in 0 until queueSize) {
-            if (queueIdAt(index).isBlank()) continue
-            if (index == activeOriginalIndex) {
-                activeValidPosition = validPosition
-                break
-            }
-            validPosition++
+        if (activeValidPosition < 0) {
+            activeValidPosition = firstAtOrAfterCurrentPosition.takeIf { it >= 0 } ?: lastValidPosition
         }
         val before = (maximum / 4).coerceAtMost(activeValidPosition)
         val start = activeValidPosition - before
         val end = (start + maximum).coerceAtMost(validCount)
         val windowStart = (end - maximum).coerceAtLeast(0)
         val saved = ArrayList<String>((end - windowStart).coerceAtMost(maximum))
-        validPosition = 0
+        var validPosition = 0
         for (index in 0 until queueSize) {
             val id = queueIdAt(index)
             if (id.isBlank()) continue
