@@ -67,3 +67,6 @@ The horizontally scrollable tab strip now uses fixed-width tab items instead of 
 
 
 The home-screen widget now sets screen-reader descriptions for its displayed track, app-launch control, and state-dependent playback toggle (Pause playback / Resume playback). The widget text also falls back to its default title when a stored title is blank. This is source-level accessibility work; launcher-specific rendering and TalkBack behavior remain part of the pending physical-device review.
+
+
+Widget track-title handling is now bounded at 160 UTF-16 code units in both the playback-service update path and widget preference-render path. Titles are trimmed, blank values use a safe fallback, and truncation avoids splitting surrogate pairs. Regression coverage has been authored for null/blank titles, trimming, length limits, Unicode boundaries, and non-positive limits. These tests have not been executed under the current no-build/no-test workflow.
