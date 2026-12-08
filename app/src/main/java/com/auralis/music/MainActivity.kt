@@ -974,6 +974,7 @@ private fun PlayerScreen(
     val safeCurrentQueueIndex = currentQueueIndex.takeIf { it in queueTracks.indices && queueTracks[it].id == track?.id } ?: queueTracks.indexOfFirst { it.id == track?.id }
     val upcomingTracks = if (safeCurrentQueueIndex >= 0) queueTracks.drop(safeCurrentQueueIndex + 1) else queueTracks
     var showFullQueue by remember { mutableStateOf(false) }
+    var showAllLyrics by remember { mutableStateOf(false) }
     val visibleQueueTracks = if (showFullQueue) upcomingTracks else upcomingTracks.take(8)
     val timedLyrics = remember(lyricsText) { LibraryLogic.parseTimedLyrics(lyricsText) }
     val activeLyricIndex = timedLyrics.indexOfLast { it.timestampMs <= positionMs }
@@ -1029,7 +1030,7 @@ private fun PlayerScreen(
         } else if (timedLyrics.isNotEmpty()) {
             GlassPanel {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    timedLyrics.forEachIndexed { index, line ->
+                    timedLyrics.take(if (showAllLyrics) timedLyrics.size else 12).forEachIndexed { index, line ->
                         Row(
                             Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Seek to ${formatTime(line.timestampMs)}", onClick = { onSeek(line.timestampMs) }).padding(vertical = 3.dp),
                             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
@@ -1051,9 +1052,15 @@ private fun PlayerScreen(
                     }
                 }
             }
+            if (timedLyrics.size > 12) TextButton(onClick = { showAllLyrics = !showAllLyrics }) {
+                Text(if (showAllLyrics) "SHOW LESS LYRICS" else "SHOW ALL ${timedLyrics.size} LINES", color = Color(0xFF8DEBFF))
+            }
         } else {
             GlassPanel {
-                Text(lyricsText, color = Color(0xFFE4EAF5), fontSize = 13.sp)
+                Text(lyricsText, color = Color(0xFFE4EAF5), fontSize = 13.sp, maxLines = if (showAllLyrics) Int.MAX_VALUE else 8, overflow = TextOverflow.Ellipsis)
+            }
+            if (lyricsText.lineSequence().count() > 8) TextButton(onClick = { showAllLyrics = !showAllLyrics }) {
+                Text(if (showAllLyrics) "SHOW LESS LYRICS" else "SHOW FULL LYRICS", color = Color(0xFF8DEBFF))
             }
         }
         if (showLyricsEditor) {
