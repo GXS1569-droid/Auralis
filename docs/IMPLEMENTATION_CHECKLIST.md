@@ -59,6 +59,7 @@ This checklist is the source of truth for the progress chart.
 - [x] Bound stored lyrics, parser input, and editor input to 256 KiB, with regression coverage for oversized text.
 - [x] Cap parsed timed-lyric lines at 5,000 to bound rendered lyric rows, with regression coverage for oversized LRC input.
 - [x] Support per-track title, artist, and album display-metadata overrides.
+- [x] Bound persisted and newly edited track metadata fields, with surrogate-safe truncation and regression coverage.
 - [x] Support per-track custom artwork selection and persisted URI access.
 - [x] Export tagged MP3 copies with validated ID3 metadata and supported JPEG/PNG cover art, without overwriting the source.
 - [x] Make MP3 export header inspection resilient to zero-progress input streams, with regression coverage preserving the audio payload.
@@ -67,7 +68,7 @@ This checklist is the source of truth for the progress chart.
 - [x] Extend embedded tag writing to native FLAC Vorbis comments; preserve unrelated metadata blocks and existing FLAC picture blocks, with authored regression coverage.
 - [ ] Execute the current feature-branch unit tests and verify metadata/artwork/timer flows at runtime.
 
-**Audit result: 11 / 12 = 92%.**
+**Audit result: 12 / 13 = 92%.**
 
 ## Stage 5 — Android integration and release readiness
 
