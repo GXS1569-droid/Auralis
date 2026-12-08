@@ -307,11 +307,21 @@ class MusicPlaybackService : MediaLibraryService() {
                             val folder = decodeFolderMediaId(parentId)
                             songs.filter { it.mediaMetadata.extras?.getString(EXTRA_FOLDER_PATH) == folder }
                         }
-                        parentId == ALBUMS_ID -> songs.groupBy { it.mediaMetadata.albumTitle?.toString().orEmpty().ifBlank { "Unknown album" } }
-                            .toSortedMap(String.CASE_INSENSITIVE_ORDER)
-                            .map { (album, tracks) ->
-                                browsableItem("album:$album", album, tracks.firstOrNull()?.mediaMetadata?.artist?.toString())
-                            }
+                        parentId == ALBUMS_ID -> songs.groupBy { item ->
+                            LibraryLogic.albumCollectionId(
+                                item.mediaMetadata.extras?.getLong(EXTRA_ALBUM_ID) ?: 0L,
+                                item.mediaMetadata.albumTitle?.toString(),
+                                item.mediaMetadata.artist?.toString()
+                            )
+                        }.map { (albumId, tracks) ->
+                            val first = tracks.first()
+                            Triple(
+                                albumId,
+                                first.mediaMetadata.albumTitle?.toString().orEmpty().ifBlank { "Unknown album" },
+                                first.mediaMetadata.artist?.toString()
+                            )
+                        }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.second }.thenBy { it.first })
+                            .map { (albumId, album, artist) -> browsableItem(albumId, album, artist) }
                         parentId == ARTISTS_ID -> songs.groupBy { it.mediaMetadata.artist?.toString().orEmpty().ifBlank { "Unknown artist" } }
                             .toSortedMap(String.CASE_INSENSITIVE_ORDER)
                             .map { (artist, _) -> browsableItem("artist:$artist", artist) }
@@ -322,9 +332,12 @@ class MusicPlaybackService : MediaLibraryService() {
                             val genre = parentId.removePrefix("genre:")
                             songs.filter { it.mediaMetadata.genre?.toString().orEmpty().ifBlank { "Unknown genre" } == genre }
                         }
-                        parentId.startsWith("album:") -> {
-                            val album = parentId.removePrefix("album:")
-                            songs.filter { it.mediaMetadata.albumTitle?.toString().orEmpty().ifBlank { "Unknown album" } == album }
+                        parentId.startsWith("album:") -> songs.filter { item ->
+                            LibraryLogic.albumCollectionId(
+                                item.mediaMetadata.extras?.getLong(EXTRA_ALBUM_ID) ?: 0L,
+                                item.mediaMetadata.albumTitle?.toString(),
+                                item.mediaMetadata.artist?.toString()
+                            ) == parentId
                         }
                         parentId.startsWith("artist:") -> {
                             val artist = parentId.removePrefix("artist:")
@@ -367,7 +380,19 @@ class MusicPlaybackService : MediaLibraryService() {
                         else -> {
                             val songs = queryLibraryItems()
                             when {
-                                mediaId.startsWith("album:") -> browsableItem(mediaId, mediaId.removePrefix("album:"))
+                                mediaId.startsWith("album:") -> songs.firstOrNull { item ->
+                                    LibraryLogic.albumCollectionId(
+                                        item.mediaMetadata.extras?.getLong(EXTRA_ALBUM_ID) ?: 0L,
+                                        item.mediaMetadata.albumTitle?.toString(),
+                                        item.mediaMetadata.artist?.toString()
+                                    ) == mediaId
+                                }?.let { item ->
+                                    browsableItem(
+                                        mediaId,
+                                        item.mediaMetadata.albumTitle?.toString().orEmpty().ifBlank { "Unknown album" },
+                                        item.mediaMetadata.artist?.toString()
+                                    )
+                                }
                                 mediaId.startsWith("artist:") -> browsableItem(mediaId, mediaId.removePrefix("artist:"))
                                 mediaId.startsWith("genre:") -> browsableItem(mediaId, mediaId.removePrefix("genre:"))
                                 mediaId.startsWith(FOLDER_PREFIX) -> {
@@ -691,7 +716,10 @@ class MusicPlaybackService : MediaLibraryService() {
                         MediaMetadata.Builder().setTitle(title).setArtist(artist).setAlbumTitle(album)
                             .setGenre(genresByAudioId[id] ?: "Unknown genre")
                             .setArtworkUri(artworkUri)
-                            .setExtras(Bundle().apply { putString(EXTRA_FOLDER_PATH, folder ?: "Unknown folder") })
+                            .setExtras(Bundle().apply {
+                                putString(EXTRA_FOLDER_PATH, folder ?: "Unknown folder")
+                                putLong(EXTRA_ALBUM_ID, albumId)
+                            })
                             .setIsBrowsable(false).setIsPlayable(true).build()
                     ).build()
                 }
@@ -828,6 +856,7 @@ class MusicPlaybackService : MediaLibraryService() {
         private const val FOLDER_PREFIX = "folder:"
         private const val PLAYLIST_PREFIX = "playlist:"
         private const val EXTRA_FOLDER_PATH = "com.auralis.music.extra.FOLDER_PATH"
+        private const val EXTRA_ALBUM_ID = "com.auralis.music.extra.ALBUM_ID"
         const val ACTION_EQ_CHANGED = "com.auralis.music.ACTION_EQ_CHANGED"
         const val ACTION_VISUALIZER_UPDATE = "com.auralis.music.ACTION_VISUALIZER_UPDATE"
         const val EXTRA_VISUALIZER_LEVELS = "extra_visualizer_levels"
