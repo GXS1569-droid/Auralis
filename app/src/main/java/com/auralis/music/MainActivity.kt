@@ -1480,8 +1480,18 @@ private fun LibraryScreen(
             }
         }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            OutlinedTextField(value = newPlaylist, onValueChange = { newPlaylist = it }, modifier = Modifier.weight(1f), singleLine = true, label = { Text("New playlist") })
-            TextButton(onClick = { onCreatePlaylist(newPlaylist); newPlaylist = "" }, enabled = newPlaylist.isNotBlank()) { Text("Create") }
+            OutlinedTextField(
+                value = newPlaylist,
+                onValueChange = { newPlaylist = it.take(32) },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                label = { Text("New playlist") },
+                supportingText = { Text(if (playlistNames.size >= LibraryLogic.MAX_SAVED_PLAYLISTS) "Playlist limit reached" else "${newPlaylist.length}/32 • ${playlistNames.size}/${LibraryLogic.MAX_SAVED_PLAYLISTS} playlists") }
+            )
+            TextButton(
+                onClick = { onCreatePlaylist(newPlaylist); newPlaylist = "" },
+                enabled = newPlaylist.isNotBlank() && playlistNames.size < LibraryLogic.MAX_SAVED_PLAYLISTS
+            ) { Text("Create") }
         }
         if (tracks.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
