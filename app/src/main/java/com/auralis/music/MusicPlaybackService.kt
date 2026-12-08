@@ -487,13 +487,23 @@ class MusicPlaybackService : MediaLibraryService() {
                         val localConfiguration = requested.localConfiguration
                         if (localConfiguration != null) {
                             val uri = localConfiguration.uri
-                            if (LibraryLogic.isAllowedControllerMediaUri(
+                            if (!LibraryLogic.isAllowedControllerMediaUri(
                                     uri.scheme,
                                     uri.authority,
                                     !uri.host.isNullOrBlank(),
                                     uri.path
                                 )
-                            ) requested else null
+                            ) {
+                                null
+                            } else if (uri.scheme.equals("content", ignoreCase = true)) {
+                                // Rebuild MediaStore items from this app's library metadata;
+                                // never trust controller-supplied title/artwork/extras for local tracks.
+                                LibraryLogic.mediaStoreAudioItemId(uri.path)?.let { requestedId ->
+                                    libraryItems.firstOrNull { it.mediaId == requestedId }
+                                }
+                            } else {
+                                requested
+                            }
                         } else {
                             libraryItems.firstOrNull { it.mediaId == requested.mediaId }
                         }
