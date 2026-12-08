@@ -77,6 +77,7 @@ class MainActivity : ComponentActivity() {
     private var currentTrack by mutableStateOf<LocalTrack?>(null)
     private var currentLyrics by mutableStateOf("")
     private var playbackQueue by mutableStateOf<List<LocalTrack>>(emptyList())
+    private var currentQueueIndex by mutableIntStateOf(-1)
     private var isPlaying by mutableStateOf(false)
     private var positionMs by mutableLongStateOf(0L)
     private var durationMs by mutableLongStateOf(0L)
@@ -264,6 +265,7 @@ class MainActivity : ComponentActivity() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val track = mediaItem?.mediaId?.toLongOrNull()?.let { id -> tracks.firstOrNull { it.id == id } }
             currentTrack = track
+            currentQueueIndex = controller?.currentMediaItemIndex ?: -1
             currentLyrics = LibraryLogic.boundedLyricsText(mediaItem?.mediaId?.let { preferences.getString("lyrics_$it", "") }.orEmpty())
             refreshPlaybackQueue()
             refreshMostPlayedTrackIds()
@@ -368,6 +370,7 @@ class MainActivity : ComponentActivity() {
                     positionMs = positionMs,
                     durationMs = durationMs,
                     queueTracks = playbackQueue,
+                    currentQueueIndex = currentQueueIndex,
                     lyricsText = currentLyrics,
                     onSaveLyrics = { value ->
                         currentTrack?.let { track ->
@@ -910,6 +913,7 @@ class MainActivity : ComponentActivity() {
         val queueIndex = queueTracks.indexOfFirst { it.id == selectedTrack.id }
         if (queueIndex < 0) return
         playbackQueue = queueTracks
+        currentQueueIndex = queueIndex
         preferences.edit()
             .putString("last_queue_ids", queueTracks.joinToString(",") { it.id.toString() })
             .putInt("last_queue_index", queueIndex)
@@ -943,13 +947,13 @@ class MainActivity : ComponentActivity() {
 private fun PlayerScreen(
     track: LocalTrack?, isPlaying: Boolean, positionMs: Long, durationMs: Long,
     onToggle: () -> Unit, onNext: () -> Unit, onPrevious: () -> Unit, onSeek: (Long) -> Unit, onPlayQueueTrack: (Int) -> Unit, onRemoveQueueTrack: (Int) -> Unit,
-    queueTracks: List<LocalTrack>, playbackSpeed: Float, onPlaybackSpeedChange: (Float) -> Unit,
+    queueTracks: List<LocalTrack>, currentQueueIndex: Int, playbackSpeed: Float, onPlaybackSpeedChange: (Float) -> Unit,
     sleepTimerMinutes: Int, onSleepTimerChange: (Int) -> Unit,
     lyricsText: String, onSaveLyrics: (String) -> Unit,
     shuffleEnabled: Boolean, repeatMode: Int, onShuffle: () -> Unit, onRepeat: () -> Unit
 ) {
-    val currentQueueIndex = queueTracks.indexOfFirst { it.id == track?.id }
-    val upcomingTracks = if (currentQueueIndex >= 0) queueTracks.drop(currentQueueIndex + 1) else queueTracks
+    val safeCurrentQueueIndex = currentQueueIndex.takeIf { it in queueTracks.indices && queueTracks[it].id == track?.id } ?: queueTracks.indexOfFirst { it.id == track?.id }
+    val upcomingTracks = if (safeCurrentQueueIndex >= 0) queueTracks.drop(safeCurrentQueueIndex + 1) else queueTracks
     var showFullQueue by remember { mutableStateOf(false) }
     val visibleQueueTracks = if (showFullQueue) upcomingTracks else upcomingTracks.take(8)
     val timedLyrics = remember(lyricsText) { LibraryLogic.parseTimedLyrics(lyricsText) }
@@ -1268,7 +1272,7 @@ private fun AuralisApp(
                     when (selectedTab) {
                         AuralisTab.HOME -> HomeScreen(currentTrack, tracks.size, recentTracks, showArtworkCard, showRecentCard, homeCardOrder)
                         AuralisTab.LIBRARY -> LibraryScreen(tracks, libraryMessage, onScan, onPlay, playlistNames, playlistContents, favoriteTrackIds, recentTrackIds, mostPlayedTrackIds, onToggleFavorite, onEditTrack, onPickArtwork, onCreatePlaylist, onAddToPlaylist, onRemoveFromPlaylist, onAddStream, onExportMp3)
-                        AuralisTab.PLAYER -> PlayerScreen(currentTrack, isPlaying, positionMs, durationMs, onToggle, onNext, onPrevious, onSeek, onPlayQueueTrack, onRemoveQueueTrack, queueTracks, playbackSpeed, onPlaybackSpeedChange, sleepTimerMinutes, onSleepTimerChange, lyricsText, onSaveLyrics, shuffleEnabled, repeatMode, onShuffle, onRepeat)
+                        AuralisTab.PLAYER -> PlayerScreen(currentTrack, isPlaying, positionMs, durationMs, onToggle, onNext, onPrevious, onSeek, onPlayQueueTrack, onRemoveQueueTrack, queueTracks, currentQueueIndex, playbackSpeed, onPlaybackSpeedChange, sleepTimerMinutes, onSleepTimerChange, lyricsText, onSaveLyrics, shuffleEnabled, repeatMode, onShuffle, onRepeat)
                         AuralisTab.EQUALIZER -> EqualizerScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, onEqConfigChange)
                         AuralisTab.AUDIO_LAB -> AudioLabScreen(eqGains, eqFrequencies, eqQs, eqTypes, eqEnabled, compressorStrength, onCompressorChange, onEqConfigChange, bassStrength, virtualizerStrength, reverbPreset, onEffectsChange, visualizerLevels)
                         AuralisTab.CUSTOMIZE -> CustomizeScreen(glassAlpha, glassRadius, panelSpacing, showArtworkCard, showRecentCard, homeCardOrder, tabOrder, onGlassChange, onPanelSpacingChange, onCardVisibilityChange, onHomeCardOrderChange, onTabOrderChange)
