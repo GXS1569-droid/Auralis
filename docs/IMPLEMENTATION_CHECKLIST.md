@@ -32,7 +32,7 @@ This checklist is the source of truth for the progress chart.
 - [x] Provide player transport, progress, queue overview, direct selection, and safe upcoming-item removal.
 - [x] Support playlist creation, track assignment/removal, rename, and confirmed deletion.
 - [x] Support interface customization for appearance, card visibility/order, spacing, and navigation order.
-- [x] Add accessible button roles and spoken action labels to primary playback, lyrics-seek, library-play, and navigation controls.
+- [x] Add accessible button roles and spoken action labels to primary playback, lyrics-seek, upcoming-queue play, library-play, and navigation controls.
 - [ ] Complete the small-screen interaction review.
 - [ ] Build and visually verify the current interface on supported Android devices.
 
