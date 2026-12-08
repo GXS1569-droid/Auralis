@@ -68,6 +68,7 @@ This checklist is the source of truth for the progress chart.
 
 - [x] Expose the media-library browse hierarchy and paged collections to compatible media browsers.
 - [x] Support bounded media-browser search, media-item resolution, and saved collection lookup.
+- [x] Complete media-browser search notifications with a zero-result fallback when library lookup fails or the controller disconnects.
 - [x] Declare Android Auto media-app metadata and searchable media-browser metadata.
 - [x] Integrate the media session with system notification and lock-screen controls.
 - [x] Handle audio focus and pause on headset disconnect.
@@ -81,7 +82,7 @@ This checklist is the source of truth for the progress chart.
 - [ ] Verify notification-permission grant/denial behavior and notification visibility on Android 13+ devices.
 - [ ] Produce and verify a signed release build and distribution-readiness checks.
 
-**Audit result: 11 / 14 = 79%.**
+**Audit result: 12 / 15 = 80%.**
 
 ## Audit boundary
 
