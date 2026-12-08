@@ -124,11 +124,15 @@ internal object LibraryLogic {
 
     fun boundedPreferenceStrings(values: Set<String>, maximumItems: Int = 10_000, maximumItemLength: Int = 512): Set<String> {
         if (maximumItems <= 0 || maximumItemLength <= 0) return emptySet()
-        return values.asSequence()
-            .filter { it.isNotBlank() && it.length <= maximumItemLength }
-            .sorted()
-            .take(maximumItems)
-            .toSet()
+        // Retain only the lexicographically earliest valid entries while iterating;
+        // do not sort/materialize a second collection proportional to corrupt preferences.
+        val bounded = java.util.TreeSet<String>()
+        for (value in values) {
+            if (value.isBlank() || value.length > maximumItemLength) continue
+            bounded.add(value)
+            if (bounded.size > maximumItems) bounded.pollLast()
+        }
+        return bounded.toSet()
     }
 
     fun boundedFolderPaths(paths: Iterable<String>, maximumItems: Int = 10_000, maximumPathLength: Int = 8_192): List<String> {
@@ -147,13 +151,18 @@ internal object LibraryLogic {
 
     fun boundedPlaylistNames(values: Set<String>, maximumItems: Int = 100, maximumNameLength: Int = 80): List<String> {
         if (maximumItems <= 0 || maximumNameLength <= 0) return emptyList()
-        return values.asSequence()
-            .map(String::trim)
-            .filter { it.isNotBlank() && it.length <= maximumNameLength }
-            .distinctBy { it.lowercase() }
-            .sorted()
-            .take(maximumItems)
-            .toList()
+        // The lowercase key gives case-insensitive uniqueness. Keep the smallest
+        // spelling deterministically and cap the map during iteration.
+        val bounded = java.util.TreeMap<String, String>()
+        for (rawName in values) {
+            val name = rawName.trim()
+            if (name.isBlank() || name.length > maximumNameLength) continue
+            val key = name.lowercase()
+            val existing = bounded[key]
+            if (existing == null || name < existing) bounded[key] = name
+            if (bounded.size > maximumItems) bounded.pollLastEntry()
+        }
+        return bounded.values.toList()
     }
 
     fun parseBoundedIdList(encoded: String, maximumItems: Int = 500, maximumCharacters: Int = 32_768): List<String> {
