@@ -683,13 +683,16 @@ class MusicPlaybackService : MediaLibraryService() {
             } catch (_: Exception) {}
             val result = mutableListOf<MediaItem>()
             val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
-            contentResolver.query(
-                android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                projection,
-                "${android.provider.MediaStore.Audio.Media.IS_MUSIC} != 0",
-                null,
-                "${android.provider.MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
-            )?.use { cursor ->
+            val audioCursor = requireNotNull(
+                contentResolver.query(
+                    android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    projection,
+                    "${android.provider.MediaStore.Audio.Media.IS_MUSIC} != 0",
+                    null,
+                    "${android.provider.MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+                )
+            ) { "MediaStore did not return an audio-library cursor." }
+            audioCursor.use { cursor ->
                 val idColumn = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media._ID)
                 val titleColumn = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.TITLE)
                 val artistColumn = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.ARTIST)
@@ -732,7 +735,11 @@ class MusicPlaybackService : MediaLibraryService() {
                 }
             }
             result + querySavedStreamItems()
-        } catch (_: Exception) { querySavedStreamItems() }
+        } catch (error: Exception) {
+            // Permission denial is handled above. Once permission is granted, a failed
+            // MediaStore query must not masquerade as a successfully empty local library.
+            throw IllegalStateException("Unable to read the local audio library.", error)
+        }
     }
 
     private fun querySavedStreamItems(): List<MediaItem> {
