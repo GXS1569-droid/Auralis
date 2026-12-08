@@ -145,15 +145,17 @@ class LibraryLogicTest {
     }
 
     @Test
-    fun librarySearchMatchesTitleArtistAndAlbumWithoutCaseSensitivity() {
+    fun librarySearchMatchesAllFieldsAndNormalizesWhitespace() {
         assertEquals(true, LibraryLogic.matchesLibraryQuery("  blue moon  ", "Blue Moon", null, null))
         assertEquals(true, LibraryLogic.matchesLibraryQuery("radiohead", null, "Radiohead", null))
         assertEquals(true, LibraryLogic.matchesLibraryQuery("ok computer", null, null, "OK Computer"))
+        assertEquals(true, LibraryLogic.matchesLibraryQuery("  jazz  ", null, null, null, genre = "Jazz"))
+        assertEquals(true, LibraryLogic.matchesLibraryQuery("folder", null, null, null, folder = "Music/Folder"))
+        assertEquals(true, LibraryLogic.matchesLibraryQuery("   ", null, null, null))
     }
 
     @Test
-    fun librarySearchRejectsBlankQueriesAndCapsQueryLength() {
-        assertEquals(false, LibraryLogic.matchesLibraryQuery("   ", "Anything", null, null))
+    fun librarySearchRejectsQueriesOverSupportedLength() {
         assertEquals(false, LibraryLogic.matchesLibraryQuery("x".repeat(257), "x".repeat(256), null, null))
         assertEquals(true, LibraryLogic.matchesLibraryQuery("x".repeat(256), "x".repeat(256), null, null))
     }
