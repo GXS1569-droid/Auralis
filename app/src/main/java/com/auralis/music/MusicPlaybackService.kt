@@ -571,7 +571,7 @@ class MusicPlaybackService : MediaLibraryService() {
                                     mediaSession.player.shuffleModeEnabled =
                                         preferences.getBoolean("shuffle_enabled", false)
                                     mediaSession.player.playbackParameters = PlaybackParameters(
-                                        preferences.getFloat("playback_speed", 1f).coerceIn(0.5f, 2f)
+                                        LibraryLogic.finiteClamped(preferences.getFloat("playback_speed", 1f), 0.75f, 2f, 1f)
                                     )
                                 }
                                 resultFuture.set(resume)
