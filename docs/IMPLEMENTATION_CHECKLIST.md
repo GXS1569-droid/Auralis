@@ -56,6 +56,7 @@ This checklist is the source of truth for the progress chart.
 - [x] Support Favorites, Recently played, and Most played collections with deterministic ordering.
 - [x] Support plain lyrics and timestamped LRC display, highlighting, and seek interaction.
 - [x] Bound stored lyrics, parser input, and editor input to 256 KiB, with regression coverage for oversized text.
+- [x] Cap parsed timed-lyric lines at 5,000 to bound rendered lyric rows, with regression coverage for oversized LRC input.
 - [x] Support per-track title, artist, and album display-metadata overrides.
 - [x] Support per-track custom artwork selection and persisted URI access.
 - [x] Export tagged MP3 copies with validated ID3 metadata and supported JPEG/PNG cover art, without overwriting the source.
@@ -65,7 +66,7 @@ This checklist is the source of truth for the progress chart.
 - [ ] Extend embedded tag writing beyond the currently supported MP3/ID3 workflow.
 - [ ] Execute the current feature-branch unit tests and verify metadata/artwork/timer flows at runtime.
 
-**Audit result: 9 / 11 = 82%.**
+**Audit result: 10 / 12 = 83%.**
 
 ## Stage 5 — Android integration and release readiness
 
