@@ -391,6 +391,16 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun folderPathsMustFitTheEncodedMediaBrowserIdentifierLimit() {
+        assertTrue(LibraryLogic.isSafeFolderPath("Music/Albums/"))
+        assertTrue(LibraryLogic.isSafeFolderPath("x".repeat(6_138)))
+        assertFalse(LibraryLogic.isSafeFolderPath("x".repeat(6_139)))
+        assertFalse(LibraryLogic.isSafeFolderPath("音".repeat(2_047)))
+        assertFalse(LibraryLogic.isSafeFolderPath(""))
+        assertFalse(LibraryLogic.isSafeFolderPath("Music/", maximumUtf8Bytes = 0))
+    }
+
+    @Test
     fun folderPathsAreDistinctSortedAndBounded() {
         assertEquals(
             listOf("Music/A/", "Music/B/"),
