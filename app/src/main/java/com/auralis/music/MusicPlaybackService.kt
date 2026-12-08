@@ -802,9 +802,9 @@ class MusicPlaybackService : MediaLibraryService() {
                 if (parts.size != 2) return@mapNotNull null
                 val title = parts[0].trim().take(80)
                 val streamUrl = parts[1].trim()
-                if (title.isBlank() || streamUrl.length > 2048) return@mapNotNull null
+                if (title.isBlank()) return@mapNotNull null
                 val uri = Uri.parse(streamUrl)
-                if (uri.scheme != "https" || uri.host.isNullOrBlank()) return@mapNotNull null
+                if (!LibraryLogic.isAllowedHttpsStream(uri.scheme, uri.host, streamUrl.length)) return@mapNotNull null
                 val mediaId = LibraryLogic.streamMediaId(streamUrl)
                 MediaItem.Builder().setMediaId(mediaId.toString()).setUri(uri).setMediaMetadata(
                     MediaMetadata.Builder().setTitle(title).setArtist("Online stream").setAlbumTitle("Stream").setGenre("Online stream")
