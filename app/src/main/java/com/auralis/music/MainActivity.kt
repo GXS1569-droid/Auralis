@@ -1835,13 +1835,13 @@ private fun CustomizeScreen(glassAlpha: Float, glassRadius: Float, panelSpacing:
                         val item = reordered.removeAt(index)
                         reordered.add(index - 1, item)
                         onHomeCardOrderChange(reordered)
-                    }) { Text("↑") }
+                    }, modifier = Modifier.semantics { contentDescription = "Move ${if (card == "artwork") "album artwork" else "recently played"} section up" }) { Text("↑") }
                     TextButton(enabled = index < homeCardOrder.lastIndex, onClick = {
                         val reordered = homeCardOrder.toMutableList()
                         val item = reordered.removeAt(index)
                         reordered.add(index + 1, item)
                         onHomeCardOrderChange(reordered)
-                    }) { Text("↓") }
+                    }, modifier = Modifier.semantics { contentDescription = "Move ${if (card == "artwork") "album artwork" else "recently played"} section down" }) { Text("↓") }
                 }
             }
             Text("Navigation order", color = Color.White)
@@ -1853,13 +1853,13 @@ private fun CustomizeScreen(glassAlpha: Float, glassRadius: Float, panelSpacing:
                         val item = reordered.removeAt(index)
                         reordered.add(index - 1, item)
                         onTabOrderChange(reordered)
-                    }) { Text("↑") }
+                    }, modifier = Modifier.semantics { contentDescription = "Move ${AuralisTab.entries.firstOrNull { it.name == tab }?.label ?: tab} navigation tab up" }) { Text("↑") }
                     TextButton(enabled = index < tabOrder.lastIndex, onClick = {
                         val reordered = tabOrder.toMutableList()
                         val item = reordered.removeAt(index)
                         reordered.add(index + 1, item)
                         onTabOrderChange(reordered)
-                    }) { Text("↓") }
+                    }, modifier = Modifier.semantics { contentDescription = "Move ${AuralisTab.entries.firstOrNull { it.name == tab }?.label ?: tab} navigation tab down" }) { Text("↓") }
                 }
             }
             Text("Appearance, section visibility, section order and navigation order are saved on this device.", color = Color(0xFFB9C5DD))
