@@ -484,8 +484,18 @@ class MusicPlaybackService : MediaLibraryService() {
                     val libraryItems = queryLibraryItems()
                     val boundedRequests = mediaItems.take(LibraryLogic.safeBrowserRequestCount(mediaItems.size))
                     val resolvedItems = boundedRequests.mapNotNull { requested ->
-                        if (requested.localConfiguration != null) requested
-                        else libraryItems.firstOrNull { it.mediaId == requested.mediaId }
+                        val localConfiguration = requested.localConfiguration
+                        if (localConfiguration != null) {
+                            val uri = localConfiguration.uri
+                            if (LibraryLogic.isAllowedControllerMediaUri(
+                                    uri.scheme,
+                                    uri.authority,
+                                    !uri.host.isNullOrBlank()
+                                )
+                            ) requested else null
+                        } else {
+                            libraryItems.firstOrNull { it.mediaId == requested.mediaId }
+                        }
                     }
                     resultFuture.set(resolvedItems)
                 } catch (error: Exception) {
