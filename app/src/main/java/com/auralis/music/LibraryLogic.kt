@@ -102,6 +102,9 @@ internal object LibraryLogic {
     fun boundedPlaybackSpeed(value: Float): Float =
         finiteClamped(value, MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED, 1f)
 
+    fun playbackResumePositionMs(savedPositionMs: Long, playbackEnded: Boolean): Long =
+        if (playbackEnded) 0L else savedPositionMs.coerceAtLeast(0L)
+
     fun albumCollectionId(albumId: Long, album: String?, artist: String?): String {
         if (albumId > 0L) return "album:id:$albumId"
         val normalizedAlbum = album?.takeIf(String::isNotBlank) ?: "Unknown album"
