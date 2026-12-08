@@ -138,6 +138,12 @@ internal object LibraryLogic {
         else -> false
     }
 
+    fun mediaStoreAudioItemId(path: String?): String? {
+        val segments = path.orEmpty().split('/').filter(String::isNotEmpty)
+        if (segments.size != 4 || segments[1] != "audio" || segments[2] != "media") return null
+        return segments[3].toLongOrNull()?.takeIf { it > 0L }?.toString()
+    }
+
     fun safeBrowserPageSize(requested: Int, maximum: Int = 500): Int =
         requested.coerceIn(1, maximum.coerceAtLeast(1))
 
