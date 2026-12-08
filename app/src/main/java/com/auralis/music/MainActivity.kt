@@ -878,9 +878,11 @@ class MainActivity : ComponentActivity() {
         val track = tracks.getOrNull(index) ?: return
         if (name.isBlank() || name !in playlistNames) return
         val key = "playlist_$name"
-        val ids = preferences.getStringSet(key, emptySet())?.toMutableSet() ?: return
+        val ids = LibraryLogic.boundedPreferenceStrings(
+            preferences.getStringSet(key, emptySet()) ?: emptySet()
+        ).toMutableSet()
         ids.remove(track.id.toString())
-        preferences.edit().putStringSet(key, ids).apply()
+        preferences.edit().putStringSet(key, LibraryLogic.boundedPreferenceStrings(ids)).apply()
         playlistRevision++
     }
 
