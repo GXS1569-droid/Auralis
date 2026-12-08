@@ -2,7 +2,7 @@
 
 This checklist is the source of truth for the implementation progress chart.
 
-**Overall implementation audit: 54 / 59 = 92%.**
+**Overall implementation audit: 55 / 60 = 92%.**
 
 ## Counting rules
 
@@ -42,9 +42,10 @@ This checklist is the source of truth for the implementation progress chart.
 - [x] Add screen-reader descriptions for Audio Lab frequency, Q-factor, compressor, bass-boost, and stereo-widening controls.
 - [x] Add track-specific screen-reader action labels for Library metadata editing, artwork selection, favorites, playlist assignment, and removal.
 - [x] Keep long plain-text and timestamped lyrics compact in Player with explicit expand/collapse controls.
+- [x] Bound Library search input to 256 characters and expose its supported search fields.
 - [ ] Complete small-screen interaction review and visual verification on supported Android devices.
 
-**Implementation audit result: 14 / 15 = 93%.**
+**Implementation audit result: 15 / 16 = 94%.**
 
 ## Stage 3 — Advanced audio and playback
 
