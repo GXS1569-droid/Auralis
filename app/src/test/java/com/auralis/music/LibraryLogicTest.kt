@@ -258,6 +258,15 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun playbackResumeUsesSavedOccurrenceWhenCurrentTrackIsRepeated() {
+        val queue = listOf("a", "b", "a", "c")
+        assertEquals(2, LibraryLogic.restoredQueueIndex(queue, "a", 2))
+        assertEquals(0, LibraryLogic.restoredQueueIndex(queue, "a", 1))
+        assertEquals(3, LibraryLogic.restoredQueueIndex(queue, "c", 99))
+        assertEquals(-1, LibraryLogic.restoredQueueIndex(emptyList(), "a", 0))
+    }
+
+    @Test
     fun playbackResumeQueuePreservesRepeatedTracksAndOrderWhileFilteringStaleIds() {
         assertEquals(
             listOf("b", "a", "b"),
