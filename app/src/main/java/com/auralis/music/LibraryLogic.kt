@@ -8,6 +8,7 @@ internal data class TimedLyricLine(val timestampMs: Long, val text: String)
 internal object LibraryLogic {
     const val MAX_LYRICS_CHARACTERS = 262_144
     const val MAX_TIMED_LYRIC_LINES = 5_000
+    const val MAX_PLAYLIST_MEDIA_ID_PAYLOAD_LENGTH = 320
 
     fun shouldReleaseArtworkGrant(
         previousUri: String?,
