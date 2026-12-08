@@ -407,6 +407,14 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun caseInsensitiveLabelOrderingRetainsCaseDistinctEntriesDeterministically() {
+        assertEquals(
+            listOf("ALBUM", "Album", "album", "Another"),
+            LibraryLogic.sortedCaseInsensitiveLabels(listOf("album", "Another", "Album", "ALBUM", "album"))
+        )
+    }
+
+    @Test
     fun browserPageBoundsClampsNegativeAndOversizedInputsSafely() {
         assertEquals(0 to 10, LibraryLogic.browserPageBounds(10, -1, 10))
         assertEquals(0 to 10, LibraryLogic.browserPageBounds(10, Int.MAX_VALUE, Int.MAX_VALUE))
