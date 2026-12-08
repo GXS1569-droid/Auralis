@@ -754,9 +754,7 @@ class MainActivity : ComponentActivity() {
 
     private fun createPlaylist(rawName: String) {
         val name = rawName.trim().take(32)
-        if (name.isBlank() || playlistNames.size >= LibraryLogic.MAX_SAVED_PLAYLISTS ||
-            playlistNames.any { it.equals(name, ignoreCase = true) }
-        ) return
+        if (!LibraryLogic.canCreatePlaylist(name, playlistNames.toSet())) return
         playlistNames = (playlistNames + name).sorted()
         preferences.edit().putStringSet("playlist_names", playlistNames.toSet()).apply()
         playlistRevision++
@@ -1486,11 +1484,20 @@ private fun LibraryScreen(
                 modifier = Modifier.weight(1f),
                 singleLine = true,
                 label = { Text("New playlist") },
-                supportingText = { Text(if (playlistNames.size >= LibraryLogic.MAX_SAVED_PLAYLISTS) "Playlist limit reached" else "${newPlaylist.length}/32 • ${playlistNames.size}/${LibraryLogic.MAX_SAVED_PLAYLISTS} playlists") }
+                supportingText = {
+                    Text(
+                        when {
+                            playlistNames.size >= LibraryLogic.MAX_SAVED_PLAYLISTS -> "Playlist limit reached"
+                            newPlaylist.length > 32 -> "Playlist names can be up to 32 characters"
+                            newPlaylist.isNotBlank() && playlistNames.any { it.equals(newPlaylist.trim(), true) } -> "A playlist with this name already exists"
+                            else -> "${newPlaylist.length}/32 • ${playlistNames.size}/${LibraryLogic.MAX_SAVED_PLAYLISTS} playlists"
+                        }
+                    )
+                }
             )
             TextButton(
                 onClick = { onCreatePlaylist(newPlaylist); newPlaylist = "" },
-                enabled = newPlaylist.isNotBlank() && playlistNames.size < LibraryLogic.MAX_SAVED_PLAYLISTS
+                enabled = LibraryLogic.canCreatePlaylist(newPlaylist, playlistNames.toSet())
             ) { Text("Create") }
         }
         if (tracks.isNotEmpty()) {
