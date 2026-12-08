@@ -270,6 +270,13 @@ internal object LibraryLogic {
         return window.map { it.value } to (currentPosition - windowStart)
     }
 
+    fun restoredQueueIndex(queueIds: List<String>, currentId: String?, savedIndex: Int): Int {
+        if (queueIds.isEmpty()) return -1
+        if (savedIndex in queueIds.indices && queueIds[savedIndex] == currentId) return savedIndex
+        val matchingIndex = queueIds.indexOfFirst { it == currentId }
+        return if (matchingIndex >= 0) matchingIndex else savedIndex.coerceIn(0, queueIds.lastIndex)
+    }
+
     fun availableQueueIds(requestedIds: List<String>, availableIds: Set<String>, maximum: Int = 5_000): List<String> =
         if (maximum <= 0) emptyList() else requestedIds.asSequence()
             .filter { it.isNotBlank() && it in availableIds }
