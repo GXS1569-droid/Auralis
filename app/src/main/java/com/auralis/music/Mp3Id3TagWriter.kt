@@ -52,9 +52,7 @@ internal object Mp3Id3TagWriter {
         }
         val hasId3Header = hasId3Prefix && headerBytes == 10
 
-        if (!hasId3Header) {
-            if (headerBytes > 0) destination.write(header, 0, headerBytes)
-        } else {
+        if (hasId3Header) {
             val majorVersion = header[3].toInt() and 0xFF
             val revision = header[4].toInt() and 0xFF
             val flags = header[5].toInt() and 0xFF
@@ -80,6 +78,7 @@ internal object Mp3Id3TagWriter {
         destination.write(byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 3, 0, 0))
         destination.write(encodeSynchsafe(frames.size))
         destination.write(frames)
+        if (!hasId3Header && headerBytes > 0) destination.write(header, 0, headerBytes)
         copyToSafely(input, destination)
         destination.flush()
     }

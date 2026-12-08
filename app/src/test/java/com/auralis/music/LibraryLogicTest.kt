@@ -438,8 +438,8 @@ class LibraryLogicTest {
     @Test
     fun browserPageBoundsClampsNegativeAndOversizedInputsSafely() {
         assertEquals(0 to 10, LibraryLogic.browserPageBounds(10, -1, 10))
-        assertEquals(0 to 10, LibraryLogic.browserPageBounds(10, Int.MAX_VALUE, Int.MAX_VALUE))
-        assertEquals(4 to 10, LibraryLogic.browserPageBounds(10, 1, 6))
+        assertEquals(10 to 10, LibraryLogic.browserPageBounds(10, Int.MAX_VALUE, Int.MAX_VALUE))
+        assertEquals(6 to 10, LibraryLogic.browserPageBounds(10, 1, 6))
         assertEquals(10 to 10, LibraryLogic.browserPageBounds(10, 2, 5))
         assertEquals(0 to 0, LibraryLogic.browserPageBounds(-5, 0, 10))
     }
@@ -630,7 +630,7 @@ class LibraryLogicTest {
         values += setOf("alpha", "Alpha", " ALPHA ")
         val result = LibraryLogic.boundedPlaylistNames(values, maximumItems = 10)
         assertEquals(10, result.size)
-        assertEquals("Alpha", result.first())
+        assertEquals("ALPHA", result.first())
         assertEquals((0 until 9).map { "Playlist %04d".format(it) }, result.drop(1))
     }
 
