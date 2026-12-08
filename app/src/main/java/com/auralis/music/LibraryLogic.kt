@@ -118,13 +118,21 @@ internal object LibraryLogic {
     fun safeBrowserRequestCount(requested: Int, maximum: Int = 500): Int =
         requested.coerceIn(0, maximum.coerceAtLeast(0))
 
-    fun isAllowedControllerMediaUri(scheme: String?, authority: String?, hasHost: Boolean): Boolean =
-        when {
-            scheme.equals("https", ignoreCase = true) -> hasHost
-            scheme.equals("content", ignoreCase = true) ->
-                authority.equals("media", ignoreCase = true)
-            else -> false
+    fun isAllowedControllerMediaUri(
+        scheme: String?,
+        authority: String?,
+        hasHost: Boolean,
+        path: String?
+    ): Boolean = when {
+        scheme.equals("https", ignoreCase = true) -> hasHost
+        scheme.equals("content", ignoreCase = true) -> {
+            if (!authority.equals("media", ignoreCase = true)) return false
+            val segments = path.orEmpty().split('/').filter(String::isNotEmpty)
+            // MediaStore audio URIs use /<volume>/audio/media[/<id>].
+            segments.size >= 3 && segments[1] == "audio" && segments[2] == "media"
         }
+        else -> false
+    }
 
     fun safeBrowserPageSize(requested: Int, maximum: Int = 500): Int =
         requested.coerceIn(1, maximum.coerceAtLeast(1))
