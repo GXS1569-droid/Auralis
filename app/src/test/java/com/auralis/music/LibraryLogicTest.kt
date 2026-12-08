@@ -7,6 +7,18 @@ import org.junit.Test
 
 class LibraryLogicTest {
     @Test
+    fun albumCollectionsDistinguishSameNamedAlbumsByArtistAndPreferMediaStoreIds() {
+        assertEquals("album:id:42", LibraryLogic.albumCollectionId(42L, "Shared Album", "Artist A"))
+        assertEquals("album:id:42", LibraryLogic.albumCollectionId(42L, "Shared Album", "Artist B"))
+        val artistA = LibraryLogic.albumCollectionId(0L, "Shared Album", "Artist A")
+        val artistB = LibraryLogic.albumCollectionId(0L, "Shared Album", "Artist B")
+        assertTrue(artistA.startsWith("album:key:"))
+        assertTrue(artistB.startsWith("album:key:"))
+        assertFalse(artistA == artistB)
+        assertEquals(artistA, LibraryLogic.albumCollectionId(0L, "Shared Album", "Artist A"))
+    }
+
+    @Test
     fun savedStreamCollectionIsCappedAndDeterministic() {
         val streams = setOf("url-c", "url-a", "url-b")
         assertEquals(setOf("url-a", "url-b"), LibraryLogic.boundedSavedStreams(streams, 2))
