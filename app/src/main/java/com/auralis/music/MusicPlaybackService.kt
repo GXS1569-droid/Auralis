@@ -249,10 +249,7 @@ class MusicPlaybackService : MediaLibraryService() {
                     }
                     // The root contains only fixed category entries; defer MediaStore scanning
                     // until a child branch actually needs track metadata.
-                    // Genre membership requires separate MediaStore queries; only load it
-                    // for genre branches rather than paying that cost for every browser category.
-                    val includeGenres = parentId == GENRES_ID || parentId.startsWith("genre:")
-                    val songs by lazy(LazyThreadSafetyMode.NONE) { queryLibraryItems(includeGenres) }
+                    val songs by lazy(LazyThreadSafetyMode.NONE) { queryLibraryItems() }
                     val children = when {
                         parentId == ROOT_ID -> listOf(
                             browsableItem(SONGS_ID, "Songs"),
@@ -614,7 +611,7 @@ class MusicPlaybackService : MediaLibraryService() {
             ?: throw IllegalArgumentException("Playlist name is invalid.")
     }
 
-    private fun queryLibraryItems(includeGenres: Boolean = false): List<MediaItem> {
+    private fun queryLibraryItems(): List<MediaItem> {
         val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
             else Manifest.permission.READ_EXTERNAL_STORAGE
         if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) return querySavedStreamItems()
@@ -629,8 +626,7 @@ class MusicPlaybackService : MediaLibraryService() {
                 else android.provider.MediaStore.Audio.Media.DATA
             )
             val genresByAudioId = mutableMapOf<Long, String>()
-            if (includeGenres) {
-                try {
+            try {
                     contentResolver.query(
                         android.provider.MediaStore.Audio.Genres.EXTERNAL_CONTENT_URI,
                         arrayOf(android.provider.MediaStore.Audio.Genres._ID, android.provider.MediaStore.Audio.Genres.NAME),
@@ -652,8 +648,7 @@ class MusicPlaybackService : MediaLibraryService() {
                             }
                         }
                     }
-                } catch (_: Exception) {}
-            }
+            } catch (_: Exception) {}
             val result = mutableListOf<MediaItem>()
             val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
             contentResolver.query(
