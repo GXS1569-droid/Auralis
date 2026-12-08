@@ -87,6 +87,15 @@ internal object LibraryLogic {
     fun finiteClamped(value: Float, minimum: Float, maximum: Float, fallback: Float): Float =
         (if (value.isFinite()) value else fallback).coerceIn(minimum, maximum)
 
+    fun albumCollectionId(albumId: Long, album: String?, artist: String?): String {
+        if (albumId > 0L) return "album:id:$albumId"
+        val normalizedAlbum = album?.takeIf(String::isNotBlank) ?: "Unknown album"
+        val normalizedArtist = artist?.takeIf(String::isNotBlank) ?: "Unknown artist"
+        val identity = "$normalizedArtist\u0000$normalizedAlbum".toByteArray(Charsets.UTF_8)
+        val encoded = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(identity)
+        return "album:key:$encoded"
+    }
+
     fun matchesLibraryQuery(query: String, title: String?, artist: String?, album: String?): Boolean {
         val normalized = query.trim()
         if (normalized.isEmpty() || normalized.length > 256) return false
