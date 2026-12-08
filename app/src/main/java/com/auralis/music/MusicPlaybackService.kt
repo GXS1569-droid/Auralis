@@ -666,7 +666,11 @@ class MusicPlaybackService : MediaLibraryService() {
             .putString("last_media_id", currentId)
             .putString("last_queue_ids", savedQueueIds.joinToString(","))
             .putInt("last_queue_index", savedQueueIndex)
-            .putLong("last_position_ms", if (resetPosition) 0L else player.currentPosition.coerceAtLeast(0L))
+            .putLong(
+                "last_position_ms",
+                if (resetPosition || player.playbackState == Player.STATE_ENDED) 0L
+                else player.currentPosition.coerceAtLeast(0L)
+            )
             .apply()
     }
 
