@@ -810,6 +810,11 @@ class MainActivity : ComponentActivity() {
                 knownTracks.firstOrNull { it.id == id }
             }
         }
+        currentQueueIndex = LibraryLogic.restoredQueueIndex(
+            playbackQueue.map { it.id.toString() },
+            player.currentMediaItem?.mediaId,
+            player.currentMediaItemIndex
+        )
     }
 
     private fun pickTrackArtwork(trackId: Long) {
