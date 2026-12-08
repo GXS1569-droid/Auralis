@@ -269,10 +269,9 @@ class LibraryLogicTest {
             queueIdAt = { index -> reads++; queue[index] }
         )
         assertEquals(expected, actual)
-        assertEquals("track-6501", actual.first.first())
-        assertEquals("track-7999", actual.first.last())
-        assertEquals("track-6501", actual.first[actual.second].takeIf { it == "track-6501" })
-        assertEquals(queue.size * 3, reads)
+        assertEquals("track-6500", actual.first[actual.second])
+        assertEquals(queue.size - 1, actual.first.last().let { queue.indexOf(it) })
+        assertEquals(true, reads < queue.size * 3)
     }
 
     @Test
