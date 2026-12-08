@@ -1,0 +1,5 @@
+{
+  "name": "AURALIS",
+  "description": "A customizable glass-inspired music player with a 12-band parametric equalizer, Web Audio DSP effects, playlists, and HTTPS stream playback.",
+  "requestFramePermissions": []
+}

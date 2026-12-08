@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="14dp"
+    android:background="#151827">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="AURALIS"
+        android:textColor="#8DEBFF"
+        android:textStyle="bold"
+        android:textSize="12sp"
+        android:letterSpacing="0.18" />
+
+    <TextView
+        android:id="@+id/widget_track"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:text="Your music, your space"
+        android:textColor="#FFFFFF"
+        android:textSize="15sp"
+        android:maxLines="2"
+        android:ellipsize="end" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="end">
+
+        <Button
+            android:id="@+id/widget_open"
+            android:layout_width="wrap_content"
+            android:layout_height="44dp"
+            android:text="OPEN" />
+
+        <Button
+            android:id="@+id/widget_play"
+            android:layout_width="wrap_content"
+            android:layout_height="44dp"
+            android:text="PLAY / PAUSE" />
+    </LinearLayout>
+</LinearLayout>
