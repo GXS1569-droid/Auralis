@@ -392,8 +392,10 @@ class MusicPlaybackService : MediaLibraryService() {
         ): ListenableFuture<LibraryResult<Void>> {
             val resultFuture = SettableFuture.create<LibraryResult<Void>>()
             submitLibraryTask(resultFuture) {
-                try {
-                    val count = queryLibraryItems().count { item ->
+                // Always send a completion notification, including when the library query
+                // fails. Media browsers otherwise may keep waiting for results indefinitely.
+                val count = try {
+                    queryLibraryItems().count { item ->
                         val metadata = item.mediaMetadata
                         LibraryLogic.matchesLibraryQuery(
                             query,
@@ -402,11 +404,16 @@ class MusicPlaybackService : MediaLibraryService() {
                             metadata.albumTitle?.toString()
                         )
                     }
+                } catch (_: Exception) {
+                    0
+                }
+                try {
                     session.notifySearchResultChanged(browser, query, count, params)
                 } catch (_: Exception) {
-                    // Report an empty search result rather than leaving the browser future unresolved.
+                    // The controller may have disconnected while the query was running.
+                } finally {
+                    resultFuture.set(LibraryResult.ofVoid())
                 }
-                resultFuture.set(LibraryResult.ofVoid())
             }
             return resultFuture
         }
