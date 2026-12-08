@@ -67,7 +67,7 @@ private val LocalGlassAlpha = compositionLocalOf { 0.10f }
 private val LocalGlassRadius = compositionLocalOf { 22.dp }
 private val LocalGlassSpacing = compositionLocalOf { 7.dp }
 
-private data class LocalTrack(val id: Long, val title: String, val artist: String, val album: String, val artworkUri: Uri?, val uri: Uri, val folder: String = "Unknown folder", val genre: String = "Unknown genre")
+private data class LocalTrack(val id: Long, val title: String, val artist: String, val album: String, val artworkUri: Uri?, val uri: Uri, val folder: String = "Unknown folder", val genre: String = "Unknown genre", val albumId: Long = 0L)
 private data class Mp3ExportRequest(val track: LocalTrack, val title: String, val artist: String, val album: String)
 
 class MainActivity : ComponentActivity() {
@@ -605,7 +605,8 @@ class MainActivity : ComponentActivity() {
                                     },
                                 Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString()),
                                 folderPath,
-                                genresByAudioId[id] ?: "Unknown genre"
+                                genresByAudioId[id] ?: "Unknown genre",
+                                it.getLong(albumIdCol)
                             )
                         }
                     }
@@ -1465,18 +1466,24 @@ private fun LibraryScreen(
         }
         else {
             val grouped = visibleTracks.groupBy { (_, track) ->
-                when (browseMode) { "Albums" -> track.album; "Artists" -> track.artist; "Genres" -> track.genre; else -> track.folder }
+                when (browseMode) {
+                    "Albums" -> LibraryLogic.albumCollectionId(track.albumId, track.album, track.artist)
+                    "Artists" -> track.artist
+                    "Genres" -> track.genre
+                    else -> track.folder
+                }
             }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                grouped.forEach { (name, entries) ->
-                    item(key = "$browseMode-$name") {
+                grouped.forEach { (groupId, entries) ->
+                    item(key = "$browseMode-$groupId") {
                         val firstTrack = entries.first()
+                        val name = if (browseMode == "Albums") firstTrack.second.album else groupId
                         GlassPanel {
                             Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Play ${name.ifBlank { "Unknown $browseMode" }}", onClick = { onPlay(firstTrack.first, activePlaylist, entries.map { it.second.id }) }),
                                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(name.ifBlank { "Unknown $browseMode" }, color = Color.White)
-                                    Text(if (browseMode == "Folders") "${entries.size} tracks in this folder" else if (browseMode == "Genres") "${entries.size} tracks in this genre" else "${entries.size} tracks • ${entries.first().second.artist}",
+                                    Text(if (browseMode == "Folders") "${entries.size} tracks in this folder" else if (browseMode == "Genres") "${entries.size} tracks in this genre" else "${entries.size} tracks • ${firstTrack.second.artist}",
                                         color = Color(0xFFB9C5DD), fontSize = 11.sp, maxLines = 1)
                                 }
                                 Text("PLAY  ▶", color = Color(0xFF8DEBFF), fontSize = 10.sp)
