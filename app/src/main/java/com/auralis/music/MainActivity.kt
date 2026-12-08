@@ -1463,8 +1463,9 @@ private fun LibraryScreen(
     var editArtist by remember { mutableStateOf("") }
     var editAlbum by remember { mutableStateOf("") }
     val activePlaylist = selectedPlaylist.takeIf { it.isNotBlank() && it != "__favorites__" && it != "__recent__" && it != "__most_played__" }
+    val normalizedQuery = query.trim()
     val matchingTracks = tracks.mapIndexed { index, track -> index to track }.filter { (_, track) ->
-        (query.isBlank() || track.title.contains(query, true) || track.artist.contains(query, true) || track.album.contains(query, true) || track.folder.contains(query, true) || track.genre.contains(query, true)) &&
+        (normalizedQuery.isEmpty() || track.title.contains(normalizedQuery, true) || track.artist.contains(normalizedQuery, true) || track.album.contains(normalizedQuery, true) || track.folder.contains(normalizedQuery, true) || track.genre.contains(normalizedQuery, true)) &&
             when (selectedPlaylist) {
                 "__favorites__" -> track.id.toString() in favoriteTrackIds
                 "__recent__" -> track.id.toString() in recentTrackIds
