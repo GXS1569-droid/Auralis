@@ -270,6 +270,20 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun browserPageBoundsClampsNegativeAndOversizedInputsSafely() {
+        assertEquals(0 to 10, LibraryLogic.browserPageBounds(10, -1, 10))
+        assertEquals(0 to 10, LibraryLogic.browserPageBounds(10, Int.MAX_VALUE, Int.MAX_VALUE))
+        assertEquals(4 to 10, LibraryLogic.browserPageBounds(10, 1, 6))
+        assertEquals(10 to 10, LibraryLogic.browserPageBounds(10, 2, 5))
+        assertEquals(0 to 0, LibraryLogic.browserPageBounds(-5, 0, 10))
+    }
+
+    @Test
+    fun browserPageBoundsCapsRequestedPageSize() {
+        assertEquals(500 to 1_000, LibraryLogic.browserPageBounds(2_000, 1, 50_000))
+    }
+
+    @Test
     fun playlistQueueFollowsLibraryOrder() {
         assertEquals(listOf("track-1", "track-3"),
             LibraryLogic.playlistQueue(listOf("track-1", "track-2", "track-3"), setOf("track-3", "track-1")))
