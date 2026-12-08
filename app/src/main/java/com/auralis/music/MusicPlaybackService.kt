@@ -660,7 +660,7 @@ class MusicPlaybackService : MediaLibraryService() {
         PLAYLIST_PREFIX + Base64.encodeToString(name.toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
 
     private fun decodePlaylistMediaId(mediaId: String): String {
-        val payload = requireNotNull(LibraryLogic.boundedEncodedPayload(mediaId, PLAYLIST_PREFIX, 128)) {
+        val payload = requireNotNull(LibraryLogic.boundedEncodedPayload(mediaId, PLAYLIST_PREFIX, LibraryLogic.MAX_PLAYLIST_MEDIA_ID_PAYLOAD_LENGTH)) {
             "Playlist identifier is missing or too long."
         }
         return String(Base64.decode(payload, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8)
