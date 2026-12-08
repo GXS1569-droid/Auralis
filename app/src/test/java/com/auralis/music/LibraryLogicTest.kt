@@ -318,6 +318,21 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun timedLyricsParsingCapsRenderedLineCount() {
+        val oversizedLines = buildString {
+            repeat(LibraryLogic.MAX_TIMED_LYRIC_LINES + 100) { index ->
+                append("[00:01]Line ")
+                append(index)
+                append('\n')
+            }
+        }
+        val parsed = LibraryLogic.parseTimedLyrics(oversizedLines)
+        assertEquals(LibraryLogic.MAX_TIMED_LYRIC_LINES, parsed.size)
+        assertEquals("Line 0", parsed.first().text)
+        assertEquals("Line ${LibraryLogic.MAX_TIMED_LYRIC_LINES - 1}", parsed.last().text)
+    }
+
+    @Test
     fun parsesTimestampedLyricsAndSortsByTime() {
         assertEquals(
             listOf(TimedLyricLine(12_340L, "First"), TimedLyricLine(25_670L, "Second")),
