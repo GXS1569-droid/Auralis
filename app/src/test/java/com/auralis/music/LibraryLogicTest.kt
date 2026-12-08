@@ -258,6 +258,24 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun indexedQueueSnapshotMatchesListSnapshotWithoutMaterializingQueueIds() {
+        val queue = (0 until 8_000).map { if (it % 997 == 0) "" else "track-$it" }
+        val expected = LibraryLogic.boundedQueueSnapshot(queue, 6_500, maximum = 5_000)
+        var reads = 0
+        val actual = LibraryLogic.boundedQueueSnapshot(
+            queueSize = queue.size,
+            currentIndex = 6_500,
+            maximum = 5_000,
+            queueIdAt = { index -> reads++; queue[index] }
+        )
+        assertEquals(expected, actual)
+        assertEquals("track-6501", actual.first.first())
+        assertEquals("track-7999", actual.first.last())
+        assertEquals("track-6501", actual.first[actual.second].takeIf { it == "track-6501" })
+        assertEquals(queue.size * 3, reads)
+    }
+
+    @Test
     fun playbackResumeUsesSavedOccurrenceWhenCurrentTrackIsRepeated() {
         val queue = listOf("a", "b", "a", "c")
         assertEquals(2, LibraryLogic.restoredQueueIndex(queue, "a", 2))
