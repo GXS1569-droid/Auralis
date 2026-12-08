@@ -26,19 +26,24 @@ class AuralisWidgetProvider : AppWidgetProvider() {
             .getString(PREF_WIDGET_ACTION_TOKEN, null)
         if (expectedToken.isNullOrBlank() || intent.getStringExtra(EXTRA_ACTION_TOKEN) != expectedToken) return
         val pendingResult = goAsync()
-        val token = SessionToken(context, ComponentName(context, MusicPlaybackService::class.java))
-        val future = MediaController.Builder(context, token).buildAsync()
-        future.addListener({
-            try {
-                val controller = future.get()
-                if (controller.isPlaying) controller.pause() else controller.play()
-                MediaController.releaseFuture(future)
-            } catch (_: Exception) {
-                try { MediaController.releaseFuture(future) } catch (_: Exception) {}
-            } finally {
-                pendingResult.finish()
-            }
-        }, ContextCompat.getMainExecutor(context))
+        try {
+            val token = SessionToken(context, ComponentName(context, MusicPlaybackService::class.java))
+            val future = MediaController.Builder(context, token).buildAsync()
+            future.addListener({
+                try {
+                    val controller = future.get()
+                    if (controller.isPlaying) controller.pause() else controller.play()
+                } catch (_: Exception) {
+                    // The service may be unavailable while Android is restoring or stopping it.
+                } finally {
+                    try { MediaController.releaseFuture(future) } catch (_: Exception) {}
+                    pendingResult.finish()
+                }
+            }, ContextCompat.getMainExecutor(context))
+        } catch (_: Exception) {
+            // Always release the broadcast's async hold if controller creation fails synchronously.
+            pendingResult.finish()
+        }
     }
 
     private fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
