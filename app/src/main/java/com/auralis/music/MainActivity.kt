@@ -33,6 +33,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -914,7 +916,7 @@ private fun PlayerScreen(
         Spacer(Modifier.height(18.dp))
         Text(track?.title ?: "Nothing playing", color = Color.White, fontSize = 21.sp, maxLines = 2)
         Text(track?.artist ?: "Choose a track from your Library", color = Color(0xFF9DA9C2), fontSize = 13.sp)
-        Slider(value = positionMs.coerceIn(0L, durationMs.coerceAtLeast(1L)).toFloat(), onValueChange = { onSeek(it.toLong()) }, valueRange = 0f..durationMs.coerceAtLeast(1L).toFloat(), enabled = durationMs > 0L)
+        Slider(modifier = Modifier.semantics { contentDescription = "Playback position" }, value = positionMs.coerceIn(0L, durationMs.coerceAtLeast(1L)).toFloat(), onValueChange = { onSeek(it.toLong()) }, valueRange = 0f..durationMs.coerceAtLeast(1L).toFloat(), enabled = durationMs > 0L)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(formatTime(positionMs), color = Color(0xFF8995AE), fontSize = 10.sp)
             Text(formatTime(durationMs), color = Color(0xFF8995AE), fontSize = 10.sp)
@@ -1029,6 +1031,7 @@ private fun PlayerScreen(
             }
         }
         Slider(
+            modifier = Modifier.semantics { contentDescription = "Custom sleep timer duration in minutes" },
             value = customSleepTimer,
             onValueChange = { customSleepTimer = it },
             valueRange = 5f..180f,
@@ -1109,7 +1112,7 @@ private fun EqualizerScreen(
                     },
                     modifier = Modifier.size(32.dp)
                 )
-                Slider(value = gain.coerceIn(-12f, 12f), onValueChange = { value ->
+                Slider(modifier = Modifier.semantics { contentDescription = "${labels[index]} Hz equalizer gain in decibels" }, value = gain.coerceIn(-12f, 12f), onValueChange = { value ->
                     val updated = gains.toMutableList().also { it[index] = value }
                     onConfigChange(updated, frequencies, qs, types, enabled)
                 }, valueRange = -12f..12f, enabled = enabled.getOrElse(index) { true }, modifier = Modifier.weight(1f))
