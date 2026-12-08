@@ -9,6 +9,7 @@ internal object LibraryLogic {
     const val MAX_LYRICS_CHARACTERS = 262_144
     const val MAX_TIMED_LYRIC_LINES = 5_000
     const val MAX_PLAYLIST_MEDIA_ID_PAYLOAD_LENGTH = 320
+    const val MAX_SAVED_PLAYLISTS = 100
     const val MIN_PLAYBACK_SPEED = 0.75f
     const val MAX_PLAYBACK_SPEED = 2f
 
