@@ -36,6 +36,7 @@ internal object FlacVorbisCommentWriter {
 
         val blocks = mutableListOf<Pair<Int, ByteArray>>()
         var totalMetadataBytes = 0
+        var metadataBlockCount = 0
         var foundStreamInfo = false
         var foundComments = false
         var isLast: Boolean
@@ -49,6 +50,8 @@ internal object FlacVorbisCommentWriter {
                 ((header[2].toInt() and 0xFF) shl 8) or
                 (header[3].toInt() and 0xFF)
             require(type != 127) { "The FLAC metadata block type is invalid." }
+            require(++metadataBlockCount <= 1_024) { "The FLAC file contains too many metadata blocks." }
+            require(blocks.isNotEmpty() || type == 0) { "The FLAC STREAMINFO block must be first." }
             require(length <= MAX_METADATA_BYTES - totalMetadataBytes) {
                 "FLAC metadata exceeds the 64 MB safety limit."
             }
