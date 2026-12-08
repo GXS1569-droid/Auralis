@@ -36,9 +36,10 @@ This checklist is the source of truth for the implementation progress chart.
 - [x] Support interface customization for appearance, card visibility/order, spacing, and navigation order.
 - [x] Add accessible button roles and spoken action labels to primary playback, lyrics-seek, upcoming-queue play, library-play, and navigation controls; label playback-position, custom sleep-duration, and per-band EQ sliders for screen readers.
 - [x] Scale the Player screen's album-artwork height against available screen height while retaining scroll access to all controls and queue content.
-- [ ] Complete the small-screen interaction review and visual verification on supported Android devices.
+- [x] Adapt navigation spacing, tab sizing, header, and mini-player controls for compact-width screens.
+- [ ] Complete small-screen interaction review and visual verification on supported Android devices.
 
-**Implementation audit result: 8 / 9 = 89%.**
+**Implementation audit result: 9 / 10 = 90%.**
 
 ## Stage 3 — Advanced audio and playback
 
