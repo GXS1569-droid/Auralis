@@ -77,6 +77,7 @@ This checklist is the source of truth for the progress chart.
 - [x] Support bounded media-browser search, media-item resolution, and saved collection lookup.
 - [x] Complete media-browser search notifications with a zero-result fallback when library lookup fails or the controller disconnects.
 - [x] Declare Android Auto media-app metadata and searchable media-browser metadata.
+- [x] Expose MediaStore album-art URIs in media-session metadata, with per-track custom artwork taking precedence.
 - [x] Integrate the media session with system notification and lock-screen controls.
 - [x] Handle audio focus and pause on headset disconnect.
 - [x] Provide a home-screen widget with app launch and playback toggle/state.
