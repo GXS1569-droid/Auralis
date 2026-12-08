@@ -27,6 +27,15 @@ internal object LibraryLogic {
         return title.substring(0, end).trimEnd().ifBlank { "Unknown track" }
     }
 
+    fun boundedTrackMetadata(raw: String?, fallback: String, maximumCharacters: Int): String {
+        require(maximumCharacters > 0) { "Metadata character limit must be positive." }
+        val value = raw?.trim().orEmpty().ifBlank { fallback.trim().ifBlank { "Unknown" } }
+        if (value.length <= maximumCharacters) return value
+        var end = maximumCharacters
+        if (value[end - 1].isHighSurrogate() && value[end].isLowSurrogate()) end--
+        return value.substring(0, end).trimEnd().ifBlank { "Unknown" }
+    }
+
     fun boundedSavedStreams(streams: Set<String>, maximum: Int = 200): Set<String> {
         if (maximum <= 0) return emptySet()
         // Keep the lexicographically earliest saved streams without sorting/materializing
