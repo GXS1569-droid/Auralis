@@ -109,7 +109,7 @@ class MusicPlaybackService : MediaLibraryService() {
 
     private fun scheduleSleepTimer(deadlineMs: Long) {
         sleepTimerRunnable?.let(serviceHandler::removeCallbacks)
-        val remainingMs = deadlineMs - System.currentTimeMillis()
+        val remainingMs = LibraryLogic.remainingSleepTimerMillis(deadlineMs, System.currentTimeMillis())
         val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
         if (remainingMs <= 0L) {
             mediaLibrarySession?.player?.pause()
