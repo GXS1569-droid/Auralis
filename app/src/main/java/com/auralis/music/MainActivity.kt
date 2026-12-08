@@ -1743,7 +1743,7 @@ private fun AudioLabScreen(
                     val frequencyProgress = (ln(eqFrequencies[index] / 20f) / ln(1000f)).coerceIn(0f, 1f)
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Text("Freq", color = Color(0xFFB9C5DD), fontSize = 10.sp, modifier = Modifier.width(40.dp))
-                        Slider(modifier = Modifier.weight(1f), value = frequencyProgress,
+                        Slider(modifier = Modifier.weight(1f).semantics { contentDescription = "Equalizer band ${index + 1} center frequency in hertz" }, value = frequencyProgress,
                             onValueChange = { progress ->
                                 val updated = eqFrequencies.toMutableList().also { it[index] = (20f * 1000f.pow(progress)).coerceIn(20f, 20000f) }
                                 onEqConfigChange(eqGains, updated, eqQs, eqTypes, eqEnabled)
@@ -1751,14 +1751,14 @@ private fun AudioLabScreen(
                     }
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Text("Gain", color = Color(0xFFB9C5DD), fontSize = 10.sp, modifier = Modifier.width(40.dp))
-                        Slider(modifier = Modifier.weight(1f), value = eqGains[index],
+                        Slider(modifier = Modifier.weight(1f).semantics { contentDescription = "Equalizer band ${index + 1} gain in decibels" }, value = eqGains[index],
                             onValueChange = { value -> onEqConfigChange(eqGains.toMutableList().also { it[index] = value }, eqFrequencies, eqQs, eqTypes, eqEnabled) },
                             valueRange = -12f..12f)
                         Text("${eqGains[index].toInt()} dB", color = Color.White, fontSize = 10.sp, modifier = Modifier.width(42.dp))
                     }
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Text("Q", color = Color(0xFFB9C5DD), fontSize = 10.sp, modifier = Modifier.width(40.dp))
-                        Slider(modifier = Modifier.weight(1f), value = eqQs[index],
+                        Slider(modifier = Modifier.weight(1f).semantics { contentDescription = "Equalizer band ${index + 1} Q factor" }, value = eqQs[index],
                             onValueChange = { value -> onEqConfigChange(eqGains, eqFrequencies, eqQs.toMutableList().also { it[index] = value }, eqTypes, eqEnabled) },
                             valueRange = 0.2f..10f)
                         Text(String.format("%.1f", eqQs[index]), color = Color.White, fontSize = 10.sp, modifier = Modifier.width(42.dp))
@@ -1771,17 +1771,17 @@ private fun AudioLabScreen(
         }
         GlassPanel {
             Text("Compressor", color = Color.White)
-            Slider(value = compressorStrength, onValueChange = onCompressorChange, valueRange = 0f..1f)
+            Slider(modifier = Modifier.semantics { contentDescription = "Compressor strength" }, value = compressorStrength, onValueChange = onCompressorChange, valueRange = 0f..1f)
             Text("Amount: ${(compressorStrength * 100).toInt()}% • fixed -18 dB threshold", color = Color(0xFFB9C5DD), fontSize = 11.sp)
         }
         GlassPanel {
             Text("Bass boost", color = Color.White)
-            Slider(value = bassStrength, onValueChange = { onEffectsChange(it, virtualizerStrength, reverbPreset) }, valueRange = 0f..1f)
+            Slider(modifier = Modifier.semantics { contentDescription = "Bass boost strength" }, value = bassStrength, onValueChange = { onEffectsChange(it, virtualizerStrength, reverbPreset) }, valueRange = 0f..1f)
             Text("${(bassStrength * 100).toInt()}%", color = Color(0xFFB9C5DD), fontSize = 11.sp)
         }
         GlassPanel {
             Text("Stereo widening", color = Color.White)
-            Slider(value = virtualizerStrength, onValueChange = { onEffectsChange(bassStrength, it, reverbPreset) }, valueRange = 0f..1f)
+            Slider(modifier = Modifier.semantics { contentDescription = "Stereo widening strength" }, value = virtualizerStrength, onValueChange = { onEffectsChange(bassStrength, it, reverbPreset) }, valueRange = 0f..1f)
             Text("${(virtualizerStrength * 100).toInt()}%", color = Color(0xFFB9C5DD), fontSize = 11.sp)
         }
         GlassPanel {
