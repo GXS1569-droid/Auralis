@@ -592,7 +592,9 @@ class MusicPlaybackService : MediaLibraryService() {
                     val pageItems = if (start < end) matches.subList(start, end) else emptyList()
                     resultFuture.set(LibraryResult.ofItemList(ImmutableList.copyOf(pageItems), params))
                 } catch (_: Exception) {
-                    resultFuture.set(LibraryResult.ofItemList(ImmutableList.of(), params))
+                    // A failed MediaStore lookup is not a valid empty search result.
+                    // Report the failure so browsers can distinguish it from no matches.
+                    resultFuture.set(LibraryResult.ofError(SessionError.ERROR_UNKNOWN))
                 }
             }
             return resultFuture
