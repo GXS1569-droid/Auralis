@@ -308,6 +308,16 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun boundedLyricsTextDoesNotSplitUnicodeSurrogatePairs() {
+        val prefix = "a".repeat(LibraryLogic.MAX_LYRICS_CHARACTERS - 1)
+        val oversized = prefix + "\uD83D\uDE00" + "tail"
+        val bounded = LibraryLogic.boundedLyricsText(oversized)
+        assertEquals(prefix, bounded)
+        assertFalse(bounded.last().isHighSurrogate())
+        assertFalse(bounded.last().isLowSurrogate())
+    }
+
+    @Test
     fun parsesTimestampedLyricsAndSortsByTime() {
         assertEquals(
             listOf(TimedLyricLine(12_340L, "First"), TimedLyricLine(25_670L, "Second")),
