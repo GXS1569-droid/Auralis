@@ -616,6 +616,7 @@ class MusicPlaybackService : MediaLibraryService() {
                 android.provider.MediaStore.Audio.Media.TITLE,
                 android.provider.MediaStore.Audio.Media.ARTIST,
                 android.provider.MediaStore.Audio.Media.ALBUM,
+                android.provider.MediaStore.Audio.Media.ALBUM_ID,
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) android.provider.MediaStore.Audio.Media.RELATIVE_PATH
                 else android.provider.MediaStore.Audio.Media.DATA
             )
@@ -656,6 +657,7 @@ class MusicPlaybackService : MediaLibraryService() {
                 val titleColumn = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.TITLE)
                 val artistColumn = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.ARTIST)
                 val albumColumn = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.ALBUM)
+                val albumIdColumn = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.ALBUM_ID)
                 val folderColumn = cursor.getColumnIndexOrThrow(
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) android.provider.MediaStore.Audio.Media.RELATIVE_PATH
                     else android.provider.MediaStore.Audio.Media.DATA
@@ -669,6 +671,13 @@ class MusicPlaybackService : MediaLibraryService() {
                     val artist = LibraryLogic.boundedTrackMetadata(preferences.getString("track_artist_$id", defaultArtist), defaultArtist, 120)
                     val album = LibraryLogic.boundedTrackMetadata(preferences.getString("track_album_$id", defaultAlbum), defaultAlbum, 120)
                     val artwork = preferences.getString("track_artwork_$id", null)?.let(Uri::parse)
+                    val albumId = cursor.getLong(albumIdColumn)
+                    // MediaStore exposes the device's embedded album art through this
+                    // content URI; use it when no per-track AURALIS artwork override exists.
+                    val artworkUri = artwork ?: Uri.withAppendedPath(
+                        Uri.parse("content://media/external/audio/albumart"),
+                        albumId.toString()
+                    ).takeIf { albumId > 0L }
                     val rawFolder = cursor.getString(folderColumn).orEmpty()
                     val folder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) rawFolder
                         else rawFolder.substringBeforeLast('/', "").takeIf(String::isNotBlank)?.plus("/")
@@ -676,7 +685,7 @@ class MusicPlaybackService : MediaLibraryService() {
                     result += MediaItem.Builder().setMediaId(id.toString()).setUri(uri).setMediaMetadata(
                         MediaMetadata.Builder().setTitle(title).setArtist(artist).setAlbumTitle(album)
                             .setGenre(genresByAudioId[id] ?: "Unknown genre")
-                            .setArtworkUri(artwork)
+                            .setArtworkUri(artworkUri)
                             .setExtras(Bundle().apply { putString(EXTRA_FOLDER_PATH, folder ?: "Unknown folder") })
                             .setIsBrowsable(false).setIsPlayable(true).build()
                     ).build()
