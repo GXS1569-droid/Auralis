@@ -8,6 +8,13 @@ import org.junit.Test
 
 class LibraryLogicTest {
     @Test
+    fun homeCardOrderRemovesDuplicatesAndRestoresMissingSections() {
+        assertEquals(listOf("recent", "artwork"), LibraryLogic.normalizedHomeCardOrder(listOf("recent", "recent", "unknown")))
+        assertEquals(listOf("artwork", "recent"), LibraryLogic.normalizedHomeCardOrder(emptyList()))
+        assertEquals(listOf("artwork", "recent"), LibraryLogic.normalizedHomeCardOrder(listOf("artwork", "recent")))
+    }
+
+    @Test
     fun navigationOrderRemovesDuplicatesAndRestoresMissingDestinations() {
         val available = listOf("HOME", "LIBRARY", "PLAYER", "EQUALIZER")
         assertEquals(
