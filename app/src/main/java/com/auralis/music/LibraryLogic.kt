@@ -34,6 +34,18 @@ internal object LibraryLogic {
             storedNames.none { it.equals(name, ignoreCase = true) }
     }
 
+    fun canRenamePlaylist(
+        oldName: String,
+        rawNewName: String,
+        storedNames: Set<String>,
+        maximumNameLength: Int = 32
+    ): Boolean {
+        val newName = rawNewName.trim()
+        return oldName in storedNames && newName.isNotBlank() &&
+            newName.length <= maximumNameLength && newName != oldName &&
+            storedNames.none { it != oldName && it.equals(newName, ignoreCase = true) }
+    }
+
     fun shouldReleaseArtworkGrant(
         previousUri: String?,
         replacementUri: String,
