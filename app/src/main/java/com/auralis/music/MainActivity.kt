@@ -1238,6 +1238,7 @@ private fun AuralisApp(
                     }
                     val safeDuration = durationMs.coerceAtLeast(1L)
                     Slider(
+                        modifier = Modifier.semantics { contentDescription = "Mini player playback position" },
                         value = positionMs.coerceIn(0L, safeDuration).toFloat(),
                         onValueChange = { onSeek(it.toLong()) },
                         valueRange = 0f..safeDuration.toFloat(),
@@ -1704,11 +1705,11 @@ private fun CustomizeScreen(glassAlpha: Float, glassRadius: Float, panelSpacing:
         GlassPanel {
             Text("Glass transparency", color = Color.White)
             Text("Glass opacity", color = Color(0xFFB9C5DD), fontSize = 12.sp)
-            Slider(value = glassAlpha, onValueChange = { onChange(it, glassRadius) }, valueRange = 0.04f..0.24f)
+            Slider(modifier = Modifier.semantics { contentDescription = "Glass panel opacity" }, value = glassAlpha, onValueChange = { onChange(it, glassRadius) }, valueRange = 0.04f..0.24f)
             Text("Panel corner radius", color = Color(0xFFB9C5DD), fontSize = 12.sp)
-            Slider(value = glassRadius, onValueChange = { onChange(glassAlpha, it) }, valueRange = 10f..32f)
+            Slider(modifier = Modifier.semantics { contentDescription = "Panel corner radius" }, value = glassRadius, onValueChange = { onChange(glassAlpha, it) }, valueRange = 10f..32f)
             Text("Panel spacing", color = Color(0xFFB9C5DD), fontSize = 12.sp)
-            Slider(value = panelSpacing, onValueChange = onSpacingChange, valueRange = 2f..16f)
+            Slider(modifier = Modifier.semantics { contentDescription = "Panel spacing" }, value = panelSpacing, onValueChange = onSpacingChange, valueRange = 2f..16f)
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Checkbox(checked = showArtworkCard, onCheckedChange = { onCardVisibilityChange(it, showRecentCard) })
                 Text("Show album artwork card", color = Color.White)
