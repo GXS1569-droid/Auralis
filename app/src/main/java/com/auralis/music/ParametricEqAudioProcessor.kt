@@ -32,15 +32,16 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
 
     @Synchronized
     fun setParameters(gains: FloatArray, qs: FloatArray, types: Array<String>, enabled: BooleanArray, compressor: Float = compressorStrength, frequencies: FloatArray = frequenciesHz) {
-        gainsDb = FloatArray(12) { gains.getOrElse(it) { 0f }.coerceIn(-12f, 12f) }
-        qValues = FloatArray(12) { qs.getOrElse(it) { 1f }.coerceIn(0.2f, 10f) }
+        gainsDb = FloatArray(12) { LibraryLogic.finiteClamped(gains.getOrElse(it) { 0f }, -12f, 12f, 0f) }
+        qValues = FloatArray(12) { LibraryLogic.finiteClamped(qs.getOrElse(it) { 1f }, 0.2f, 10f, 1f) }
         filterTypes = Array(12) { types.getOrElse(it) { ParametricEqAudioProcessor.TYPE_PEAKING }.takeIf { type -> type in TYPES } ?: ParametricEqAudioProcessor.TYPE_PEAKING }
         enabledBands = BooleanArray(12) { enabled.getOrElse(it) { true } }
-        compressorStrength = compressor.coerceIn(0f, 1f)
-        frequenciesHz = FloatArray(12) { frequencies.getOrElse(it) { defaultFrequencies[it] }.coerceIn(20f, 20000f) }
+        compressorStrength = LibraryLogic.finiteClamped(compressor, 0f, 1f, 0f)
+        frequenciesHz = FloatArray(12) { LibraryLogic.finiteClamped(frequencies.getOrElse(it) { defaultFrequencies[it] }, 20f, 20000f, defaultFrequencies[it]) }
         rebuildFilters()
     }
 
+    @Synchronized
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
             inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
@@ -55,14 +56,37 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
         return inputAudioFormat
     }
 
+    private var visualizer = FloatArray(VISUALIZER_BANDS)
+    private val visualizerSums = DoubleArray(VISUALIZER_BANDS)
+    private val visualizerCounts = IntArray(VISUALIZER_BANDS)
+
+    @Synchronized
+    fun visualizerLevels(): FloatArray = visualizer.copyOf()
+
     @Synchronized
     override fun queueInput(inputBuffer: java.nio.ByteBuffer) {
         val bytes = inputBuffer.remaining()
         if (bytes == 0 || channelCount <= 0) return
+        val bytesPerSample = if (isFloatPcm) 4 else 2
+        val bytesPerFrame = bytesPerSample * channelCount
+        val frameCount = LibraryLogic.completePcmFrameCount(bytes, bytesPerFrame)
         val output = replaceOutputBuffer(bytes)
-        while (inputBuffer.hasRemaining()) {
+        if (frameCount == 0) {
+            // Preserve a short/incomplete frame rather than leaving the input unconsumed.
+            output.put(inputBuffer)
+            output.flip()
+            return
+        }
+        visualizerSums.fill(0.0)
+        visualizerCounts.fill(0)
+        var frame = 0
+        while (frame < frameCount) {
+            var framePower = 0.0
             for (channel in 0 until channelCount) {
-                var value = if (isFloatPcm) inputBuffer.getFloat() else inputBuffer.getShort().toFloat() / 32768f
+                var value = LibraryLogic.finitePcmSample(
+                    if (isFloatPcm) inputBuffer.getFloat() else inputBuffer.getShort().toFloat() / 32768f
+                )
+                framePower += value.toDouble() * value.toDouble()
                 for (band in filters.indices) value = filters[band][channel].process(value)
                 if (compressorStrength > 0f) {
                     val magnitude = abs(value)
@@ -76,10 +100,23 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
                         value *= 10.0.pow((compressedDb - levelDb) / 20.0).toFloat()
                     }
                 }
-                value = value.coerceIn(-1f, 1f)
+                // A corrupt float sample or unstable intermediate must not poison filter state
+                // or leak NaN/Infinity into the downstream audio sink.
+                value = LibraryLogic.finitePcmSample(value).coerceIn(-1f, 1f)
                 if (isFloatPcm) output.putFloat(value)
                 else output.putShort((value * 32767f).roundToInt().toShort())
             }
+            val bucket = LibraryLogic.visualizerBucket(frame, frameCount, VISUALIZER_BANDS)
+            visualizerSums[bucket] += framePower / channelCount
+            visualizerCounts[bucket]++
+            frame++
+        }
+        // A malformed or partial trailing frame is copied unchanged; never read past it.
+        if (inputBuffer.hasRemaining()) output.put(inputBuffer)
+        for (index in visualizer.indices) {
+            val measured = if (visualizerCounts[index] == 0) 0f
+                else kotlin.math.sqrt(visualizerSums[index] / visualizerCounts[index]).toFloat().coerceIn(0f, 1f)
+            visualizer[index] = maxOf(measured, visualizer[index] * 0.72f)
         }
         output.flip()
     }
@@ -96,6 +133,7 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
         }
     }
 
+    @Synchronized
     override fun onFlush() {
         envelope.fill(0f)
         rebuildFilters()
@@ -107,9 +145,11 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
         channelCount = 0
         envelope = FloatArray(2)
         filters = emptyArray()
+        visualizer.fill(0f)
     }
 
     companion object {
+        const val VISUALIZER_BANDS = 24
         const val TYPE_PEAKING = "PEAKING"
         const val TYPE_LOW_SHELF = "LOW_SHELF"
         const val TYPE_HIGH_SHELF = "HIGH_SHELF"
