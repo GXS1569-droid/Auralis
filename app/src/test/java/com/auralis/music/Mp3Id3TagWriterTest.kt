@@ -11,6 +11,37 @@ import org.junit.Test
 
 class Mp3Id3TagWriterTest {
     @Test
+    fun headerReadMakesProgressWhenSourceBulkReadReturnsZero() {
+        val audio = byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 1, 2, 3)
+        val source = object : java.io.InputStream() {
+            private var index = 0
+            private var firstBulkRead = true
+
+            override fun read(): Int =
+                if (index < audio.size) audio[index++].toInt() and 0xFF else -1
+
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                if (firstBulkRead) {
+                    firstBulkRead = false
+                    return 0
+                }
+                if (index >= audio.size) return -1
+                val count = minOf(length, audio.size - index)
+                audio.copyInto(buffer, offset, index, index + count)
+                index += count
+                return count
+            }
+        }
+        val output = ByteArrayOutputStream()
+
+        Mp3Id3TagWriter.writeTaggedCopy(source, output, "Title", "Artist", "Album")
+
+        val result = output.toByteArray()
+        val tagSize = decodeSynchsafe(result, 6)
+        assertArrayEquals(audio, result.copyOfRange(10 + tagSize, result.size))
+    }
+
+    @Test
     fun writesTitleArtistAlbumFramesAndPreservesAudioPayload() {
         val audio = byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 1, 2, 3, 4)
         val output = ByteArrayOutputStream()
