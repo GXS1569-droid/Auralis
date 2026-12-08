@@ -668,8 +668,10 @@ class MusicPlaybackService : MediaLibraryService() {
             .putInt("last_queue_index", savedQueueIndex)
             .putLong(
                 "last_position_ms",
-                if (resetPosition || player.playbackState == Player.STATE_ENDED) 0L
-                else player.currentPosition.coerceAtLeast(0L)
+                LibraryLogic.playbackResumePositionMs(
+                    player.currentPosition,
+                    resetPosition || player.playbackState == Player.STATE_ENDED
+                )
             )
             .apply()
     }
