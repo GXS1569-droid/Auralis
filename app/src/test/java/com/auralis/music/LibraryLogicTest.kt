@@ -345,6 +345,24 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun preferenceStringsRetainOnlyTheEarliestBoundedEntries() {
+        val values = (0 until 10_000).map { "item-%05d".format(9_999 - it) }.toSet()
+        assertEquals((0 until 200).map { "item-%05d".format(it) }.toSet(),
+            LibraryLogic.boundedPreferenceStrings(values, maximumItems = 200))
+        assertEquals(emptySet<String>(), LibraryLogic.boundedPreferenceStrings(values, maximumItems = 0))
+    }
+
+    @Test
+    fun playlistNamesBoundIntermediateCollectionAndChooseStableCaseVariant() {
+        val values = (0 until 1_000).map { "Playlist %04d".format(it) }.toMutableSet()
+        values += setOf("alpha", "Alpha", " ALPHA ")
+        val result = LibraryLogic.boundedPlaylistNames(values, maximumItems = 10)
+        assertEquals(10, result.size)
+        assertEquals("Alpha", result.first())
+        assertEquals((0 until 9).map { "Playlist %04d".format(it) }, result.drop(1))
+    }
+
+    @Test
     fun playlistNamesAreTrimmedDeduplicatedAndBounded() {
         assertEquals(
             listOf("Alpha", "Beta"),
