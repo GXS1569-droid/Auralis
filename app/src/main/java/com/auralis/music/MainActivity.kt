@@ -259,6 +259,18 @@ class MainActivity : ComponentActivity() {
         override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { shuffleEnabled = shuffleModeEnabled }
         override fun onRepeatModeChanged(repeatModeValue: Int) { repeatMode = repeatModeValue }
+        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+            // Keep the visible queue synchronized when a media-browser controller changes it.
+            refreshPlaybackQueue()
+        }
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int
+        ) {
+            // The active occurrence can change without changing the media ID when a queue repeats tracks.
+            currentQueueIndex = controller?.currentMediaItemIndex ?: -1
+        }
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
             playbackSpeed = LibraryLogic.boundedPlaybackSpeed(playbackParameters.speed)
         }
