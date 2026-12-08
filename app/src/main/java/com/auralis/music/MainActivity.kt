@@ -1472,9 +1472,13 @@ private fun LibraryScreen(
                     "Genres" -> track.genre
                     else -> track.folder
                 }
-            }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
+            }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                grouped.forEach { (groupId, entries) ->
+                grouped.entries.sortedWith(
+                    compareBy<Map.Entry<String, List<Pair<Int, LocalTrack>>>, String>(String.CASE_INSENSITIVE_ORDER) { entry ->
+                        if (browseMode == "Albums") entry.value.first().second.album else entry.key
+                    }.thenBy { it.key }
+                ).forEach { (groupId, entries) ->
                     item(key = "$browseMode-$groupId") {
                         val firstTrack = entries.first()
                         val name = if (browseMode == "Albums") firstTrack.second.album else groupId
