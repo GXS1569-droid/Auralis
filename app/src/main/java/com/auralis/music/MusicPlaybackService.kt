@@ -624,11 +624,11 @@ class MusicPlaybackService : MediaLibraryService() {
                 .apply()
             return
         }
-        val queueIds = (0 until player.mediaItemCount).map { index ->
-            player.getMediaItemAt(index).mediaId
-        }
         val (savedQueueIds, savedQueueIndex) = LibraryLogic.boundedQueueSnapshot(
-            queueIds, player.currentMediaItemIndex, maximum = 5_000
+            queueSize = player.mediaItemCount,
+            currentIndex = player.currentMediaItemIndex,
+            maximum = 5_000,
+            queueIdAt = { index -> player.getMediaItemAt(index).mediaId }
         )
         preferences.edit()
             .putString("last_media_id", currentId)
