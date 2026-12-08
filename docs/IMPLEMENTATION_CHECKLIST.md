@@ -2,7 +2,7 @@
 
 This checklist is the source of truth for the implementation progress chart.
 
-**Overall implementation audit: 57 / 62 = 92%.**
+**Overall implementation audit: 58 / 63 = 92%.**
 
 ## Counting rules
 
@@ -44,10 +44,11 @@ This checklist is the source of truth for the implementation progress chart.
 - [x] Keep long plain-text and timestamped lyrics compact in Player with explicit expand/collapse controls.
 - [x] Bound Library search input to 256 characters and expose its supported search fields.
 - [x] Bound Library metadata editor fields to the supported title, artist, and album lengths.
+- [x] Validate playlist names before creation, provide duplicate/length/cap feedback, and cover the validation rules with unit tests.
 - [x] Add descriptive screen-reader labels to Home section and navigation reorder controls in Settings.
 - [ ] Complete small-screen interaction review and visual verification on supported Android devices.
 
-**Implementation audit result: 17 / 18 = 94%.**
+**Implementation audit result: 18 / 19 = 95%.**
 
 ## Stage 3 — Advanced audio and playback
 
