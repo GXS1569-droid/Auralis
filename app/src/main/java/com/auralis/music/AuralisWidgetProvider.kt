@@ -52,7 +52,8 @@ class AuralisWidgetProvider : AppWidgetProvider() {
         val title = preferences.getString("widget_track_title", null)
         val actionToken = preferences.getString(PREF_WIDGET_ACTION_TOKEN, null)
             ?: UUID.randomUUID().toString().also { preferences.edit().putString(PREF_WIDGET_ACTION_TOKEN, it).apply() }
-        val displayedTitle = title?.takeIf { it.isNotBlank() } ?: "Your music, your space"
+        val displayedTitle = title?.let { LibraryLogic.boundedWidgetTrackTitle(it) }
+            ?.takeIf { it != "Unknown track" } ?: "Your music, your space"
         views.setTextViewText(R.id.widget_track, displayedTitle)
         views.setContentDescription(R.id.widget_track, "Now playing: $displayedTitle")
         val isPlaying = preferences.getBoolean("widget_is_playing", false)
