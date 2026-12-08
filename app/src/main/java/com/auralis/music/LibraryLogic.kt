@@ -9,6 +9,8 @@ internal object LibraryLogic {
     const val MAX_LYRICS_CHARACTERS = 262_144
     const val MAX_TIMED_LYRIC_LINES = 5_000
     const val MAX_PLAYLIST_MEDIA_ID_PAYLOAD_LENGTH = 320
+    const val MIN_PLAYBACK_SPEED = 0.75f
+    const val MAX_PLAYBACK_SPEED = 2f
 
     fun shouldReleaseArtworkGrant(
         previousUri: String?,
@@ -96,6 +98,9 @@ internal object LibraryLogic {
 
     fun finiteClamped(value: Float, minimum: Float, maximum: Float, fallback: Float): Float =
         (if (value.isFinite()) value else fallback).coerceIn(minimum, maximum)
+
+    fun boundedPlaybackSpeed(value: Float): Float =
+        finiteClamped(value, MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED, 1f)
 
     fun albumCollectionId(albumId: Long, album: String?, artist: String?): String {
         if (albumId > 0L) return "album:id:$albumId"
