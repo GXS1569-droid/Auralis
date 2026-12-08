@@ -137,6 +137,20 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun mediaStoreAudioItemIdExtractsOnlyPositiveNumericItemIds() {
+        assertEquals("42", LibraryLogic.mediaStoreAudioItemId("/external/audio/media/42"))
+        assertEquals("42", LibraryLogic.mediaStoreAudioItemId("/external_primary/audio/media/42"))
+        assertEquals("9223372036854775807", LibraryLogic.mediaStoreAudioItemId("/external/audio/media/9223372036854775807"))
+        assertNull(LibraryLogic.mediaStoreAudioItemId(null))
+        assertNull(LibraryLogic.mediaStoreAudioItemId("/external/audio/media"))
+        assertNull(LibraryLogic.mediaStoreAudioItemId("/external/audio/media/not-a-number"))
+        assertNull(LibraryLogic.mediaStoreAudioItemId("/external/audio/media/0"))
+        assertNull(LibraryLogic.mediaStoreAudioItemId("/external/audio/media/-42"))
+        assertNull(LibraryLogic.mediaStoreAudioItemId("/external/audio/media/42/extra"))
+        assertNull(LibraryLogic.mediaStoreAudioItemId("/external/audio/albumart/42"))
+    }
+
+    @Test
     fun controllerMediaUrisAllowOnlyHttpsAndMediaStoreAudio() {
         assertTrue(LibraryLogic.isAllowedControllerMediaUri("https", "music.example", true, "/track.mp3"))
         assertTrue(LibraryLogic.isAllowedControllerMediaUri("HTTPS", "music.example", true, "/track.mp3"))
