@@ -7,6 +7,7 @@ internal data class TimedLyricLine(val timestampMs: Long, val text: String)
 
 internal object LibraryLogic {
     const val MAX_LYRICS_CHARACTERS = 262_144
+    const val MAX_TIMED_LYRIC_LINES = 5_000
 
     fun boundedLyricsText(raw: String): String {
         if (raw.length <= MAX_LYRICS_CHARACTERS) return raw
@@ -100,7 +101,7 @@ internal object LibraryLogic {
     fun parseTimedLyrics(raw: String): List<TimedLyricLine> {
         val boundedRaw = boundedLyricsText(raw)
         val timestamp = Regex("""\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?]""")
-        return boundedRaw.lineSequence().flatMap { line ->
+        return boundedRaw.lineSequence().take(MAX_TIMED_LYRIC_LINES).flatMap { line ->
             val matches = timestamp.findAll(line).toList()
             if (matches.isEmpty()) emptySequence()
             else {
