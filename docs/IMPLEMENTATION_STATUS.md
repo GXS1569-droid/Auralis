@@ -70,3 +70,6 @@ The home-screen widget now sets screen-reader descriptions for its displayed tra
 
 
 Widget track-title handling is now bounded at 160 UTF-16 code units in both the playback-service update path and widget preference-render path. Titles are trimmed, blank values use a safe fallback, and truncation avoids splitting surrogate pairs. Regression coverage has been authored for null/blank titles, trimming, length limits, Unicode boundaries, and non-positive limits. These tests have not been executed under the current no-build/no-test workflow.
+
+
+Per-track display metadata is now bounded on both persistence and read paths. Titles are capped at 160 characters; artist and album overrides at 120. Legacy preference values are normalized during library scanning and media-browser item creation, and newly edited values use the same trim/fallback and surrogate-pair-safe truncation helper. Regression tests cover blank and null values, fallback behavior, limits, Unicode boundaries, and invalid limits. Test execution remains pending under the agreed no-test workflow.
