@@ -173,8 +173,11 @@ internal object LibraryLogic {
 
     fun parseBoundedIdList(encoded: String, maximumItems: Int = 500, maximumCharacters: Int = 32_768): List<String> {
         if (maximumItems <= 0 || maximumCharacters <= 0 || encoded.isEmpty()) return emptyList()
-        return encoded.take(maximumCharacters)
-            .split(',')
+        val truncated = encoded.length > maximumCharacters
+        val bounded = encoded.take(maximumCharacters)
+        // Do not interpret a partial final identifier as a complete saved ID.
+        val complete = if (truncated) bounded.substringBeforeLast(',', missingDelimiterValue = "") else bounded
+        return complete.split(',')
             .asSequence()
             .filter(String::isNotBlank)
             .take(maximumItems)
