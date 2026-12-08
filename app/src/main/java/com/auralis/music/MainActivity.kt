@@ -209,9 +209,18 @@ class MainActivity : ComponentActivity() {
             }
 
             val preferenceKey = "track_artwork_$trackId"
-            val previousArtworkUri = preferences.getString(preferenceKey, null)?.let(Uri::parse)
+            val previousArtworkUriString = preferences.getString(preferenceKey, null)
+            val otherArtworkUris = preferences.all.asSequence()
+                .filter { (key, _) -> key.startsWith("track_artwork_") && key != preferenceKey }
+                .mapNotNull { (_, value) -> value as? String }
+                .toList()
             preferences.edit().putString(preferenceKey, uri.toString()).apply()
-            if (previousArtworkUri != null && previousArtworkUri != uri) {
+            if (LibraryLogic.shouldReleaseArtworkGrant(
+                    previousArtworkUriString, uri.toString(), otherArtworkUris
+                )
+            ) {
+                val previousArtworkUri = Uri.parse(previousArtworkUriString)
+
                 try {
                     contentResolver.releasePersistableUriPermission(
                         previousArtworkUri,
