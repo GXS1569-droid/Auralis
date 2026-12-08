@@ -6,6 +6,10 @@ import java.io.InputStream
 internal data class TimedLyricLine(val timestampMs: Long, val text: String)
 
 internal object LibraryLogic {
+    const val MAX_LYRICS_CHARACTERS = 262_144
+
+    fun boundedLyricsText(raw: String): String = raw.take(MAX_LYRICS_CHARACTERS)
+
     fun boundedSavedStreams(streams: Set<String>, maximum: Int = 200): Set<String> {
         if (maximum <= 0) return emptySet()
         // Keep the lexicographically earliest saved streams without sorting/materializing
@@ -88,8 +92,9 @@ internal object LibraryLogic {
     }
 
     fun parseTimedLyrics(raw: String): List<TimedLyricLine> {
+        val boundedRaw = boundedLyricsText(raw)
         val timestamp = Regex("""\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?]""")
-        return raw.lineSequence().flatMap { line ->
+        return boundedRaw.lineSequence().flatMap { line ->
             val matches = timestamp.findAll(line).toList()
             if (matches.isEmpty()) emptySequence()
             else {
