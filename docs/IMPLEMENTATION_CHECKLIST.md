@@ -49,12 +49,13 @@ This checklist is the source of truth for the progress chart.
 - [ ] Implement genuine crossfade between simultaneously playing tracks.
 - [ ] Verify gapless transitions and DSP behavior on actual supported device audio paths.
 
-**Audit result: 8 / 10 = 80%.**
+**Audit result: 9 / 11 = 82%.**
 
 ## Stage 4 — Music management
 
 - [x] Support Favorites, Recently played, and Most played collections with deterministic ordering.
 - [x] Support plain lyrics and timestamped LRC display, highlighting, and seek interaction.
+- [x] Bound stored lyrics, parser input, and editor input to 256 KiB, with regression coverage for oversized text.
 - [x] Support per-track title, artist, and album display-metadata overrides.
 - [x] Support per-track custom artwork selection and persisted URI access.
 - [x] Export tagged MP3 copies with validated ID3 metadata and supported JPEG/PNG cover art, without overwriting the source.
