@@ -630,7 +630,6 @@ class MusicPlaybackService : MediaLibraryService() {
             )
             val genresByAudioId = mutableMapOf<Long, String>()
             if (includeGenres) {
-                val genresByAudioId = mutableMapOf<Long, String>()
                 try {
                     contentResolver.query(
                         android.provider.MediaStore.Audio.Genres.EXTERNAL_CONTENT_URI,
