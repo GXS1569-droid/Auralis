@@ -61,3 +61,6 @@ This document tracks code-level scope separately from build and device verificat
 ## Latest responsive Player adjustment
 
 The Player screen now sizes its artwork to 28% of the available content height, clamped between 150 dp and 250 dp. The Player column remains vertically scrollable so transport, lyrics, timer, and queue controls remain reachable on shorter displays. This is a source-level responsive improvement; the separate small-screen interaction review and visual verification remain pending until device/build validation is approved.
+
+
+The horizontally scrollable tab strip now uses fixed-width tab items instead of weighted children. Weighted children inside an unbounded horizontal scroll container do not provide meaningful width allocation; fixed widths make the six navigation targets predictable on narrow displays while preserving horizontal scrolling. This source correction is not counted as a separate checklist completion and still needs visual verification on device.
