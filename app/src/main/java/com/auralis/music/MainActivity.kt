@@ -1139,7 +1139,12 @@ private fun PlayerScreen(
                             Text(queuedTrack.artist, color = Color(0xFF9DA9C2), maxLines = 1, fontSize = 10.sp)
                         }
                         Text("#${index + 1}", color = Color(0xFF8995AE), fontSize = 9.sp)
-                        TextButton(onClick = { onRemoveQueueTrack(currentQueueIndex + index + 1) }) {
+                        TextButton(
+                            modifier = Modifier.semantics {
+                                contentDescription = "Remove ${queuedTrack.title} from the upcoming queue"
+                            },
+                            onClick = { onRemoveQueueTrack(currentQueueIndex + index + 1) }
+                        ) {
                             Text("REMOVE", color = Color(0xFFFFB4AB), fontSize = 9.sp)
                         }
                     }
