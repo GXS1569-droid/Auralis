@@ -8,6 +8,17 @@ import org.junit.Test
 
 class LibraryLogicTest {
     @Test
+    fun navigationOrderRemovesDuplicatesAndRestoresMissingDestinations() {
+        val available = listOf("HOME", "LIBRARY", "PLAYER", "EQUALIZER")
+        assertEquals(
+            listOf("PLAYER", "HOME", "LIBRARY", "EQUALIZER"),
+            LibraryLogic.normalizedTabOrder(listOf("PLAYER", "PLAYER", "UNKNOWN", "HOME"), available)
+        )
+        assertEquals(available, LibraryLogic.normalizedTabOrder(emptyList(), available))
+        assertEquals(emptyList<String>(), LibraryLogic.normalizedTabOrder(listOf("HOME"), emptyList()))
+    }
+
+    @Test
     fun artworkGrantIsReleasedOnlyWhenNoOtherTrackReferencesIt() {
         val oldUri = "content://provider/document/cover-1"
         assertFalse(LibraryLogic.shouldReleaseArtworkGrant(oldUri, oldUri, emptyList()))
