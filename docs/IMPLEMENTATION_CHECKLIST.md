@@ -2,7 +2,7 @@
 
 This checklist is the source of truth for the implementation progress chart.
 
-**Overall implementation audit: 51 / 56 = 91%.**
+**Overall implementation audit: 52 / 57 = 91%.**
 
 ## Counting rules
 
@@ -39,9 +39,10 @@ This checklist is the source of truth for the implementation progress chart.
 - [x] Adapt navigation spacing, tab sizing, header, and mini-player controls for compact-width screens.
 - [x] Make the Library stream-source editor collapsible so the track list has more usable space when stream entry is not needed.
 - [x] Adapt Player artwork height, control sizing, and spacing for compact-width screens while preserving vertical access to playback, lyrics, timer, and queue controls.
+- [x] Add screen-reader descriptions for Audio Lab frequency, Q-factor, compressor, bass-boost, and stereo-widening controls.
 - [ ] Complete small-screen interaction review and visual verification on supported Android devices.
 
-**Implementation audit result: 11 / 12 = 92%.**
+**Implementation audit result: 12 / 13 = 92%.**
 
 ## Stage 3 — Advanced audio and playback
 
