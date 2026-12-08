@@ -13,13 +13,16 @@ internal object FlacVorbisCommentWriter {
     private const val MAX_METADATA_BYTES = 64 * 1024 * 1024
     private const val MAX_COMMENT_BYTES = 16 * 1024
     private const val VENDOR = "AURALIS"
+    private val PNG_SIGNATURE = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
 
     fun writeTaggedCopy(
         source: InputStream,
         destination: OutputStream,
         title: String,
         artist: String,
-        album: String
+        album: String,
+        artworkBytes: ByteArray? = null,
+        artworkMimeType: String? = null
     ) {
         val comments = listOf("TITLE" to title, "ARTIST" to artist, "ALBUM" to album)
         comments.forEach { (_, value) ->
@@ -27,6 +30,7 @@ internal object FlacVorbisCommentWriter {
                 "Metadata text must be 16,384 characters or fewer."
             }
         }
+        val pictureBlock = artworkBytes?.let { buildPictureBlock(it, artworkMimeType) }
         val input = if (source is BufferedInputStream) source else BufferedInputStream(source)
         val marker = ByteArray(4)
         readFully(input, marker, "The FLAC marker is truncated.")
@@ -72,6 +76,7 @@ internal object FlacVorbisCommentWriter {
 
         require(foundStreamInfo) { "The FLAC STREAMINFO block is missing." }
         val commentBlock = buildCommentBlock(comments)
+        if (pictureBlock != null) blocks += 6 to pictureBlock
         blocks += 4 to commentBlock
         require(blocks.sumOf { it.second.size.toLong() } <= MAX_METADATA_BYTES) {
             "Generated FLAC metadata exceeds the 64 MB safety limit."
@@ -88,6 +93,59 @@ internal object FlacVorbisCommentWriter {
         }
         copyToSafely(input, destination)
         destination.flush()
+    }
+
+
+    /**
+     * Builds a FLAC PICTURE metadata block for a selected front cover.
+     * Dimensions are zero (unknown); FLAC permits unknown image properties.
+     */
+    private fun buildPictureBlock(image: ByteArray, requestedMimeType: String?): ByteArray {
+        require(image.isNotEmpty() && image.size <= 16 * 1024 * 1024) {
+            "Artwork must be between 1 byte and 16 MB."
+        }
+        val mime = when (requestedMimeType?.lowercase()) {
+            "image/jpeg", "image/jpg" -> "image/jpeg"
+            "image/png" -> "image/png"
+            null, "" -> when {
+                image.size >= 3 && image[0] == 0xFF.toByte() &&
+                    image[1] == 0xD8.toByte() && image[2] == 0xFF.toByte() -> "image/jpeg"
+                image.size >= 8 && image.copyOfRange(0, 8).contentEquals(PNG_SIGNATURE) -> "image/png"
+                else -> throw IllegalArgumentException("Artwork must be a JPEG or PNG image.")
+            }
+            else -> throw IllegalArgumentException("Only JPEG and PNG artwork can be embedded.")
+        }
+        if (mime == "image/jpeg") {
+            require(image.size >= 3 && image[0] == 0xFF.toByte() &&
+                image[1] == 0xD8.toByte() && image[2] == 0xFF.toByte()) {
+                "Artwork content does not match its JPEG type."
+            }
+        } else {
+            require(image.size >= 8 && image.copyOfRange(0, 8).contentEquals(PNG_SIGNATURE)) {
+                "Artwork content does not match its PNG type."
+            }
+        }
+        val mimeBytes = mime.toByteArray(StandardCharsets.UTF_8)
+        val output = java.io.ByteArrayOutputStream()
+        writeBigEndianInt(output, 3) // Front cover.
+        writeBigEndianInt(output, mimeBytes.size)
+        output.write(mimeBytes)
+        writeBigEndianInt(output, 0) // Empty description.
+        writeBigEndianInt(output, 0) // Width unknown.
+        writeBigEndianInt(output, 0) // Height unknown.
+        writeBigEndianInt(output, 0) // Color depth unknown.
+        writeBigEndianInt(output, 0) // Indexed colors unknown.
+        writeBigEndianInt(output, image.size)
+        output.write(image)
+        return output.toByteArray()
+    }
+
+    private fun writeBigEndianInt(output: OutputStream, value: Int) {
+        require(value >= 0) { "FLAC picture field is too large." }
+        output.write((value ushr 24) and 0xFF)
+        output.write((value ushr 16) and 0xFF)
+        output.write((value ushr 8) and 0xFF)
+        output.write(value and 0xFF)
     }
 
     private fun buildCommentBlock(comments: List<Pair<String, String>>): ByteArray {
