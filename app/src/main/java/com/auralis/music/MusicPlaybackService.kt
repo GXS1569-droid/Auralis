@@ -393,14 +393,37 @@ class MusicPlaybackService : MediaLibraryService() {
                                         item.mediaMetadata.artist?.toString()
                                     )
                                 }
-                                mediaId.startsWith("artist:") -> browsableItem(mediaId, mediaId.removePrefix("artist:"))
-                                mediaId.startsWith("genre:") -> browsableItem(mediaId, mediaId.removePrefix("genre:"))
+                                mediaId.startsWith("artist:") -> {
+                                    val artist = mediaId.removePrefix("artist:")
+                                    artist.takeIf { candidate ->
+                                        candidate.isNotBlank() && songs.any {
+                                            it.mediaMetadata.artist?.toString().orEmpty().ifBlank { "Unknown artist" } == candidate
+                                        }
+                                    }?.let { browsableItem(mediaId, it) }
+                                }
+                                mediaId.startsWith("genre:") -> {
+                                    val genre = mediaId.removePrefix("genre:")
+                                    genre.takeIf { candidate ->
+                                        candidate.isNotBlank() && songs.any {
+                                            it.mediaMetadata.genre?.toString().orEmpty().ifBlank { "Unknown genre" } == candidate
+                                        }
+                                    }?.let { browsableItem(mediaId, it) }
+                                }
                                 mediaId.startsWith(FOLDER_PREFIX) -> {
                                     val folder = decodeFolderMediaId(mediaId)
-                                    browsableItem(mediaId, folder.trimEnd('/').substringAfterLast('/').ifBlank { "Music" }, folder)
+                                    folder.takeIf { candidate ->
+                                        songs.any { it.mediaMetadata.extras?.getString(EXTRA_FOLDER_PATH) == candidate }
+                                    }?.let {
+                                        browsableItem(mediaId, it.trimEnd('/').substringAfterLast('/').ifBlank { "Music" }, it)
+                                    }
                                 }
-                                mediaId.startsWith(PLAYLIST_PREFIX) ->
-                                    browsableItem(mediaId, decodePlaylistMediaId(mediaId))
+                                mediaId.startsWith(PLAYLIST_PREFIX) -> {
+                                    val name = decodePlaylistMediaId(mediaId)
+                                    val names = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
+                                        .getStringSet("playlist_names", emptySet()) ?: emptySet()
+                                    name.takeIf { it in LibraryLogic.boundedPlaylistNames(names) }
+                                        ?.let { browsableItem(mediaId, it) }
+                                }
                                 else -> songs.firstOrNull { it.mediaId == mediaId }
                             }
                         }
