@@ -301,7 +301,7 @@ class LibraryLogicTest {
     }
     @Test
     fun boundsLyricsTextBeforeParsing() {
-        val oversized = "a".repeat(LibraryLogic.MAX_LYRICS_CHARACTERS + 100)
+        val oversized = "a".repeat(LibraryLogic.MAX_LYRICS_CHARACTERS) + "[00:01]Late line"
         assertEquals(LibraryLogic.MAX_LYRICS_CHARACTERS, LibraryLogic.boundedLyricsText(oversized).length)
         assertEquals("short lyrics", LibraryLogic.boundedLyricsText("short lyrics"))
         assertEquals(emptyList<TimedLyricLine>(), LibraryLogic.parseTimedLyrics(oversized))
