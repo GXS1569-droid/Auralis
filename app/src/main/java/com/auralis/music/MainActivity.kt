@@ -754,7 +754,9 @@ class MainActivity : ComponentActivity() {
 
     private fun createPlaylist(rawName: String) {
         val name = rawName.trim().take(32)
-        if (name.isBlank() || playlistNames.any { it.equals(name, ignoreCase = true) }) return
+        if (name.isBlank() || playlistNames.size >= LibraryLogic.MAX_SAVED_PLAYLISTS ||
+            playlistNames.any { it.equals(name, ignoreCase = true) }
+        ) return
         playlistNames = (playlistNames + name).sorted()
         preferences.edit().putStringSet("playlist_names", playlistNames.toSet()).apply()
         playlistRevision++
