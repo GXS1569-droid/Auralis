@@ -52,9 +52,13 @@ class AuralisWidgetProvider : AppWidgetProvider() {
         val title = preferences.getString("widget_track_title", null)
         val actionToken = preferences.getString(PREF_WIDGET_ACTION_TOKEN, null)
             ?: UUID.randomUUID().toString().also { preferences.edit().putString(PREF_WIDGET_ACTION_TOKEN, it).apply() }
-        views.setTextViewText(R.id.widget_track, title ?: "Your music, your space")
+        val displayedTitle = title?.takeIf { it.isNotBlank() } ?: "Your music, your space"
+        views.setTextViewText(R.id.widget_track, displayedTitle)
+        views.setContentDescription(R.id.widget_track, "Now playing: $displayedTitle")
         val isPlaying = preferences.getBoolean("widget_is_playing", false)
         views.setTextViewText(R.id.widget_play, if (isPlaying) "PAUSE" else "PLAY")
+        views.setContentDescription(R.id.widget_play, if (isPlaying) "Pause playback" else "Resume playback")
+        views.setContentDescription(R.id.widget_open, "Open AURALIS")
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
