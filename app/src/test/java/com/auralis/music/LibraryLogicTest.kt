@@ -387,6 +387,18 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun trackMetadataOverridesAreTrimmedBoundedAndUnicodeSafe() {
+        assertEquals("Fallback", LibraryLogic.boundedTrackMetadata("  ", "Fallback", 20))
+        assertEquals("Title", LibraryLogic.boundedTrackMetadata(" Title ", "Fallback", 20))
+        assertEquals("AB", LibraryLogic.boundedTrackMetadata("AB😀C", "Fallback", 3))
+        assertEquals("Unknown", LibraryLogic.boundedTrackMetadata("😀Title", "", 1))
+        assertEquals("Fall", LibraryLogic.boundedTrackMetadata(null, "Fallback", 4))
+        assertThrows(IllegalArgumentException::class.java) {
+            LibraryLogic.boundedTrackMetadata("Title", "Fallback", 0)
+        }
+    }
+
+    @Test
     fun removingUpcomingQueueItemKeepsCurrentAndOtherItems() {
         assertEquals(listOf("a", "b", "d"),
             LibraryLogic.removeUpcomingQueueItem(listOf("a", "b", "c", "d"), 2, 1))
