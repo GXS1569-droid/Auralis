@@ -1042,7 +1042,7 @@ private fun PlayerScreen(
         } else {
             visibleQueueTracks.forEachIndexed { index, queuedTrack ->
                 GlassPanel {
-                    Row(Modifier.fillMaxWidth().clickable { onPlayQueueTrack(currentQueueIndex + index + 1) }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Play ${queuedTrack.title}", onClick = { onPlayQueueTrack(currentQueueIndex + index + 1) }), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         AlbumArtwork(queuedTrack.artworkUri, Modifier.size(42.dp))
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
