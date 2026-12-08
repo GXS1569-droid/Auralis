@@ -249,7 +249,10 @@ class MusicPlaybackService : MediaLibraryService() {
                     }
                     // The root contains only fixed category entries; defer MediaStore scanning
                     // until a child branch actually needs track metadata.
-                    val songs by lazy(LazyThreadSafetyMode.NONE) { queryLibraryItems() }
+                    // Genre membership requires separate MediaStore queries; only load it
+                    // for genre branches rather than paying that cost for every browser category.
+                    val includeGenres = parentId == GENRES_ID || parentId.startsWith("genre:")
+                    val songs by lazy(LazyThreadSafetyMode.NONE) { queryLibraryItems(includeGenres) }
                     val children = when {
                         parentId == ROOT_ID -> listOf(
                             browsableItem(SONGS_ID, "Songs"),
@@ -611,7 +614,7 @@ class MusicPlaybackService : MediaLibraryService() {
             ?: throw IllegalArgumentException("Playlist name is invalid.")
     }
 
-    private fun queryLibraryItems(): List<MediaItem> {
+    private fun queryLibraryItems(includeGenres: Boolean = false): List<MediaItem> {
         val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
             else Manifest.permission.READ_EXTERNAL_STORAGE
         if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) return querySavedStreamItems()
@@ -626,29 +629,32 @@ class MusicPlaybackService : MediaLibraryService() {
                 else android.provider.MediaStore.Audio.Media.DATA
             )
             val genresByAudioId = mutableMapOf<Long, String>()
-            try {
-                contentResolver.query(
-                    android.provider.MediaStore.Audio.Genres.EXTERNAL_CONTENT_URI,
-                    arrayOf(android.provider.MediaStore.Audio.Genres._ID, android.provider.MediaStore.Audio.Genres.NAME),
-                    null, null, android.provider.MediaStore.Audio.Genres.NAME
-                )?.use { genreCursor ->
-                    val genreIdColumn = genreCursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Genres._ID)
-                    val genreNameColumn = genreCursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Genres.NAME)
-                    while (genreCursor.moveToNext()) {
-                        val genreId = genreCursor.getLong(genreIdColumn)
-                        val genreName = genreCursor.getString(genreNameColumn)?.takeIf(String::isNotBlank) ?: "Unknown genre"
-                        val membersUri = android.provider.MediaStore.Audio.Genres.Members.getContentUri("external", genreId)
-                        contentResolver.query(
-                            membersUri,
-                            arrayOf(android.provider.MediaStore.Audio.Genres.Members.AUDIO_ID),
-                            null, null, null
-                        )?.use { memberCursor ->
-                            val audioIdColumn = memberCursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Genres.Members.AUDIO_ID)
-                            while (memberCursor.moveToNext()) genresByAudioId[memberCursor.getLong(audioIdColumn)] = genreName
+            if (includeGenres) {
+                val genresByAudioId = mutableMapOf<Long, String>()
+                try {
+                    contentResolver.query(
+                        android.provider.MediaStore.Audio.Genres.EXTERNAL_CONTENT_URI,
+                        arrayOf(android.provider.MediaStore.Audio.Genres._ID, android.provider.MediaStore.Audio.Genres.NAME),
+                        null, null, android.provider.MediaStore.Audio.Genres.NAME
+                    )?.use { genreCursor ->
+                        val genreIdColumn = genreCursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Genres._ID)
+                        val genreNameColumn = genreCursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Genres.NAME)
+                        while (genreCursor.moveToNext()) {
+                            val genreId = genreCursor.getLong(genreIdColumn)
+                            val genreName = genreCursor.getString(genreNameColumn)?.takeIf(String::isNotBlank) ?: "Unknown genre"
+                            val membersUri = android.provider.MediaStore.Audio.Genres.Members.getContentUri("external", genreId)
+                            contentResolver.query(
+                                membersUri,
+                                arrayOf(android.provider.MediaStore.Audio.Genres.Members.AUDIO_ID),
+                                null, null, null
+                            )?.use { memberCursor ->
+                                val audioIdColumn = memberCursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Genres.Members.AUDIO_ID)
+                                while (memberCursor.moveToNext()) genresByAudioId[memberCursor.getLong(audioIdColumn)] = genreName
+                            }
                         }
                     }
-                }
-            } catch (_: Exception) {}
+                } catch (_: Exception) {}
+            }
             val result = mutableListOf<MediaItem>()
             val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
             contentResolver.query(
