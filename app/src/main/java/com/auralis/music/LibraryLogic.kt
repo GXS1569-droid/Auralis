@@ -22,6 +22,18 @@ internal object LibraryLogic {
     fun normalizedHomeCardOrder(requested: List<String>): List<String> =
         normalizedTabOrder(requested, listOf("artwork", "recent"))
 
+    fun canCreatePlaylist(
+        rawName: String,
+        storedNames: Set<String>,
+        maximumItems: Int = MAX_SAVED_PLAYLISTS,
+        maximumNameLength: Int = 32
+    ): Boolean {
+        val name = rawName.trim()
+        return maximumItems > 0 && storedNames.size < maximumItems &&
+            name.isNotBlank() && name.length <= maximumNameLength &&
+            storedNames.none { it.equals(name, ignoreCase = true) }
+    }
+
     fun shouldReleaseArtworkGrant(
         previousUri: String?,
         replacementUri: String,
