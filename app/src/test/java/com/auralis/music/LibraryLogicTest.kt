@@ -275,6 +275,24 @@ class LibraryLogicTest {
     }
 
     @Test
+    fun playlistMediaIdPayloadBoundSupportsMaximumLengthUnicodeNames() {
+        val maximumLengthName = "界".repeat(80)
+        val encoded = android.util.Base64.encodeToString(
+            maximumLengthName.toByteArray(Charsets.UTF_8),
+            android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
+        )
+        assertEquals(320, encoded.length)
+        assertEquals(
+            encoded,
+            LibraryLogic.boundedEncodedPayload(
+                "playlist:$encoded",
+                "playlist:",
+                LibraryLogic.MAX_PLAYLIST_MEDIA_ID_PAYLOAD_LENGTH
+            )
+        )
+    }
+
+    @Test
     fun playbackResumeUsesSavedOccurrenceWhenCurrentTrackIsRepeated() {
         val queue = listOf("a", "b", "a", "c")
         assertEquals(2, LibraryLogic.restoredQueueIndex(queue, "a", 2))
