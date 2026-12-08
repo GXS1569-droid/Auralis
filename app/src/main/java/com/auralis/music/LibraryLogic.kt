@@ -17,6 +17,16 @@ internal object LibraryLogic {
         return raw.substring(0, end)
     }
 
+    fun boundedWidgetTrackTitle(raw: String?, maximumCharacters: Int = 160): String {
+        val title = raw?.trim().orEmpty().ifBlank { "Unknown track" }
+        if (maximumCharacters <= 0) return "Unknown track"
+        if (title.length <= maximumCharacters) return title
+        var end = maximumCharacters
+        // Keep a supplementary Unicode character intact at the truncation boundary.
+        if (title[end - 1].isHighSurrogate() && title[end].isLowSurrogate()) end--
+        return title.substring(0, end).trimEnd().ifBlank { "Unknown track" }
+    }
+
     fun boundedSavedStreams(streams: Set<String>, maximum: Int = 200): Set<String> {
         if (maximum <= 0) return emptySet()
         // Keep the lexicographically earliest saved streams without sorting/materializing
