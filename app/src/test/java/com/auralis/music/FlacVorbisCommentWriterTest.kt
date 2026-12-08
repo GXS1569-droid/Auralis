@@ -66,16 +66,38 @@ class FlacVorbisCommentWriterTest {
         val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 1, 2, 3)
         val output = ByteArrayOutputStream()
         FlacVorbisCommentWriter.writeTaggedCopy(
-            ByteArrayInputStream(flacFile(listOf(0 to ByteArray(34)), byteArrayOf(7, 8))),
+            ByteArrayInputStream(flacFile(listOf(0 to ByteArray(34), 6 to byteArrayOf(5, 4, 3)), byteArrayOf(7, 8))),
             output, "Title", "Artist", "Album", jpeg, "image/jpeg"
         )
         val parsed = parseFlac(output.toByteArray())
-        val picture = parsed.first { it.first == 6 }.second
+        assertEquals(2, parsed.count { it.first == 6 })
+        assertArrayEquals(byteArrayOf(5, 4, 3), parsed.first { it.first == 6 }.second)
+        val picture = parsed.last { it.first == 6 }.second
         assertEquals(3, readBigEndianInt(picture, 0))
         val mimeLength = readBigEndianInt(picture, 4)
         assertEquals("image/jpeg", String(picture, 8, mimeLength, StandardCharsets.UTF_8))
         assertArrayEquals(jpeg, picture.copyOfRange(picture.size - jpeg.size, picture.size))
         assertArrayEquals(byteArrayOf(7, 8), parsed.second)
+    }
+
+    @Test
+    fun rejectsPictureBlockThatExceedsFlacTwentyFourBitLengthBeforeWriting() {
+        val jpeg = ByteArray(16 * 1024 * 1024).also {
+            it[0] = 0xFF.toByte()
+            it[1] = 0xD8.toByte()
+            it[2] = 0xFF.toByte()
+        }
+        val output = ByteArrayOutputStream()
+        try {
+            FlacVorbisCommentWriter.writeTaggedCopy(
+                ByteArrayInputStream(flacFile(listOf(0 to ByteArray(34)), byteArrayOf(1))),
+                output, "Title", "Artist", "Album", jpeg, "image/jpeg"
+            )
+            throw AssertionError("Expected oversized FLAC picture block to be rejected")
+        } catch (error: IllegalArgumentException) {
+            assertTrue(error.message.orEmpty().contains("24-bit"))
+        }
+        assertEquals(0, output.size())
     }
 
     @Test
