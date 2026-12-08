@@ -148,10 +148,19 @@ internal object LibraryLogic {
         return "album:key:$encoded"
     }
 
-    fun matchesLibraryQuery(query: String, title: String?, artist: String?, album: String?): Boolean {
+    fun matchesLibraryQuery(
+        query: String,
+        title: String?,
+        artist: String?,
+        album: String?,
+        folder: String? = null,
+        genre: String? = null
+    ): Boolean {
         val normalized = query.trim()
-        if (normalized.isEmpty() || normalized.length > 256) return false
-        return listOfNotNull(title, artist, album).any { it.contains(normalized, ignoreCase = true) }
+        if (normalized.isEmpty()) return true
+        if (normalized.length > 256) return false
+        return listOfNotNull(title, artist, album, folder, genre)
+            .any { it.contains(normalized, ignoreCase = true) }
     }
 
     fun isSafeBrowserIdentifier(value: String, maximumLength: Int = 8_192): Boolean =
