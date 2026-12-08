@@ -258,7 +258,9 @@ class MainActivity : ComponentActivity() {
         override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { shuffleEnabled = shuffleModeEnabled }
         override fun onRepeatModeChanged(repeatModeValue: Int) { repeatMode = repeatModeValue }
-        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) { playbackSpeed = playbackParameters.speed }
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            playbackSpeed = LibraryLogic.finiteClamped(playbackParameters.speed, 0.75f, 2f, 1f)
+        }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val track = mediaItem?.mediaId?.toLongOrNull()?.let { id -> tracks.firstOrNull { it.id == id } }
             currentTrack = track
