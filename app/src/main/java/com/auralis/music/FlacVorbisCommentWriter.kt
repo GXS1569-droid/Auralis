@@ -146,12 +146,32 @@ internal object FlacVorbisCommentWriter {
     }
 
     private fun isFrontCoverPicture(data: ByteArray): Boolean {
-        if (data.size < 4) return false
-        val pictureType = ((data[0].toInt() and 0xFF) shl 24) or
-            ((data[1].toInt() and 0xFF) shl 16) or
-            ((data[2].toInt() and 0xFF) shl 8) or
-            (data[3].toInt() and 0xFF)
-        return pictureType == 3
+        // Only replace a structurally valid PICTURE block. Preserve malformed or
+        // partially understood metadata instead of silently deleting user data.
+        if (data.size < 32) return false
+        var offset = 0
+        fun readLength(): Long {
+            if (offset > data.size - 4) return -1L
+            val value = ((data[offset].toLong() and 0xFF) shl 24) or
+                ((data[offset + 1].toLong() and 0xFF) shl 16) or
+                ((data[offset + 2].toLong() and 0xFF) shl 8) or
+                (data[offset + 3].toLong() and 0xFF)
+            offset += 4
+            return value
+        }
+        val pictureType = readLength()
+        if (pictureType != 3L) return false
+        val mimeLength = readLength()
+        if (mimeLength < 0L || mimeLength > data.size - offset) return false
+        offset += mimeLength.toInt()
+        val descriptionLength = readLength()
+        if (descriptionLength < 0L || descriptionLength > data.size - offset) return false
+        offset += descriptionLength.toInt()
+        // Width, height, color depth, indexed-color count and image-data length.
+        repeat(4) { if (readLength() < 0L) return false }
+        val imageLength = readLength()
+        if (imageLength < 0L || imageLength != (data.size - offset).toLong()) return false
+        return true
     }
 
     private fun writeBigEndianInt(output: OutputStream, value: Int) {
