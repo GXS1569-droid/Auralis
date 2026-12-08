@@ -1,0 +1,123 @@
+package com.auralis.music
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.nio.charset.StandardCharsets
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FlacVorbisCommentWriterTest {
+    @Test
+    fun writesVorbisCommentsAndPreservesStreamInfoAndAudioFrames() {
+        val streamInfo = ByteArray(34) { it.toByte() }
+        val audio = byteArrayOf(0xFF.toByte(), 0xF8.toByte(), 1, 2, 3, 4)
+        val source = flacFile(listOf(0 to streamInfo), audio)
+        val output = ByteArrayOutputStream()
+
+        FlacVorbisCommentWriter.writeTaggedCopy(
+            ByteArrayInputStream(source), output, "AURALIS title", "Artist", "Album"
+        )
+
+        val parsed = parseFlac(output.toByteArray())
+        assertArrayEquals(streamInfo, parsed.first { it.first == 0 }.second)
+        val comments = String(parsed.first { it.first == 4 }.second, StandardCharsets.UTF_8)
+        assertTrue(comments.contains("TITLE=AURALIS title"))
+        assertTrue(comments.contains("ARTIST=Artist"))
+        assertTrue(comments.contains("ALBUM=Album"))
+        assertArrayEquals(audio, parsed.second)
+    }
+
+    @Test
+    fun preservesPictureAndOtherMetadataBlocks() {
+        val streamInfo = ByteArray(34)
+        val picture = byteArrayOf(1, 2, 3, 4, 5)
+        val cueSheet = byteArrayOf(9, 8, 7)
+        val output = ByteArrayOutputStream()
+
+        FlacVorbisCommentWriter.writeTaggedCopy(
+            ByteArrayInputStream(flacFile(listOf(0 to streamInfo, 6 to picture, 5 to cueSheet), byteArrayOf(11, 12))),
+            output, "Title", "Artist", "Album"
+        )
+
+        val parsed = parseFlac(output.toByteArray())
+        assertArrayEquals(picture, parsed.first { it.first == 6 }.second)
+        assertArrayEquals(cueSheet, parsed.first { it.first == 5 }.second)
+        assertArrayEquals(byteArrayOf(11, 12), parsed.second)
+    }
+
+    @Test
+    fun replacesExistingVorbisCommentsWithoutDuplicatingBlock() {
+        val oldComments = byteArrayOf(1, 0, 0, 0, 'x'.code.toByte(), 0, 0, 0, 0)
+        val output = ByteArrayOutputStream()
+        FlacVorbisCommentWriter.writeTaggedCopy(
+            ByteArrayInputStream(flacFile(listOf(0 to ByteArray(34), 4 to oldComments), byteArrayOf(7))),
+            output, "New", "Artist", "Album"
+        )
+        val parsed = parseFlac(output.toByteArray())
+        assertEquals(1, parsed.count { it.first == 4 })
+        assertTrue(String(parsed.first { it.first == 4 }.second, StandardCharsets.UTF_8).contains("TITLE=New"))
+        assertArrayEquals(byteArrayOf(7), parsed.second)
+    }
+
+    @Test
+    fun rejectsInvalidFlacBeforeWritingDestination() {
+        val output = ByteArrayOutputStream()
+        try {
+            FlacVorbisCommentWriter.writeTaggedCopy(
+                ByteArrayInputStream("not flac".toByteArray()), output, "Title", "Artist", "Album"
+            )
+            throw AssertionError("Expected invalid FLAC input to be rejected")
+        } catch (error: IllegalArgumentException) {
+            assertTrue(error.message.orEmpty().contains("not a native FLAC"))
+        }
+        assertEquals(0, output.size())
+    }
+
+    @Test
+    fun rejectsOversizedMetadataBeforeConsumingSource() {
+        val source = ByteArrayInputStream(flacFile(listOf(0 to ByteArray(34)), byteArrayOf(1, 2)))
+        val output = ByteArrayOutputStream()
+        try {
+            FlacVorbisCommentWriter.writeTaggedCopy(
+                source, output, "T".repeat(16 * 1024 + 1), "Artist", "Album"
+            )
+            throw AssertionError("Expected oversized metadata to be rejected")
+        } catch (error: IllegalArgumentException) {
+            assertTrue(error.message.orEmpty().contains("16,384"))
+        }
+        assertEquals(0, output.size())
+        assertTrue(source.available() > 0)
+    }
+
+    private fun flacFile(blocks: List<Pair<Int, ByteArray>>, audio: ByteArray): ByteArray {
+        val output = ByteArrayOutputStream()
+        output.write(byteArrayOf(0x66, 0x4C, 0x61, 0x43))
+        blocks.forEachIndexed { index, (type, data) ->
+            output.write((if (index == blocks.lastIndex) 0x80 else 0) or type)
+            output.write((data.size ushr 16) and 0xFF)
+            output.write((data.size ushr 8) and 0xFF)
+            output.write(data.size and 0xFF)
+            output.write(data)
+        }
+        output.write(audio)
+        return output.toByteArray()
+    }
+
+    private fun parseFlac(bytes: ByteArray): Pair<List<Pair<Int, ByteArray>>, ByteArray> {
+        var offset = 4
+        val blocks = mutableListOf<Pair<Int, ByteArray>>()
+        var last: Boolean
+        do {
+            val header = bytes[offset++].toInt() and 0xFF
+            last = (header and 0x80) != 0
+            val type = header and 0x7F
+            val length = ((bytes[offset++].toInt() and 0xFF) shl 16) or
+                ((bytes[offset++].toInt() and 0xFF) shl 8) or (bytes[offset++].toInt() and 0xFF)
+            blocks += type to bytes.copyOfRange(offset, offset + length)
+            offset += length
+        } while (!last)
+        return blocks to bytes.copyOfRange(offset, bytes.size)
+    }
+}
