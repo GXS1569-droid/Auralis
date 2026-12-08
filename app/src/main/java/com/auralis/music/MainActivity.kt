@@ -308,9 +308,11 @@ class MainActivity : ComponentActivity() {
         homeCardOrder = preferences.getString("home_card_order", "artwork,recent")
             .orEmpty().split(",").filter { it in setOf("artwork", "recent") }
             .let { if (it.size == 2) it else listOf("artwork", "recent") }
-        tabOrder = preferences.getString("tab_order", "HOME,LIBRARY,PLAYER,EQUALIZER,AUDIO_LAB,CUSTOMIZE")
-            .orEmpty().split(",").filter { key -> AuralisTab.entries.any { it.name == key } }
-            .let { if (it.size == AuralisTab.entries.size) it else AuralisTab.entries.map { it.name } }
+        tabOrder = LibraryLogic.normalizedTabOrder(
+            preferences.getString("tab_order", "HOME,LIBRARY,PLAYER,EQUALIZER,AUDIO_LAB,CUSTOMIZE")
+                .orEmpty().split(","),
+            AuralisTab.entries.map { it.name }
+        )
         playlistNames = LibraryLogic.boundedPlaylistNames(
             preferences.getStringSet("playlist_names", emptySet()) ?: emptySet()
         )
