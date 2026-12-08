@@ -663,9 +663,9 @@ class MusicPlaybackService : MediaLibraryService() {
                     val defaultTitle = cursor.getString(titleColumn)?.takeIf(String::isNotBlank) ?: "Unknown title"
                     val defaultArtist = cursor.getString(artistColumn)?.takeUnless { it.isNullOrBlank() || it == "<unknown>" } ?: "Unknown artist"
                     val defaultAlbum = cursor.getString(albumColumn)?.takeIf(String::isNotBlank) ?: "Unknown album"
-                    val title = preferences.getString("track_title_$id", defaultTitle) ?: defaultTitle
-                    val artist = preferences.getString("track_artist_$id", defaultArtist) ?: defaultArtist
-                    val album = preferences.getString("track_album_$id", defaultAlbum) ?: defaultAlbum
+                    val title = LibraryLogic.boundedTrackMetadata(preferences.getString("track_title_$id", defaultTitle), defaultTitle, 160)
+                    val artist = LibraryLogic.boundedTrackMetadata(preferences.getString("track_artist_$id", defaultArtist), defaultArtist, 120)
+                    val album = LibraryLogic.boundedTrackMetadata(preferences.getString("track_album_$id", defaultAlbum), defaultAlbum, 120)
                     val artwork = preferences.getString("track_artwork_$id", null)?.let(Uri::parse)
                     val rawFolder = cursor.getString(folderColumn).orEmpty()
                     val folder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) rawFolder
