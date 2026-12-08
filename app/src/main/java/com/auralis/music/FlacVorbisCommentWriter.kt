@@ -78,6 +78,9 @@ internal object FlacVorbisCommentWriter {
         val commentBlock = buildCommentBlock(comments)
         if (pictureBlock != null) blocks += 6 to pictureBlock
         blocks += 4 to commentBlock
+        require(blocks.all { it.second.size <= 0xFFFFFF }) {
+            "A generated FLAC metadata block exceeds the 24-bit block-size limit."
+        }
         require(blocks.sumOf { it.second.size.toLong() } <= MAX_METADATA_BYTES) {
             "Generated FLAC metadata exceeds the 64 MB safety limit."
         }
