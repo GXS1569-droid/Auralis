@@ -1465,9 +1465,9 @@ private fun LibraryScreen(
     val activePlaylist = selectedPlaylist.takeIf { it.isNotBlank() && it != "__favorites__" && it != "__recent__" && it != "__most_played__" }
     val normalizedQuery = query.trim()
     val matchingTracks = tracks.mapIndexed { index, track -> index to track }.filter { (_, track) ->
-        LibraryLogic.matchesLibraryQuery(
+        (normalizedQuery.isEmpty() || LibraryLogic.matchesLibraryQuery(
             normalizedQuery, track.title, track.artist, track.album, track.folder, track.genre
-        ) &&
+        )) &&
             when (selectedPlaylist) {
                 "__favorites__" -> track.id.toString() in favoriteTrackIds
                 "__recent__" -> track.id.toString() in recentTrackIds
