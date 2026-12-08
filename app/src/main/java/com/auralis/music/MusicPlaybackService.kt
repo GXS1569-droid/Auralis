@@ -287,14 +287,16 @@ class MusicPlaybackService : MediaLibraryService() {
                         parentId == PLAYLISTS_ID -> {
                             val names = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
                                 .getStringSet("playlist_names", emptySet()) ?: emptySet()
-                            LibraryLogic.boundedPreferenceStrings(names, maximumItems = 500, maximumItemLength = 80)
-                                .sortedWith(String.CASE_INSENSITIVE_ORDER)
+                            LibraryLogic.boundedPlaylistNames(names, maximumItems = 500)
                                 .map { name -> browsableItem(playlistMediaId(name), name) }
                         }
                         parentId.startsWith(PLAYLIST_PREFIX) -> {
-                            val name = decodePlaylistMediaId(parentId)
-                            val ids = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
-                                .getStringSet("playlist_$name", emptySet()) ?: emptySet()
+                            val requestedName = decodePlaylistMediaId(parentId)
+                            val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
+                            val names = preferences.getStringSet("playlist_names", emptySet()) ?: emptySet()
+                            val name = LibraryLogic.canonicalPlaylistName(requestedName, names)
+                                ?: throw IllegalArgumentException("Playlist no longer exists.")
+                            val ids = preferences.getStringSet("playlist_$name", emptySet()) ?: emptySet()
                             val boundedIds = LibraryLogic.boundedPreferenceStrings(ids)
                             songs.filter { it.mediaId in boundedIds }
                         }
@@ -421,7 +423,7 @@ class MusicPlaybackService : MediaLibraryService() {
                                     val name = decodePlaylistMediaId(mediaId)
                                     val names = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
                                         .getStringSet("playlist_names", emptySet()) ?: emptySet()
-                                    name.takeIf { it in LibraryLogic.boundedPlaylistNames(names) }
+                                    LibraryLogic.canonicalPlaylistName(name, names)
                                         ?.let { browsableItem(mediaId, it) }
                                 }
                                 else -> songs.firstOrNull { it.mediaId == mediaId }
