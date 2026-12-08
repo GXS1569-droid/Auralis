@@ -203,7 +203,7 @@ class MusicPlaybackService : MediaLibraryService() {
                 refreshWidget()
                 return
             }
-            val title = item.mediaMetadata.title?.toString()?.takeIf(String::isNotBlank) ?: "Unknown track"
+            val title = LibraryLogic.boundedWidgetTrackTitle(item.mediaMetadata.title?.toString())
             persistPlaybackState(resetPosition = true)
             val preferences = getSharedPreferences("auralis_preferences", MODE_PRIVATE)
             val playCountKey = "track_play_count_${item.mediaId}"
