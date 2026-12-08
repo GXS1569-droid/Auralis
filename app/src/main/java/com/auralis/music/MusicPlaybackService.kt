@@ -243,7 +243,10 @@ class MusicPlaybackService : MediaLibraryService() {
             val resultFuture = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
             submitLibraryTask(resultFuture) {
                 try {
-                    require(LibraryLogic.isSafeBrowserIdentifier(parentId)) { "Browser parent identifier is invalid." }
+                    if (!LibraryLogic.isSafeBrowserIdentifier(parentId)) {
+                        resultFuture.set(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
+                        return@submitLibraryTask
+                    }
                     // The root contains only fixed category entries; defer MediaStore scanning
                     // until a child branch actually needs track metadata.
                     val songs by lazy(LazyThreadSafetyMode.NONE) { queryLibraryItems() }
@@ -333,7 +336,9 @@ class MusicPlaybackService : MediaLibraryService() {
                     val pageItems = if (start < end) children.subList(start, end) else emptyList()
                     resultFuture.set(LibraryResult.ofItemList(ImmutableList.copyOf(pageItems), params))
                 } catch (_: Exception) {
-                    resultFuture.set(LibraryResult.ofItemList(ImmutableList.of(), params))
+                    // Do not report a failed library query as a successful empty category:
+                    // compatible browsers can distinguish a transient lookup failure.
+                    resultFuture.set(LibraryResult.ofError(SessionError.ERROR_UNKNOWN))
                 }
             }
             return resultFuture
