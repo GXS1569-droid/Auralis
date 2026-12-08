@@ -215,6 +215,11 @@ internal object LibraryLogic {
         return bounded.toList()
     }
 
+    fun canonicalPlaylistName(requestedName: String, storedNames: Set<String>): String? {
+        if (requestedName.isBlank() || requestedName.length > 80) return null
+        return boundedPlaylistNames(storedNames).firstOrNull { it.equals(requestedName, ignoreCase = true) }
+    }
+
     fun boundedPlaylistNames(values: Set<String>, maximumItems: Int = 100, maximumNameLength: Int = 80): List<String> {
         if (maximumItems <= 0 || maximumNameLength <= 0) return emptyList()
         // The lowercase key gives case-insensitive uniqueness. Keep the smallest
