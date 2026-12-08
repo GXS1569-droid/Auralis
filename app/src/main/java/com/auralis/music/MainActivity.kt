@@ -94,35 +94,40 @@ class MainActivity : ComponentActivity() {
     private var pendingPlaybackQueueIds: LongArray? = null
     private var pendingArtworkTrackId by mutableStateOf<Long?>(null)
     private var pendingMp3Export: Mp3ExportRequest? = null
-    private val mp3ExportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("audio/mpeg")) { destination ->
+    private val taggedAudioExportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("audio/*")) { destination ->
         val request = pendingMp3Export
         pendingMp3Export = null
         if (destination != null && request != null) {
             try {
-                val mimeType = contentResolver.getType(request.track.uri)
-                val looksLikeMp3 = request.track.uri.toString().substringBefore('?').endsWith(".mp3", true)
-                if (mimeType != "audio/mpeg" && !looksLikeMp3) {
-                    libraryMessage = "Embedded tag export currently supports MP3 audio files only."
-                } else {
-                    val artworkBytes = request.track.artworkUri?.let(::readArtworkBytes)
-                    val artworkMimeType = request.track.artworkUri?.let(contentResolver::getType)
-                    val source = contentResolver.openInputStream(request.track.uri)
-                        ?: throw IllegalStateException("The source audio file could not be opened.")
-                    source.use { input ->
-                        // Keep the source stream scoped even if creating the destination fails.
-                        val output = contentResolver.openOutputStream(destination, "w")
-                            ?: throw IllegalStateException("The destination file could not be created.")
-                        output.use { stream ->
+                val mimeType = contentResolver.getType(request.track.uri)?.lowercase().orEmpty()
+                val sourceName = request.track.uri.lastPathSegment.orEmpty().substringBefore('?').lowercase()
+                val isFlac = mimeType in setOf("audio/flac", "audio/x-flac") || sourceName.endsWith(".flac")
+                val isMp3 = mimeType == "audio/mpeg" || sourceName.endsWith(".mp3")
+                require(isFlac || isMp3) { "Embedded tag export supports MP3 and native FLAC files." }
+                require(!isFlac || request.track.artworkUri == null) {
+                    "FLAC export preserves existing picture blocks but does not add selected artwork."
+                }
+                val artworkBytes = if (isMp3) request.track.artworkUri?.let(::readArtworkBytes) else null
+                val artworkMimeType = if (isMp3) request.track.artworkUri?.let(contentResolver::getType) else null
+                val source = contentResolver.openInputStream(request.track.uri)
+                    ?: throw IllegalStateException("The source audio file could not be opened.")
+                source.use { input ->
+                    val output = contentResolver.openOutputStream(destination, "w")
+                        ?: throw IllegalStateException("The destination file could not be created.")
+                    output.use { stream ->
+                        if (isFlac) {
+                            FlacVorbisCommentWriter.writeTaggedCopy(input, stream, request.title, request.artist, request.album)
+                        } else {
                             Mp3Id3TagWriter.writeTaggedCopy(
                                 input, stream, request.title, request.artist, request.album,
                                 artworkBytes, artworkMimeType
                             )
                         }
                     }
-                    libraryMessage = "Tagged MP3 copy exported. Your original file was not changed."
                 }
+                libraryMessage = "Tagged ${if (isFlac) "FLAC" else "MP3"} copy exported. Your original file was not changed."
             } catch (error: Exception) {
-                libraryMessage = "MP3 tag export failed: ${error.message ?: "file access was denied"}"
+                libraryMessage = "Audio tag export failed: ${error.message ?: "file access was denied"}"
             }
         }
     }
@@ -456,16 +461,22 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun exportMp3Copy(track: LocalTrack, title: String, artist: String, album: String) {
-        val mimeType = contentResolver.getType(track.uri)
-        val looksLikeMp3 = track.uri.toString().substringBefore('?').endsWith(".mp3", true)
-        if (mimeType != "audio/mpeg" && !looksLikeMp3) {
-            libraryMessage = "Embedded tag export currently supports MP3 audio files only."
+        val mimeType = contentResolver.getType(track.uri)?.lowercase().orEmpty()
+        val sourceName = track.uri.lastPathSegment.orEmpty().substringBefore('?').lowercase()
+        val isFlac = mimeType in setOf("audio/flac", "audio/x-flac") || sourceName.endsWith(".flac")
+        val isMp3 = mimeType == "audio/mpeg" || sourceName.endsWith(".mp3")
+        if (!isFlac && !isMp3) {
+            libraryMessage = "Embedded tag export supports MP3 and native FLAC files."
+            return
+        }
+        if (isFlac && track.artworkUri != null) {
+            libraryMessage = "FLAC export preserves existing picture blocks but does not add selected artwork yet."
             return
         }
         pendingMp3Export = Mp3ExportRequest(track, title.trim(), artist.trim(), album.trim())
         val safeName = title.trim().ifBlank { track.title }
             .replace(Regex("[\\\\/:*?\"<>|]"), "_").take(80).ifBlank { "AURALIS track" }
-        mp3ExportLauncher.launch("$safeName.mp3")
+        taggedAudioExportLauncher.launch("$safeName.${if (isFlac) "flac" else "mp3"}")
     }
 
     private fun connectPlaybackService() {
@@ -1543,7 +1554,7 @@ private fun LibraryScreen(
                 title = { Text("Edit track details") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Save changes for AURALIS, or export a new MP3 with embedded ID3 tags. The source file is never overwritten.",
+                        Text("Save changes for AURALIS, or export a new MP3/FLAC copy with embedded metadata. The source file is never overwritten.",
                             color = Color(0xFF9DA9C2), fontSize = 11.sp)
                         OutlinedTextField(value = editTitle, onValueChange = { editTitle = it }, label = { Text("Title") }, singleLine = true)
                         OutlinedTextField(value = editArtist, onValueChange = { editArtist = it }, label = { Text("Artist") }, singleLine = true)
@@ -1555,7 +1566,7 @@ private fun LibraryScreen(
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("EXPORT TAGGED MP3 COPY") }
+                        ) { Text("EXPORT TAGGED AUDIO COPY") }
                     }
                 },
                 confirmButton = {
