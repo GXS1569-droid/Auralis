@@ -157,8 +157,7 @@ internal object LibraryLogic {
         genre: String? = null
     ): Boolean {
         val normalized = query.trim()
-        if (normalized.isEmpty()) return true
-        if (normalized.length > 256) return false
+        if (normalized.isEmpty() || normalized.length > 256) return false
         return listOfNotNull(title, artist, album, folder, genre)
             .any { it.contains(normalized, ignoreCase = true) }
     }
