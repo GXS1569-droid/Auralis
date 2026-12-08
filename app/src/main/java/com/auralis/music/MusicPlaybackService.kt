@@ -488,8 +488,9 @@ class MusicPlaybackService : MediaLibraryService() {
                         else libraryItems.firstOrNull { it.mediaId == requested.mediaId }
                     }
                     resultFuture.set(resolvedItems)
-                } catch (_: Exception) {
-                    resultFuture.set(emptyList())
+                } catch (error: Exception) {
+                    // Do not turn a failed local-library lookup into a successful empty queue.
+                    resultFuture.setException(error)
                 }
             }
             return resultFuture
