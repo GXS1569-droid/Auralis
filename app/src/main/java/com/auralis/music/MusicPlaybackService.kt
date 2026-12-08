@@ -169,6 +169,13 @@ class MusicPlaybackService : MediaLibraryService() {
             getSharedPreferences("auralis_preferences", MODE_PRIVATE).edit()
                 .putFloat("playback_speed", safeSpeed).apply()
         }
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_ENDED) {
+                // A completed queue should resume from the final track's beginning, not its ended position.
+                persistPlaybackState(resetPosition = true)
+            }
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             persistPlaybackState()
             getSharedPreferences("auralis_preferences", MODE_PRIVATE).edit().putBoolean("widget_is_playing", isPlaying).apply()
