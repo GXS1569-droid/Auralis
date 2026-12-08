@@ -300,6 +300,14 @@ class LibraryLogicTest {
         assertEquals(emptyList<String>(), LibraryLogic.playlistQueue(listOf("a", "b"), emptySet()))
     }
     @Test
+    fun boundsLyricsTextBeforeParsing() {
+        val oversized = "a".repeat(LibraryLogic.MAX_LYRICS_CHARACTERS + 100)
+        assertEquals(LibraryLogic.MAX_LYRICS_CHARACTERS, LibraryLogic.boundedLyricsText(oversized).length)
+        assertEquals("short lyrics", LibraryLogic.boundedLyricsText("short lyrics"))
+        assertEquals(emptyList<TimedLyricLine>(), LibraryLogic.parseTimedLyrics(oversized))
+    }
+
+    @Test
     fun parsesTimestampedLyricsAndSortsByTime() {
         assertEquals(
             listOf(TimedLyricLine(12_340L, "First"), TimedLyricLine(25_670L, "Second")),
