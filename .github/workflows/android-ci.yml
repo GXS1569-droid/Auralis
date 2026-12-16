@@ -38,12 +38,12 @@ jobs:
 
       - name: Install required Android SDK packages
         run: |
-          sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+          sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
 
-      - name: Set up Gradle 9.9.3
+      - name: Set up Gradle 9.6.0
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: "9.9.3"
+          gradle-version: "9.6.0"
 
       - name: Build debug APK and run unit tests
         run: |
