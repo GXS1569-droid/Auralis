@@ -1,6 +1,8 @@
 package com.auralis.music.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
@@ -10,15 +12,25 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.auralis.music.data.library.AudioPermission
+import com.auralis.music.data.library.MediaStoreAudioRepository
+import com.auralis.music.data.library.MusicLibraryController
 import com.auralis.music.ui.components.AuralisBackdrop
 import com.auralis.music.ui.components.AuralisBottomBar
 import com.auralis.music.ui.navigation.AuralisBackStack
@@ -42,6 +54,46 @@ private val BackStackSaver = listSaver<List<AuralisDestination>, String>(
 
 @Composable
 fun AuralisApp() {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    val libraryController = remember(context.applicationContext) {
+        MusicLibraryController(
+            repository = MediaStoreAudioRepository(context.applicationContext),
+            initialPermissionGranted = AudioPermission.isGranted(context.applicationContext)
+        )
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        libraryController.onPermissionResult(
+            granted = granted,
+            canShowRationale = AudioPermission.shouldShowRationale(context)
+        )
+    }
+
+    DisposableEffect(lifecycleOwner, libraryController) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                libraryController.syncPermissionState(
+                    isGranted = AudioPermission.isGranted(context.applicationContext)
+                )
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            libraryController.dispose()
+        }
+    }
+
+    LaunchedEffect(libraryController) {
+        libraryController.syncPermissionState(
+            isGranted = AudioPermission.isGranted(context.applicationContext)
+        )
+    }
+
     var backStack by rememberSaveable(stateSaver = BackStackSaver) {
         mutableStateOf(AuralisBackStack.initial())
     }
@@ -56,6 +108,7 @@ fun AuralisApp() {
     val selectedLibraryCategory = LibraryCategory.entries
         .firstOrNull { it.name == selectedLibraryCategoryName }
         ?: LibraryCategory.Songs
+    val libraryState by libraryController.uiState
 
     fun navigateTo(destination: AuralisDestination) {
         backStack = AuralisBackStack.navigateTo(backStack, destination)
@@ -101,7 +154,15 @@ fun AuralisApp() {
                             selectedCategory = selectedLibraryCategory,
                             onSelectCategory = { category ->
                                 selectedLibraryCategoryName = category.name
-                            }
+                            },
+                            libraryState = libraryState,
+                            onRequestPermission = {
+                                permissionLauncher.launch(AudioPermission.requiredPermission())
+                            },
+                            onOpenAppSettings = {
+                                AudioPermission.openAppSettings(context)
+                            },
+                            onRefresh = libraryController::refresh
                         )
                         AuralisDestination.Player -> PlayerScreen()
                         AuralisDestination.Equalizer -> EqualizerScreen(
