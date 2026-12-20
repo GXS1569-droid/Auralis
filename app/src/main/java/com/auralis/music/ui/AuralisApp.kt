@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.auralis.music.data.library.AudioPermission
 import com.auralis.music.data.library.MediaStoreAudioRepository
 import com.auralis.music.data.library.MusicLibraryController
+import com.auralis.music.playback.AuralisPlaybackClient
 import com.auralis.music.ui.components.AuralisBackdrop
 import com.auralis.music.ui.components.AuralisBottomBar
 import com.auralis.music.ui.navigation.AuralisBackStack
@@ -63,6 +64,9 @@ fun AuralisApp() {
             initialPermissionGranted = AudioPermission.isGranted(context.applicationContext)
         )
     }
+    val playbackClient = remember(context.applicationContext) {
+        AuralisPlaybackClient(context.applicationContext)
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -73,18 +77,23 @@ fun AuralisApp() {
         )
     }
 
-    DisposableEffect(lifecycleOwner, libraryController) {
+    DisposableEffect(lifecycleOwner, libraryController, playbackClient) {
+        playbackClient.connect()
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                libraryController.syncPermissionState(
+            when (event) {
+                Lifecycle.Event.ON_START -> playbackClient.onForeground()
+                Lifecycle.Event.ON_RESUME -> libraryController.syncPermissionState(
                     isGranted = AudioPermission.isGranted(context.applicationContext)
                 )
+                Lifecycle.Event.ON_STOP -> playbackClient.onBackground()
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             libraryController.dispose()
+            playbackClient.disconnect()
         }
     }
 
@@ -109,6 +118,7 @@ fun AuralisApp() {
         .firstOrNull { it.name == selectedLibraryCategoryName }
         ?: LibraryCategory.Songs
     val libraryState by libraryController.uiState
+    val playbackState by playbackClient.uiState
 
     fun navigateTo(destination: AuralisDestination) {
         backStack = AuralisBackStack.navigateTo(backStack, destination)
@@ -156,15 +166,35 @@ fun AuralisApp() {
                                 selectedLibraryCategoryName = category.name
                             },
                             libraryState = libraryState,
+                            currentTrackId = playbackState.currentTrack?.id,
+                            onTrackClick = { queueTracks, track ->
+                                playbackClient.playTracks(queueTracks, track.id)
+                                navigateTo(AuralisDestination.Player)
+                            },
                             onRequestPermission = {
                                 permissionLauncher.launch(AudioPermission.requiredPermission())
                             },
                             onOpenAppSettings = {
                                 AudioPermission.openAppSettings(context)
                             },
-                            onRefresh = libraryController::refresh
+                            onRefresh = {
+                                libraryController.refresh(
+                                    isPermissionGranted = AudioPermission.isGranted(context.applicationContext)
+                                )
+                            }
                         )
-                        AuralisDestination.Player -> PlayerScreen()
+                        AuralisDestination.Player -> PlayerScreen(
+                            playbackState = playbackState,
+                            onTogglePlayPause = playbackClient::togglePlayPause,
+                            onSkipPrevious = playbackClient::skipToPrevious,
+                            onSkipNext = playbackClient::skipToNext,
+                            onSeekTo = playbackClient::seekTo,
+                            onToggleShuffle = playbackClient::toggleShuffle,
+                            onCycleRepeat = playbackClient::cycleRepeatMode,
+                            onSelectQueueIndex = playbackClient::skipToQueueIndex,
+                            onDismissError = playbackClient::clearError,
+                            onOpenLibrary = { navigateTo(AuralisDestination.Library) }
+                        )
                         AuralisDestination.Equalizer -> EqualizerScreen(
                             selectedPreset = selectedEqPreset,
                             onSelectPreset = { preset -> selectedEqPreset = preset }

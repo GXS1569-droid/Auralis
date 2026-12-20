@@ -3,6 +3,9 @@ package com.auralis.music.ui.screens
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,15 +17,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,20 +41,56 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.auralis.music.data.library.AudioMetadataMapper
+import com.auralis.music.playback.PlaybackQueueLogic
+import com.auralis.music.playback.PlaybackStatus
+import com.auralis.music.playback.PlaybackUiState
+import com.auralis.music.playback.RepeatModeOption
 import com.auralis.music.ui.components.AuralisGlassPanel
 import com.auralis.music.ui.components.AuralisIcons
 import com.auralis.music.ui.components.AuralisScreenHeader
+import com.auralis.music.ui.components.AuralisSectionHeader
 import com.auralis.music.ui.theme.AuralisColors
 
 @Composable
 fun PlayerScreen(
+    playbackState: PlaybackUiState,
+    onTogglePlayPause: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onSkipNext: () -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onSelectQueueIndex: (Int) -> Unit,
+    onDismissError: () -> Unit,
+    onOpenLibrary: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val currentTrack = playbackState.currentTrack
+    var isDraggingSeek by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableStateOf(0f) }
+
+    val displayedFraction = if (isDraggingSeek) dragFraction else playbackState.progressFraction
+    val displayedPositionMs = if (isDraggingSeek) {
+        (dragFraction * playbackState.durationMs).toLong()
+    } else {
+        playbackState.positionMs
+    }
+
+    val subtitle = when {
+        currentTrack != null && playbackState.queue.size > 1 ->
+            "Track ${playbackState.currentIndex + 1} of ${playbackState.queue.size}"
+        currentTrack != null -> currentTrack.album
+        else -> "No active media session"
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -54,10 +100,10 @@ fun PlayerScreen(
     ) {
         AuralisScreenHeader(
             title = "Player",
-            subtitle = "Standby — no active media session"
+            subtitle = subtitle
         )
 
-        Spacer(modifier = Modifier.height(28.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
         Box(
             modifier = Modifier
@@ -74,7 +120,11 @@ fun PlayerScreen(
                         )
                     )
                 )
-                .border(1.dp, AuralisColors.GlassBorder, RoundedCornerShape(28.dp)),
+                .border(
+                    width = 1.dp,
+                    color = if (playbackState.isPlaying) Color(0x5530D5FF) else AuralisColors.GlassBorder,
+                    shape = RoundedCornerShape(28.dp)
+                ),
             contentAlignment = Alignment.Center
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -106,26 +156,38 @@ fun PlayerScreen(
                         .border(1.dp, AuralisColors.GlassBorder, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = AuralisIcons.MusicNote,
-                        contentDescription = "Album artwork placeholder",
-                        tint = AuralisColors.Cyan,
-                        modifier = Modifier.size(32.dp)
-                    )
+                    if (playbackState.status == PlaybackStatus.Buffering) {
+                        CircularProgressIndicator(
+                            color = AuralisColors.Cyan,
+                            trackColor = AuralisColors.GlassBorder,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = AuralisIcons.MusicNote,
+                            contentDescription = "Album artwork placeholder",
+                            tint = if (currentTrack != null) AuralisColors.Cyan else AuralisColors.TextMuted,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
-                    text = "Artwork placeholder",
+                    text = if (currentTrack != null) currentTrack.album else "Artwork placeholder",
                     style = MaterialTheme.typography.bodySmall,
-                    color = AuralisColors.TextMuted
+                    color = AuralisColors.TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 24.dp)
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(28.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
         Text(
-            text = "Nothing playing",
+            text = currentTrack?.title ?: "Nothing playing",
             style = MaterialTheme.typography.headlineSmall,
             color = AuralisColors.TextPrimary,
             maxLines = 1,
@@ -134,7 +196,7 @@ fun PlayerScreen(
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "No track or artist selected",
+            text = currentTrack?.artist ?: "Select a track from your library",
             style = MaterialTheme.typography.bodyMedium,
             color = AuralisColors.TextSecondary,
             maxLines = 1,
@@ -142,16 +204,84 @@ fun PlayerScreen(
             textAlign = TextAlign.Center
         )
 
-        Spacer(modifier = Modifier.height(28.dp))
+        if (playbackState.errorMessage != null) {
+            Spacer(modifier = Modifier.height(16.dp))
+            AuralisGlassPanel(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 14.dp,
+                borderColor = Color(0x55FF7A7A),
+                backgroundColor = Color(0x22FF5A5A),
+                contentPadding = 12.dp
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = playbackState.errorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AuralisColors.TextPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "Dismiss",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = AuralisColors.Cyan,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onDismissError)
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
 
         Column(modifier = Modifier.fillMaxWidth()) {
+            val seekEnabled = currentTrack != null && playbackState.durationMs > 0L
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(18.dp)
-                    .semantics { contentDescription = "Playback progress placeholder at zero" }
+                    .height(28.dp)
+                    .semantics { contentDescription = "Playback seek bar" }
+                    .let { base ->
+                        if (!seekEnabled) {
+                            base
+                        } else {
+                            base
+                                .pointerInput(playbackState.durationMs) {
+                                    detectTapGestures { offset ->
+                                        val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                        onSeekTo((fraction * playbackState.durationMs).toLong())
+                                    }
+                                }
+                                .pointerInput(playbackState.durationMs) {
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { offset ->
+                                            isDraggingSeek = true
+                                            dragFraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                        },
+                                        onDragEnd = {
+                                            val target = (dragFraction * playbackState.durationMs).toLong()
+                                            isDraggingSeek = false
+                                            onSeekTo(target)
+                                        },
+                                        onDragCancel = {
+                                            isDraggingSeek = false
+                                        },
+                                        onHorizontalDrag = { change, _ ->
+                                            change.consume()
+                                            dragFraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                        }
+                                    )
+                                }
+                        }
+                    }
             ) {
                 val centerY = size.height / 2f
+                val activeX = (displayedFraction * size.width).coerceIn(0f, size.width)
                 drawLine(
                     color = AuralisColors.GlassBorder,
                     start = Offset(0f, centerY),
@@ -159,10 +289,21 @@ fun PlayerScreen(
                     strokeWidth = 4.dp.toPx(),
                     cap = StrokeCap.Round
                 )
+                if (activeX > 0f) {
+                    drawLine(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(AuralisColors.Cyan, AuralisColors.Violet)
+                        ),
+                        start = Offset(0f, centerY),
+                        end = Offset(activeX, centerY),
+                        strokeWidth = 4.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
                 drawCircle(
-                    color = AuralisColors.TextMuted,
-                    radius = 6.dp.toPx(),
-                    center = Offset(6.dp.toPx(), centerY)
+                    color = if (seekEnabled) AuralisColors.TextPrimary else AuralisColors.TextMuted,
+                    radius = if (isDraggingSeek) 8.dp.toPx() else 6.dp.toPx(),
+                    center = Offset(activeX.coerceIn(6.dp.toPx(), size.width - 6.dp.toPx()), centerY)
                 )
             }
             Row(
@@ -170,86 +311,223 @@ fun PlayerScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "0:00",
+                    text = AudioMetadataMapper.formatDuration(displayedPositionMs),
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = AuralisColors.TextMuted
                 )
                 Text(
-                    text = "--:--",
+                    text = PlaybackQueueLogic.formatDurationOrPlaceholder(playbackState.durationMs),
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = AuralisColors.TextMuted
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(22.dp))
+        Spacer(modifier = Modifier.height(20.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            StandbyTransportIcon(AuralisIcons.Shuffle, "Shuffle unavailable")
-            StandbyTransportIcon(AuralisIcons.SkipPrevious, "Previous track unavailable")
+            TransportIconButton(
+                icon = AuralisIcons.Shuffle,
+                description = if (playbackState.shuffleEnabled) "Shuffle on" else "Shuffle off",
+                tint = if (playbackState.shuffleEnabled) AuralisColors.Cyan else AuralisColors.TextMuted,
+                enabled = playbackState.hasQueue,
+                onClick = onToggleShuffle
+            )
+            TransportIconButton(
+                icon = AuralisIcons.SkipPrevious,
+                description = "Previous track",
+                tint = if (playbackState.canSkipPrevious) AuralisColors.TextPrimary else AuralisColors.TextMuted,
+                enabled = playbackState.canSkipPrevious,
+                onClick = onSkipPrevious
+            )
             Box(
                 modifier = Modifier
                     .size(68.dp)
                     .clip(CircleShape)
                     .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                AuralisColors.Cyan.copy(alpha = 0.28f),
-                                AuralisColors.Violet.copy(alpha = 0.28f)
+                        if (playbackState.hasQueue) {
+                            Brush.linearGradient(
+                                colors = listOf(AuralisColors.Cyan, AuralisColors.Violet)
                             )
-                        )
+                        } else {
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    AuralisColors.Cyan.copy(alpha = 0.25f),
+                                    AuralisColors.Violet.copy(alpha = 0.25f)
+                                )
+                            )
+                        }
                     )
-                    .border(1.dp, AuralisColors.GlassBorder, CircleShape),
+                    .border(1.dp, AuralisColors.GlassBorder, CircleShape)
+                    .clickable(enabled = playbackState.hasQueue, onClick = onTogglePlayPause),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = AuralisIcons.Play,
-                    contentDescription = "Play control preview (inactive)",
-                    tint = AuralisColors.TextSecondary,
+                    imageVector = if (playbackState.isPlaying) AuralisIcons.Pause else AuralisIcons.Play,
+                    contentDescription = if (playbackState.isPlaying) "Pause" else "Play",
+                    tint = if (playbackState.hasQueue) Color(0xFF030712) else AuralisColors.TextSecondary,
                     modifier = Modifier.size(28.dp)
                 )
             }
-            StandbyTransportIcon(AuralisIcons.SkipNext, "Next track unavailable")
-            StandbyTransportIcon(AuralisIcons.Repeat, "Repeat unavailable")
+            TransportIconButton(
+                icon = AuralisIcons.SkipNext,
+                description = "Next track",
+                tint = if (playbackState.canSkipNext) AuralisColors.TextPrimary else AuralisColors.TextMuted,
+                enabled = playbackState.canSkipNext,
+                onClick = onSkipNext
+            )
+            TransportIconButton(
+                icon = AuralisIcons.Repeat,
+                description = when (playbackState.repeatMode) {
+                    RepeatModeOption.Off -> "Repeat off"
+                    RepeatModeOption.All -> "Repeat all"
+                    RepeatModeOption.One -> "Repeat one"
+                },
+                tint = when (playbackState.repeatMode) {
+                    RepeatModeOption.Off -> AuralisColors.TextMuted
+                    RepeatModeOption.All -> AuralisColors.Cyan
+                    RepeatModeOption.One -> AuralisColors.Violet
+                },
+                enabled = playbackState.hasQueue,
+                badgeText = if (playbackState.repeatMode == RepeatModeOption.One) "1" else null,
+                onClick = onCycleRepeat
+            )
         }
 
-        Spacer(modifier = Modifier.height(28.dp))
+        Spacer(modifier = Modifier.height(26.dp))
 
-        AuralisGlassPanel(
-            modifier = Modifier.fillMaxWidth(),
-            cornerRadius = 16.dp,
-            borderColor = AuralisColors.GlassBorderSubtle,
-            contentPadding = 14.dp
-        ) {
-            Text(
-                text = "Playback controls are preview-only until the AndroidX Media3 playback service is connected.",
-                style = MaterialTheme.typography.bodySmall,
-                color = AuralisColors.TextMuted,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
+        if (!playbackState.hasQueue) {
+            AuralisGlassPanel(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 18.dp,
+                borderColor = AuralisColors.GlassBorderSubtle,
+                onClick = onOpenLibrary,
+                contentPadding = 16.dp
+            ) {
+                Text(
+                    text = "Browse Library to start playback",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = AuralisColors.Cyan,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Tap any indexed song in your Library to load the queue and start local Media3 playback.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AuralisColors.TextMuted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        } else {
+            AuralisSectionHeader(
+                title = "Queue",
+                subtitle = "${playbackState.queue.size} ${if (playbackState.queue.size == 1) "track" else "tracks"} queued"
             )
+            Spacer(modifier = Modifier.height(10.dp))
+            AuralisGlassPanel(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 18.dp,
+                borderColor = AuralisColors.GlassBorderSubtle,
+                contentPadding = 12.dp
+            ) {
+                val visibleQueue = playbackState.queue.take(12)
+                visibleQueue.forEachIndexed { index, track ->
+                    val isCurrent = index == playbackState.currentIndex
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isCurrent) AuralisColors.CyanMuted else Color.Transparent)
+                            .clickable { onSelectQueueIndex(index) }
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${index + 1}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = if (isCurrent) AuralisColors.Cyan else AuralisColors.TextMuted,
+                            modifier = Modifier.width(24.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = track.title,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = if (isCurrent) AuralisColors.TextPrimary else AuralisColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = track.artist,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AuralisColors.TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (index < visibleQueue.lastIndex) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            thickness = 1.dp,
+                            color = AuralisColors.GlassBorderSubtle
+                        )
+                    }
+                }
+                if (playbackState.queue.size > visibleQueue.size) {
+                    Text(
+                        text = "+${playbackState.queue.size - visibleQueue.size} more in queue",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = AuralisColors.TextMuted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun StandbyTransportIcon(
+private fun TransportIconButton(
     icon: ImageVector,
-    description: String
+    description: String,
+    tint: Color,
+    enabled: Boolean,
+    badgeText: String? = null,
+    onClick: () -> Unit
 ) {
     Box(
-        modifier = Modifier.size(44.dp),
+        modifier = Modifier
+            .size(46.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = description,
-            tint = AuralisColors.TextMuted,
+            tint = tint,
             modifier = Modifier.size(22.dp)
         )
+        if (badgeText != null) {
+            Text(
+                text = badgeText,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = tint,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 7.dp, bottom = 7.dp)
+            )
+        }
     }
 }

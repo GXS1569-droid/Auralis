@@ -11,7 +11,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Lifecycle-aware state holder that caches the last MediaStore query so switching tabs
- * or recomposing does not trigger repeated database scans.
+ * or recomposing does not trigger repeated database scans. Uses a generation counter
+ * to prevent stale query responses from overwriting newer permission or refresh states.
  */
 class MusicLibraryController(
     private val repository: AudioLibraryRepository,
@@ -20,6 +21,7 @@ class MusicLibraryController(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var activeQueryJob: Job? = null
     private var hasLoadedOnce: Boolean = false
+    private var queryGeneration: Long = 0L
 
     private val _uiState = mutableStateOf<LibraryUiState>(
         if (initialPermissionGranted) {
@@ -32,8 +34,7 @@ class MusicLibraryController(
 
     fun syncPermissionState(isGranted: Boolean, forceRefresh: Boolean = false) {
         if (!isGranted) {
-            activeQueryJob?.cancel()
-            activeQueryJob = null
+            invalidateInFlightQueries()
             hasLoadedOnce = false
             val current = _uiState.value
             if (current !is LibraryUiState.PermissionDenied) {
@@ -51,8 +52,7 @@ class MusicLibraryController(
         if (granted) {
             loadTracks()
         } else {
-            activeQueryJob?.cancel()
-            activeQueryJob = null
+            invalidateInFlightQueries()
             hasLoadedOnce = false
             _uiState.value = LibraryUiState.PermissionDenied(
                 permanentlyDenied = !canShowRationale
@@ -60,21 +60,34 @@ class MusicLibraryController(
         }
     }
 
-    fun refresh() {
+    fun refresh(isPermissionGranted: Boolean = true) {
+        if (!isPermissionGranted) {
+            syncPermissionState(isGranted = false)
+            return
+        }
         loadTracks()
     }
 
     fun dispose() {
-        activeQueryJob?.cancel()
+        invalidateInFlightQueries()
         scope.cancel()
+    }
+
+    private fun invalidateInFlightQueries() {
+        queryGeneration++
+        activeQueryJob?.cancel()
+        activeQueryJob = null
     }
 
     private fun loadTracks() {
         if (activeQueryJob?.isActive == true) return
+        val generation = ++queryGeneration
         _uiState.value = LibraryUiState.Loading
 
         activeQueryJob = scope.launch {
             val result = repository.loadAudioTracks()
+            if (generation != queryGeneration) return@launch
+
             result.fold(
                 onSuccess = { tracks ->
                     hasLoadedOnce = true

@@ -154,6 +154,30 @@ object AuralisIcons {
         ).build()
     }
 
+    val Pause: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "AuralisPauseFilled",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).path(
+            fill = SolidColor(Color.White),
+            pathBuilder = {
+                moveTo(7f, 5.5f)
+                horizontalLineTo(10.5f)
+                verticalLineTo(18.5f)
+                horizontalLineTo(7f)
+                close()
+                moveTo(13.5f, 5.5f)
+                horizontalLineTo(17f)
+                verticalLineTo(18.5f)
+                horizontalLineTo(13.5f)
+                close()
+            }
+        ).build()
+    }
+
     val SkipPrevious: ImageVector by lazy {
         strokeIcon("AuralisSkipPrevious") {
             moveTo(6.5f, 6f)

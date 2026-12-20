@@ -50,6 +50,8 @@ fun LibraryScreen(
     selectedCategory: LibraryCategory,
     onSelectCategory: (LibraryCategory) -> Unit,
     libraryState: LibraryUiState,
+    currentTrackId: String?,
+    onTrackClick: (List<AudioTrack>, AudioTrack) -> Unit,
     onRequestPermission: () -> Unit,
     onOpenAppSettings: () -> Unit,
     onRefresh: () -> Unit,
@@ -259,17 +261,10 @@ fun LibraryScreen(
                                 items = libraryState.tracks,
                                 key = { track -> track.id }
                             ) { track ->
-                                TrackRowCard(track = track)
-                            }
-                            item {
-                                Text(
-                                    text = "Track playback connects in a future update.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = AuralisColors.TextMuted,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 4.dp, bottom = 8.dp)
+                                TrackRowCard(
+                                    track = track,
+                                    isCurrentTrack = currentTrackId == track.id.toString(),
+                                    onClick = { onTrackClick(libraryState.tracks, track) }
                                 )
                             }
                         }
@@ -327,11 +322,17 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun TrackRowCard(track: AudioTrack) {
+private fun TrackRowCard(
+    track: AudioTrack,
+    isCurrentTrack: Boolean,
+    onClick: () -> Unit
+) {
     AuralisGlassPanel(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 16.dp,
-        borderColor = AuralisColors.GlassBorderSubtle,
+        borderColor = if (isCurrentTrack) Color(0x6630D5FF) else AuralisColors.GlassBorderSubtle,
+        backgroundColor = if (isCurrentTrack) AuralisColors.SurfaceElevated else AuralisColors.GlassSurface,
+        onClick = onClick,
         contentPadding = 12.dp
     ) {
         Row(
