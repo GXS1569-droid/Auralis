@@ -59,7 +59,7 @@ jobs:
             exit 1
           fi
           grep -H '<testsuite ' $test_reports
-          total_tests=$(grep -oE 'tests="[0-9]+"' $test_reports | grep -oE '[0-9]+' | awk '{s+=$1} END {print s+0}')
+          total_tests=$(grep -h '<testsuite ' $test_reports | grep -oE 'tests="[0-9]+"' | grep -oE '[0-9]+' | awk '{s+=$1} END {print s+0}')
           echo "Total executed unit tests: $total_tests"
           if [ "$total_tests" -lt 1 ]; then
             echo "Expected at least 1 unit test to execute."
