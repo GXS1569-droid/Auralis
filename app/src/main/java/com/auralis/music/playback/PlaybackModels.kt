@@ -76,11 +76,31 @@ object PlaybackQueueLogic {
         val startIndex: Int
     )
 
+    data class QueueWindow(
+        val startIndex: Int,
+        val endExclusive: Int
+    ) {
+        val hiddenBefore: Int get() = startIndex
+    }
+
     fun startQueueAt(tracks: List<AudioTrack>, selectedTrackId: Long): QueueSelection? {
         if (tracks.isEmpty()) return null
         val index = tracks.indexOfFirst { it.id == selectedTrackId }
         if (index < 0) return null
         return QueueSelection(queue = tracks, startIndex = index)
+    }
+
+    fun computeVisibleQueueWindow(
+        queueSize: Int,
+        currentIndex: Int,
+        maxVisible: Int = 12
+    ): QueueWindow {
+        if (queueSize <= 0 || maxVisible <= 0) return QueueWindow(0, 0)
+        if (queueSize <= maxVisible) return QueueWindow(0, queueSize)
+
+        val safeCurrent = currentIndex.coerceIn(0, queueSize - 1)
+        val start = (safeCurrent - maxVisible / 3).coerceIn(0, queueSize - maxVisible)
+        return QueueWindow(startIndex = start, endExclusive = start + maxVisible)
     }
 
     fun nextIndex(

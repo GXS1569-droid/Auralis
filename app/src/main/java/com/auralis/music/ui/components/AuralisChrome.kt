@@ -36,6 +36,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -147,8 +149,8 @@ fun AuralisSectionHeader(
                 maxLines = 1,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onActionClick)
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .clickable(role = Role.Button, onClick = onActionClick)
+                    .padding(horizontal = 8.dp, vertical = 10.dp)
             )
         }
     }
@@ -259,6 +261,7 @@ fun AuralisBottomBar(
                         .weight(1f)
                         .height(56.dp)
                         .clip(RoundedCornerShape(14.dp))
+                        .semantics { contentDescription = destination.title }
                         .selectable(
                             selected = selected,
                             onClick = { onSelect(destination) },
@@ -293,7 +296,7 @@ fun AuralisBottomBar(
                     ) {
                         Icon(
                             imageVector = icon,
-                            contentDescription = destination.title,
+                            contentDescription = null,
                             tint = accentColor,
                             modifier = Modifier.size(21.dp)
                         )

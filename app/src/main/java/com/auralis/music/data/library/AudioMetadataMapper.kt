@@ -3,6 +3,7 @@ package com.auralis.music.data.library
 object AudioPermissionNames {
     const val READ_MEDIA_AUDIO: String = "android.permission.READ_MEDIA_AUDIO"
     const val READ_EXTERNAL_STORAGE: String = "android.permission.READ_EXTERNAL_STORAGE"
+    const val POST_NOTIFICATIONS: String = "android.permission.POST_NOTIFICATIONS"
     const val API_TIRAMISU: Int = 33
 }
 
@@ -25,6 +26,9 @@ object AudioMetadataMapper {
         } else {
             AudioPermissionNames.READ_EXTERNAL_STORAGE
         }
+
+    fun requiresNotificationPermission(sdkInt: Int): Boolean =
+        sdkInt >= AudioPermissionNames.API_TIRAMISU
 
     fun normalizeTitle(rawTitle: String?, displayName: String?): String {
         val cleanedTitle = cleanMetadataValue(rawTitle)

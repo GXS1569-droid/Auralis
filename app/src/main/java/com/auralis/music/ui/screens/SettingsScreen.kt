@@ -59,7 +59,7 @@ fun SettingsScreen(
                 title = "Playback",
                 items = listOf(
                     SettingItem("Gapless playback", "Continuous transitions between album tracks", "Planned"),
-                    SettingItem("Resume position", "Remember last track and playback timestamp", "Planned")
+                    SettingItem("Resume position", "Remember last track and playback timestamp", "Active")
                 )
             )
         }
@@ -68,7 +68,7 @@ fun SettingsScreen(
             SettingsGroup(
                 title = "Audio",
                 items = listOf(
-                    SettingItem("Audio engine", "Media3 playback pipeline integration", "Planned"),
+                    SettingItem("Audio engine", "Media3 playback pipeline integration", "Active"),
                     SettingItem("Equalizer processing", "12-band DSP attachment", "Inactive")
                 )
             )

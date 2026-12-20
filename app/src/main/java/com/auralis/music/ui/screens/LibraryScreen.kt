@@ -30,6 +30,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,7 +86,7 @@ fun LibraryScreen(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(40.dp)
+                            .height(44.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(
                                 if (selected) AuralisColors.SurfaceElevated else Color.Transparent
@@ -237,8 +239,8 @@ fun LibraryScreen(
                             color = AuralisColors.Cyan,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onRefresh)
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .clickable(role = Role.Button, onClick = onRefresh)
+                                .padding(horizontal = 8.dp, vertical = 10.dp)
                         )
                     }
                 }
@@ -328,7 +330,13 @@ private fun TrackRowCard(
     onClick: () -> Unit
 ) {
     AuralisGlassPanel(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics {
+                if (isCurrentTrack) {
+                    stateDescription = "Currently playing"
+                }
+            },
         cornerRadius = 16.dp,
         borderColor = if (isCurrentTrack) Color(0x6630D5FF) else AuralisColors.GlassBorderSubtle,
         backgroundColor = if (isCurrentTrack) AuralisColors.SurfaceElevated else AuralisColors.GlassSurface,

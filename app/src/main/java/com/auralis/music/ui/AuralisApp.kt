@@ -29,6 +29,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.auralis.music.data.library.AudioPermission
+import com.auralis.music.data.library.AudioPermissionNames
 import com.auralis.music.data.library.MediaStoreAudioRepository
 import com.auralis.music.data.library.MusicLibraryController
 import com.auralis.music.playback.AuralisPlaybackClient
@@ -75,6 +76,12 @@ fun AuralisApp() {
             granted = granted,
             canShowRationale = AudioPermission.shouldShowRationale(context)
         )
+    }
+    var notificationPromptAttempted by rememberSaveable { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        // Non-blocking: playback continues regardless of notification permission choice.
     }
 
     DisposableEffect(lifecycleOwner, libraryController, playbackClient) {
@@ -168,6 +175,12 @@ fun AuralisApp() {
                             libraryState = libraryState,
                             currentTrackId = playbackState.currentTrack?.id,
                             onTrackClick = { queueTracks, track ->
+                                if (!notificationPromptAttempted &&
+                                    AudioPermission.shouldRequestNotificationPermission(context.applicationContext)
+                                ) {
+                                    notificationPromptAttempted = true
+                                    notificationPermissionLauncher.launch(AudioPermissionNames.POST_NOTIFICATIONS)
+                                }
                                 playbackClient.playTracks(queueTracks, track.id)
                                 navigateTo(AuralisDestination.Player)
                             },

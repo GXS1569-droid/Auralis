@@ -89,7 +89,7 @@ fun HomeScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Your listening workspace is ready. Connect local audio libraries and playback services in upcoming updates.",
+                    text = "Local MediaStore discovery, Media3 playback, and session persistence are connected. Browse your Library to start listening.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = AuralisColors.TextSecondary
                 )
@@ -150,7 +150,7 @@ fun HomeScreen(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Playback history is stored once audio playback is enabled.",
+                                text = "Start a track from your Library to build your listening session.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = AuralisColors.TextMuted
                             )

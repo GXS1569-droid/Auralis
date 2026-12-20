@@ -4,7 +4,9 @@ import com.auralis.music.data.library.AudioMetadataMapper
 import com.auralis.music.data.library.AudioPermissionNames
 import com.auralis.music.data.library.RawAudioRow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AudioLibraryMetadataTest {
@@ -31,6 +33,15 @@ class AudioLibraryMetadataTest {
             AudioPermissionNames.READ_MEDIA_AUDIO,
             AudioMetadataMapper.resolveAudioPermission(37)
         )
+    }
+
+    @Test
+    fun requiresNotificationPermission_checksApi33Threshold() {
+        assertFalse(AudioMetadataMapper.requiresNotificationPermission(26))
+        assertFalse(AudioMetadataMapper.requiresNotificationPermission(32))
+        assertTrue(AudioMetadataMapper.requiresNotificationPermission(33))
+        assertTrue(AudioMetadataMapper.requiresNotificationPermission(36))
+        assertTrue(AudioMetadataMapper.requiresNotificationPermission(37))
     }
 
     @Test

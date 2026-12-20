@@ -101,4 +101,29 @@ class PlaybackQueueLogicTest {
         assertTrue(PlaybackQueueLogic.formatPlaybackError("ERROR_CODE_DECODING_FAILED").contains("decoded"))
         assertTrue(PlaybackQueueLogic.formatPlaybackError(null).isNotBlank())
     }
+
+    @Test
+    fun computeVisibleQueueWindow_anchorsActiveTrackAndReportsTruncation() {
+        val empty = PlaybackQueueLogic.computeVisibleQueueWindow(queueSize = 0, currentIndex = 0)
+        assertEquals(0, empty.startIndex)
+        assertEquals(0, empty.endExclusive)
+
+        val small = PlaybackQueueLogic.computeVisibleQueueWindow(queueSize = 5, currentIndex = 4, maxVisible = 12)
+        assertEquals(0, small.startIndex)
+        assertEquals(5, small.endExclusive)
+        assertEquals(0, small.hiddenBefore)
+
+        val middle = PlaybackQueueLogic.computeVisibleQueueWindow(queueSize = 30, currentIndex = 20, maxVisible = 12)
+        assertEquals(16, middle.startIndex)
+        assertEquals(28, middle.endExclusive)
+        assertEquals(16, middle.hiddenBefore)
+
+        val tail = PlaybackQueueLogic.computeVisibleQueueWindow(queueSize = 30, currentIndex = 29, maxVisible = 12)
+        assertEquals(18, tail.startIndex)
+        assertEquals(30, tail.endExclusive)
+
+        val outOfRange = PlaybackQueueLogic.computeVisibleQueueWindow(queueSize = 30, currentIndex = -5, maxVisible = 12)
+        assertEquals(0, outOfRange.startIndex)
+        assertEquals(12, outOfRange.endExclusive)
+    }
 }

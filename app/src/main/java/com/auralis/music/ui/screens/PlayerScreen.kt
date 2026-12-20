@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,8 +43,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,6 +79,10 @@ fun PlayerScreen(
     val currentTrack = playbackState.currentTrack
     var isDraggingSeek by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableStateOf(0f) }
+
+    LaunchedEffect(currentTrack?.id) {
+        isDraggingSeek = false
+    }
 
     val displayedFraction = if (isDraggingSeek) dragFraction else playbackState.progressFraction
     val displayedPositionMs = if (isDraggingSeek) {
@@ -192,7 +199,8 @@ fun PlayerScreen(
             color = AuralisColors.TextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
@@ -230,8 +238,8 @@ fun PlayerScreen(
                         color = AuralisColors.Cyan,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onDismissError)
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .clickable(role = Role.Button, onClick = onDismissError)
+                            .padding(horizontal = 8.dp, vertical = 10.dp)
                     )
                 }
             }
@@ -241,11 +249,17 @@ fun PlayerScreen(
 
         Column(modifier = Modifier.fillMaxWidth()) {
             val seekEnabled = currentTrack != null && playbackState.durationMs > 0L
+            val seekStateText = "${AudioMetadataMapper.formatDuration(displayedPositionMs)} of ${
+                PlaybackQueueLogic.formatDurationOrPlaceholder(playbackState.durationMs)
+            }"
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(28.dp)
-                    .semantics { contentDescription = "Playback seek bar" }
+                    .height(48.dp)
+                    .semantics {
+                        contentDescription = "Playback seek bar"
+                        stateDescription = seekStateText
+                    }
                     .let { base ->
                         if (!seekEnabled) {
                             base
@@ -363,7 +377,11 @@ fun PlayerScreen(
                         }
                     )
                     .border(1.dp, AuralisColors.GlassBorder, CircleShape)
-                    .clickable(enabled = playbackState.hasQueue, onClick = onTogglePlayPause),
+                    .clickable(
+                        enabled = playbackState.hasQueue,
+                        role = Role.Button,
+                        onClick = onTogglePlayPause
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -436,23 +454,47 @@ fun PlayerScreen(
                 borderColor = AuralisColors.GlassBorderSubtle,
                 contentPadding = 12.dp
             ) {
-                val visibleQueue = playbackState.queue.take(12)
-                visibleQueue.forEachIndexed { index, track ->
-                    val isCurrent = index == playbackState.currentIndex
+                val window = PlaybackQueueLogic.computeVisibleQueueWindow(
+                    queueSize = playbackState.queue.size,
+                    currentIndex = playbackState.currentIndex,
+                    maxVisible = 12
+                )
+                val visibleQueue = playbackState.queue.subList(window.startIndex, window.endExclusive)
+                val hiddenAfter = playbackState.queue.size - window.endExclusive
+
+                if (window.hiddenBefore > 0) {
+                    Text(
+                        text = "+${window.hiddenBefore} earlier in queue",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = AuralisColors.TextMuted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
+                    )
+                }
+                visibleQueue.forEachIndexed { offset, track ->
+                    val queueIndex = window.startIndex + offset
+                    val isCurrent = queueIndex == playbackState.currentIndex
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (isCurrent) AuralisColors.CyanMuted else Color.Transparent)
-                            .clickable { onSelectQueueIndex(index) }
+                            .semantics {
+                                if (isCurrent) {
+                                    stateDescription = "Currently playing"
+                                }
+                            }
+                            .clickable(role = Role.Button) { onSelectQueueIndex(queueIndex) }
                             .padding(horizontal = 10.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "${index + 1}",
+                            text = "${queueIndex + 1}",
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             color = if (isCurrent) AuralisColors.Cyan else AuralisColors.TextMuted,
-                            modifier = Modifier.width(24.dp)
+                            modifier = Modifier.width(28.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -473,7 +515,7 @@ fun PlayerScreen(
                             )
                         }
                     }
-                    if (index < visibleQueue.lastIndex) {
+                    if (offset < visibleQueue.lastIndex) {
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = 10.dp),
                             thickness = 1.dp,
@@ -481,9 +523,9 @@ fun PlayerScreen(
                         )
                     }
                 }
-                if (playbackState.queue.size > visibleQueue.size) {
+                if (hiddenAfter > 0) {
                     Text(
-                        text = "+${playbackState.queue.size - visibleQueue.size} more in queue",
+                        text = "+$hiddenAfter more in queue",
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = AuralisColors.TextMuted,
                         textAlign = TextAlign.Center,
@@ -508,9 +550,9 @@ private fun TransportIconButton(
 ) {
     Box(
         modifier = Modifier
-            .size(46.dp)
+            .size(48.dp)
             .clip(CircleShape)
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(

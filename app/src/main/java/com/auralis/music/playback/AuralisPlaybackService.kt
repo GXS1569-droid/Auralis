@@ -29,6 +29,7 @@ import com.auralis.music.R
 class AuralisPlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
+    private var playerListener: Player.Listener? = null
     private lateinit var stateStore: PlaybackStateStore
     private val persistHandler = Handler(Looper.getMainLooper())
     private var hasUserMutatedQueue = false
@@ -60,7 +61,7 @@ class AuralisPlaybackService : MediaSessionService() {
 
         restorePersistedPlayback(player)
 
-        player.addListener(object : Player.Listener {
+        val listener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
                 if (events.containsAny(
                         Player.EVENT_TIMELINE_CHANGED,
@@ -95,7 +96,9 @@ class AuralisPlaybackService : MediaSessionService() {
                 stopPeriodicPersist()
                 persistCurrentState(player)
             }
-        })
+        }
+        playerListener = listener
+        player.addListener(listener)
 
         val sessionActivityIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -140,8 +143,11 @@ class AuralisPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         stopPeriodicPersist()
+        persistHandler.removeCallbacksAndMessages(null)
         mediaSession?.run {
             persistCurrentState(player)
+            playerListener?.let(player::removeListener)
+            playerListener = null
             player.release()
             release()
             mediaSession = null
@@ -254,21 +260,21 @@ class AuralisPlaybackService : MediaSessionService() {
         persistHandler.removeCallbacks(periodicPersistRunnable)
     }
 
-    private fun Int.toRepeatOption(): RepeatModeOption = when (this) {
-        Player.REPEAT_MODE_ALL -> RepeatModeOption.All
-        Player.REPEAT_MODE_ONE -> RepeatModeOption.One
-        else -> RepeatModeOption.Off
-    }
-
-    private fun RepeatModeOption.toMedia3RepeatMode(): Int = when (this) {
-        RepeatModeOption.Off -> Player.REPEAT_MODE_OFF
-        RepeatModeOption.All -> Player.REPEAT_MODE_ALL
-        RepeatModeOption.One -> Player.REPEAT_MODE_ONE
-    }
-
     companion object {
         private const val NOTIFICATION_ID = 1001
         private const val CHANNEL_ID = "auralis_media_playback"
         private const val PERIODIC_PERSIST_INTERVAL_MS = 5_000L
     }
+}
+
+internal fun Int.toRepeatOption(): RepeatModeOption = when (this) {
+    Player.REPEAT_MODE_ALL -> RepeatModeOption.All
+    Player.REPEAT_MODE_ONE -> RepeatModeOption.One
+    else -> RepeatModeOption.Off
+}
+
+internal fun RepeatModeOption.toMedia3RepeatMode(): Int = when (this) {
+    RepeatModeOption.Off -> Player.REPEAT_MODE_OFF
+    RepeatModeOption.All -> Player.REPEAT_MODE_ALL
+    RepeatModeOption.One -> Player.REPEAT_MODE_ONE
 }

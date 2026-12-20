@@ -21,6 +21,14 @@ object AudioPermission {
         return activity.shouldShowRequestPermissionRationale(requiredPermission())
     }
 
+    fun shouldRequestNotificationPermission(context: Context): Boolean {
+        if (!AudioMetadataMapper.requiresNotificationPermission(Build.VERSION.SDK_INT)) {
+            return false
+        }
+        return context.checkSelfPermission(AudioPermissionNames.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+    }
+
     fun openAppSettings(context: Context): Boolean {
         return try {
             val intent = Intent(

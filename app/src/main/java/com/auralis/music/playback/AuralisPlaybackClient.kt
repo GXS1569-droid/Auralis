@@ -95,11 +95,11 @@ class AuralisPlaybackClient(context: Context) {
         controllerFuture = future
         future.addListener(
             {
-                isConnecting = false
-                if (isDisposed) {
-                    MediaController.releaseFuture(future)
+                // Ignore stale callbacks from an earlier future released during disconnect/reconnect.
+                if (isDisposed || controllerFuture !== future) {
                     return@addListener
                 }
+                isConnecting = false
                 try {
                     val activeController = future.get()
                     controller = activeController
@@ -111,7 +111,9 @@ class AuralisPlaybackClient(context: Context) {
                         applyPlayTracks(activeController, tracks, trackId)
                     }
                 } catch (exception: Exception) {
-                    controllerFuture = null
+                    if (controllerFuture === future) {
+                        controllerFuture = null
+                    }
                     _uiState.value = _uiState.value.copy(
                         isConnected = false,
                         errorMessage = exception.localizedMessage?.takeIf { it.isNotBlank() }
@@ -202,7 +204,9 @@ class AuralisPlaybackClient(context: Context) {
         } else {
             activeController.seekTo(targetIndex, 0L)
         }
-        if (activeController.playbackState == Player.STATE_IDLE) {
+        if (activeController.playbackState == Player.STATE_IDLE ||
+            activeController.playbackState == Player.STATE_ENDED
+        ) {
             activeController.prepare()
         }
         syncFromPlayer(activeController)
@@ -218,7 +222,9 @@ class AuralisPlaybackClient(context: Context) {
         ) ?: return
 
         activeController.seekTo(targetIndex, 0L)
-        if (activeController.playbackState == Player.STATE_IDLE) {
+        if (activeController.playbackState == Player.STATE_IDLE ||
+            activeController.playbackState == Player.STATE_ENDED
+        ) {
             activeController.prepare()
         }
         syncFromPlayer(activeController)
@@ -381,18 +387,6 @@ class AuralisPlaybackClient(context: Context) {
             .setMimeType(track.mimeType)
             .setMediaMetadata(metadata)
             .build()
-    }
-
-    private fun Int.toRepeatOption(): RepeatModeOption = when (this) {
-        Player.REPEAT_MODE_ALL -> RepeatModeOption.All
-        Player.REPEAT_MODE_ONE -> RepeatModeOption.One
-        else -> RepeatModeOption.Off
-    }
-
-    private fun RepeatModeOption.toMedia3RepeatMode(): Int = when (this) {
-        RepeatModeOption.Off -> Player.REPEAT_MODE_OFF
-        RepeatModeOption.All -> Player.REPEAT_MODE_ALL
-        RepeatModeOption.One -> Player.REPEAT_MODE_ONE
     }
 
     companion object {
