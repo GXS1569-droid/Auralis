@@ -345,6 +345,7 @@ class AuralisPlaybackService : MediaSessionService() {
                 val availableSessionCommands = defaultResult.availableSessionCommands.buildUpon()
                     .add(SessionCommand(AudioProcessingSessionContract.ACTION_GET_STATE, Bundle.EMPTY))
                     .add(SessionCommand(AudioProcessingSessionContract.ACTION_UPDATE_STATE, Bundle.EMPTY))
+                    .add(SessionCommand(PlaybackDiagnosticsSessionContract.ACTION_GET_STATE, Bundle.EMPTY))
                     .build()
                 val snapshot = coordinator.runtimeSnapshot()
                 lastPublishedAudioProcessingSnapshot = snapshot
@@ -368,13 +369,58 @@ class AuralisPlaybackService : MediaSessionService() {
                 args: Bundle
             ): ListenableFuture<SessionResult> {
                 val action = customCommand.customAction
-                if (!AudioProcessingSessionContract.isAllowedAction(action)) {
+                val isPlaybackDiagnosticsRequest =
+                    action == PlaybackDiagnosticsSessionContract.ACTION_GET_STATE
+                if (!isPlaybackDiagnosticsRequest && !AudioProcessingSessionContract.isAllowedAction(action)) {
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
                 }
                 if (controller.packageName != packageName) {
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_PERMISSION_DENIED))
                 }
                 return when (action) {
+                    PlaybackDiagnosticsSessionContract.ACTION_GET_STATE -> {
+                        val player = session.player
+                        val item = player.currentMediaItem
+                        val error = player.playerError?.let {
+                            PlaybackErrorDetail(
+                                errorCodeName = it.errorCodeName,
+                                message = it.message,
+                                cause = PlaybackDiagnosticFormatter.formatCause(it.cause)
+                            ).toDisplayString()
+                        }
+                        val diagnostics = Bundle().apply {
+                            putInt(PlaybackDiagnosticsSessionContract.KEY_QUEUE_SIZE, player.mediaItemCount)
+                            putString(PlaybackDiagnosticsSessionContract.KEY_TRACK_ID, item?.mediaId)
+                            putString(
+                                PlaybackDiagnosticsSessionContract.KEY_MEDIA_URI,
+                                item?.localConfiguration?.uri?.toString()
+                            )
+                            putString(
+                                PlaybackDiagnosticsSessionContract.KEY_MIME_TYPE,
+                                item?.localConfiguration?.mimeType
+                            )
+                            putString(
+                                PlaybackDiagnosticsSessionContract.KEY_PLAYBACK_STATE,
+                                PlaybackDiagnosticFormatter.playbackStateLabel(player.playbackState)
+                            )
+                            putBoolean(
+                                PlaybackDiagnosticsSessionContract.KEY_PLAY_WHEN_READY,
+                                player.playWhenReady
+                            )
+                            putBoolean(PlaybackDiagnosticsSessionContract.KEY_IS_PLAYING, player.isPlaying)
+                            putString(
+                                PlaybackDiagnosticsSessionContract.KEY_SUPPRESSION,
+                                PlaybackDiagnosticFormatter.suppressionReasonLabel(
+                                    player.playbackSuppressionReason
+                                )
+                            )
+                            putString(PlaybackDiagnosticsSessionContract.KEY_ERROR, error)
+                        }
+                        Futures.immediateFuture(
+                            SessionResult(SessionResult.RESULT_SUCCESS, diagnostics)
+                        )
+                    }
+
                     AudioProcessingSessionContract.ACTION_GET_STATE -> {
                         val snapshot = coordinator.runtimeSnapshot()
                         publishAudioProcessingExtrasIfChanged(force = false)
