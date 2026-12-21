@@ -45,6 +45,9 @@ import com.auralis.music.data.library.LibrarySortOption
 import com.auralis.music.data.library.LibraryUiState
 import com.auralis.music.data.library.MediaStoreAudioRepository
 import com.auralis.music.data.library.MusicLibraryController
+import com.auralis.music.data.playlist.PlaylistController
+import com.auralis.music.data.playlist.PlaylistSharedPreferencesStore
+import com.auralis.music.data.playlist.PlaylistStore
 import com.auralis.music.playback.AuralisPlaybackClient
 import com.auralis.music.ui.components.AuralisBackdrop
 import com.auralis.music.ui.components.AuralisBottomBar
@@ -81,6 +84,11 @@ fun AuralisApp() {
         MusicLibraryController(
             repository = MediaStoreAudioRepository(context.applicationContext),
             initialPermissionGranted = AudioPermission.isGranted(context.applicationContext)
+        )
+    }
+    val playlistController = remember(context.applicationContext) {
+        PlaylistController(
+            store = PlaylistStore(PlaylistSharedPreferencesStore(context.applicationContext))
         )
     }
     val playbackClient = remember(context.applicationContext) {
@@ -141,6 +149,7 @@ fun AuralisApp() {
     var librarySortName by rememberSaveable { mutableStateOf(LibrarySortOption.Title.name) }
     var selectedAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedArtistName by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
 
     val currentDestination = AuralisBackStack.current(backStack)
     val selectedLibraryCategory = LibraryCategory.entries
@@ -148,14 +157,16 @@ fun AuralisApp() {
         ?: LibraryCategory.Songs
     val selectedSortOption = LibrarySortOption.fromName(librarySortName)
     val libraryState by libraryController.uiState
+    val playlists by playlistController.playlists
     val playbackState by playbackClient.uiState
     val adaptiveTokens = rememberAdaptivePalette(playbackState.currentTrack?.artworkUri)
 
     val selectedAlbum = (libraryState as? LibraryUiState.Content)
         ?.albums
         ?.firstOrNull { "${it.albumId}_${it.title}_${it.artist}" == selectedAlbumKey }
+    val selectedPlaylist = playlists.firstOrNull { it.id == selectedPlaylistId }
     val inLibraryDrillDown = currentDestination == AuralisDestination.Library &&
-        (selectedAlbum != null || selectedArtistName != null)
+        (selectedAlbum != null || selectedArtistName != null || selectedPlaylist != null)
 
     fun navigateTo(destination: AuralisDestination) {
         backStack = AuralisBackStack.navigateTo(backStack, destination)
@@ -165,6 +176,7 @@ fun AuralisApp() {
         if (inLibraryDrillDown) {
             selectedAlbumKey = null
             selectedArtistName = null
+            selectedPlaylistId = null
         } else {
             backStack = AuralisBackStack.popBack(backStack)
         }
@@ -198,6 +210,7 @@ fun AuralisApp() {
                                     onOpenLibraryCategory = { category ->
                                         selectedAlbumKey = null
                                         selectedArtistName = null
+                                        selectedPlaylistId = null
                                         selectedLibraryCategoryName = category.name
                                         navigateTo(AuralisDestination.Library)
                                     },
@@ -209,6 +222,21 @@ fun AuralisApp() {
                                         selectedLibraryCategoryName = category.name
                                     },
                                     libraryState = libraryState,
+                                    playlists = playlists,
+                                    selectedPlaylist = selectedPlaylist,
+                                    onSelectPlaylist = { playlist ->
+                                        selectedPlaylistId = playlist?.id
+                                    },
+                                    onCreatePlaylist = playlistController::createPlaylist,
+                                    onRenamePlaylist = playlistController::renamePlaylist,
+                                    onDeletePlaylist = { playlistId ->
+                                        playlistController.deletePlaylist(playlistId)
+                                        if (selectedPlaylistId == playlistId) {
+                                            selectedPlaylistId = null
+                                        }
+                                    },
+                                    onAddTrackToPlaylist = playlistController::addTrackToPlaylist,
+                                    onRemoveTrackFromPlaylist = playlistController::removeTrackFromPlaylist,
                                     searchQuery = librarySearchQuery,
                                     onSearchQueryChange = { librarySearchQuery = it },
                                     sortOption = selectedSortOption,

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -25,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +54,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.auralis.music.data.library.AlbumSummary
 import com.auralis.music.data.library.ArtistSummary
 import com.auralis.music.data.library.AudioMetadataMapper
@@ -58,6 +63,8 @@ import com.auralis.music.data.library.AudioTrack
 import com.auralis.music.data.library.LibraryQuery
 import com.auralis.music.data.library.LibrarySortOption
 import com.auralis.music.data.library.LibraryUiState
+import com.auralis.music.data.playlist.PlaylistOperations
+import com.auralis.music.data.playlist.UserPlaylist
 import com.auralis.music.ui.components.AuralisArtworkThumbnail
 import com.auralis.music.ui.components.AuralisGlassPanel
 import com.auralis.music.ui.components.AuralisGlassTier
@@ -67,11 +74,23 @@ import com.auralis.music.ui.navigation.LibraryCategory
 import com.auralis.music.ui.theme.AuralisColors
 import com.auralis.music.ui.theme.AuralisPalette
 
+private val DestructiveFill = Color(0xFF2B141A)
+private val DestructiveBorder = Color(0xFF6B2A38)
+private val DestructiveText = Color(0xFFFF7A8F)
+
 @Composable
 fun LibraryScreen(
     selectedCategory: LibraryCategory,
     onSelectCategory: (LibraryCategory) -> Unit,
     libraryState: LibraryUiState,
+    playlists: List<UserPlaylist>,
+    selectedPlaylist: UserPlaylist?,
+    onSelectPlaylist: (UserPlaylist?) -> Unit,
+    onCreatePlaylist: (String, Long?) -> String?,
+    onRenamePlaylist: (String, String) -> String?,
+    onDeletePlaylist: (String) -> Unit,
+    onAddTrackToPlaylist: (String, Long) -> Boolean,
+    onRemoveTrackFromPlaylist: (String, Long) -> Unit,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
     sortOption: LibrarySortOption,
@@ -89,7 +108,15 @@ fun LibraryScreen(
     modifier: Modifier = Modifier
 ) {
     val palette = AuralisPalette.current
-    val inDrillDown = selectedAlbum != null || selectedArtistName != null
+    val inDrillDown = selectedAlbum != null || selectedArtistName != null || selectedPlaylist != null
+    val libraryTracks = (libraryState as? LibraryUiState.Content)?.tracks.orEmpty()
+    val hasLoadedLibrary = libraryState is LibraryUiState.Content
+
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var pendingTrackIdForNewPlaylist by remember { mutableStateOf<Long?>(null) }
+    var playlistToRename by remember { mutableStateOf<UserPlaylist?>(null) }
+    var playlistToDelete by remember { mutableStateOf<UserPlaylist?>(null) }
+    var trackToAdd by remember { mutableStateOf<AudioTrack?>(null) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -99,7 +126,7 @@ fun LibraryScreen(
         item {
             AuralisScreenHeader(
                 title = "Library",
-                subtitle = "Local audio files from this device"
+                subtitle = "Local audio files and custom playlists"
             )
         }
 
@@ -133,6 +160,7 @@ fun LibraryScreen(
                                 onClick = {
                                     onSelectAlbum(null)
                                     onSelectArtist(null)
+                                    onSelectPlaylist(null)
                                     onSelectCategory(category)
                                 },
                                 role = Role.Tab
@@ -155,14 +183,256 @@ fun LibraryScreen(
         }
 
         when {
-            selectedCategory == LibraryCategory.Playlists -> {
+            selectedCategory == LibraryCategory.Playlists && selectedPlaylist != null -> {
+                val resolved = PlaylistOperations.resolve(selectedPlaylist, libraryTracks)
+                val playlistArtwork = resolved.availableTracks.firstNotNullOfOrNull { it.artworkUri }
+                val totalSaved = selectedPlaylist.trackIds.size
+                val subtitle = buildString {
+                    append(pluralLabel(totalSaved, "track", "tracks"))
+                    if (hasLoadedLibrary && resolved.missingTrackCount > 0) {
+                        append(" · ${resolved.missingTrackCount} unavailable")
+                    }
+                }
                 item {
-                    LibraryMessageCard(
-                        icon = AuralisIcons.Playlist,
-                        title = "No playlists created",
-                        message = "Custom playlists and smart listening queues will be organized here in a future update.",
-                        caption = "0 playlists"
+                    DrillDownHeader(
+                        title = selectedPlaylist.name,
+                        subtitle = subtitle,
+                        artworkUri = playlistArtwork,
+                        fallbackIcon = AuralisIcons.Playlist,
+                        backDescription = "Back to Playlists",
+                        playLabel = "Play playlist",
+                        onBack = { onSelectPlaylist(null) },
+                        onPlayAll = if (resolved.availableTracks.isNotEmpty()) {
+                            { onTrackClick(resolved.availableTracks, resolved.availableTracks.first()) }
+                        } else null,
+                        trailingActions = {
+                            HeaderIconButton(
+                                icon = AuralisIcons.Edit,
+                                contentDescription = "Rename playlist ${selectedPlaylist.name}",
+                                tint = AuralisColors.TextSecondary,
+                                onClick = { playlistToRename = selectedPlaylist }
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            HeaderIconButton(
+                                icon = AuralisIcons.Trash,
+                                contentDescription = "Delete playlist ${selectedPlaylist.name}",
+                                tint = DestructiveText,
+                                onClick = { playlistToDelete = selectedPlaylist }
+                            )
+                        }
                     )
+                }
+
+                when {
+                    totalSaved == 0 -> {
+                        item {
+                            LibraryMessageCard(
+                                icon = AuralisIcons.Playlist,
+                                title = "This playlist is empty",
+                                message = "Add songs from the Songs, Albums, or Artists tabs using the + button on any track.",
+                                actionLabel = "Browse songs",
+                                onAction = {
+                                    onSelectPlaylist(null)
+                                    onSelectCategory(LibraryCategory.Songs)
+                                }
+                            )
+                        }
+                    }
+
+                    libraryState is LibraryUiState.PermissionRequired -> {
+                        item {
+                            LibraryMessageCard(
+                                icon = AuralisIcons.MusicNote,
+                                title = "Audio access needed",
+                                message = "This playlist has ${pluralLabel(totalSaved, "saved track", "saved tracks")}. Allow local audio access to load and play them.",
+                                actionLabel = "Allow audio access",
+                                onAction = onRequestPermission
+                            )
+                        }
+                    }
+
+                    libraryState is LibraryUiState.PermissionDenied -> {
+                        item {
+                            LibraryMessageCard(
+                                icon = AuralisIcons.MusicNote,
+                                title = "Audio access denied",
+                                message = "Enable local audio permission so AURALIS can resolve and play your saved tracks.",
+                                actionLabel = if (libraryState.permanentlyDenied) "Open app settings" else "Try again",
+                                onAction = if (libraryState.permanentlyDenied) onOpenAppSettings else onRequestPermission
+                            )
+                        }
+                    }
+
+                    libraryState is LibraryUiState.Loading -> {
+                        item {
+                            LoadingLibraryCard()
+                        }
+                    }
+
+                    resolved.availableTracks.isEmpty() -> {
+                        item {
+                            LibraryMessageCard(
+                                icon = AuralisIcons.MusicNote,
+                                title = "Tracks unavailable",
+                                message = "None of the ${pluralLabel(totalSaved, "track", "tracks")} in this playlist are currently available on this device.",
+                                actionLabel = "Refresh library",
+                                onAction = onRefresh
+                            )
+                        }
+                    }
+
+                    else -> {
+                        if (resolved.missingTrackCount > 0) {
+                            item {
+                                AuralisGlassPanel(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    cornerRadius = 14.dp,
+                                    tier = AuralisGlassTier.Subtle,
+                                    contentPadding = 12.dp
+                                ) {
+                                    Text(
+                                        text = "${pluralLabel(resolved.missingTrackCount, "unavailable track", "unavailable tracks")} will be skipped during playback.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = AuralisColors.TextSecondary
+                                    )
+                                }
+                            }
+                        }
+
+                        items(
+                            items = resolved.availableTracks,
+                            key = { track -> "pl_${selectedPlaylist.id}_${track.id}" }
+                        ) { track ->
+                            TrackRowCard(
+                                track = track,
+                                isCurrentTrack = currentTrackId == track.id.toString(),
+                                isPlaying = isPlaying && currentTrackId == track.id.toString(),
+                                showTrackNumber = false,
+                                onClick = { onTrackClick(resolved.availableTracks, track) },
+                                onRemoveFromPlaylist = {
+                                    onRemoveTrackFromPlaylist(selectedPlaylist.id, track.id)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            selectedCategory == LibraryCategory.Playlists -> {
+                val filteredPlaylists = remember(playlists, searchQuery) {
+                    PlaylistOperations.filterPlaylists(playlists, searchQuery)
+                }
+                val hasActiveSearch = searchQuery.isNotBlank()
+
+                if (playlists.isNotEmpty()) {
+                    item {
+                        LibrarySearchBar(
+                            query = searchQuery,
+                            placeholder = "Search playlists",
+                            accessibilityLabel = "Search playlists",
+                            onQueryChange = onSearchQueryChange
+                        )
+                    }
+                }
+
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        val countLabel = pluralLabel(filteredPlaylists.size, "playlist", "playlists")
+                        Text(
+                            text = if (hasActiveSearch) "$countLabel matching" else countLabel,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = AuralisColors.TextSecondary
+                        )
+                        val createShape = RoundedCornerShape(11.dp)
+                        Row(
+                            modifier = Modifier
+                                .height(44.dp)
+                                .clip(createShape)
+                                .background(palette.accentMuted)
+                                .border(0.9.dp, palette.borderHighlight, createShape)
+                                .clickable(role = Role.Button) {
+                                    pendingTrackIdForNewPlaylist = null
+                                    showCreateDialog = true
+                                }
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = AuralisIcons.Plus,
+                                contentDescription = null,
+                                tint = palette.accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Create",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = AuralisColors.TextPrimary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                when {
+                    playlists.isEmpty() -> {
+                        item {
+                            LibraryMessageCard(
+                                icon = AuralisIcons.Playlist,
+                                title = "No playlists yet",
+                                message = "Create a playlist to organize favorite local songs and queue them in your preferred order.",
+                                caption = "0 playlists",
+                                actionLabel = "Create playlist",
+                                onAction = {
+                                    pendingTrackIdForNewPlaylist = null
+                                    showCreateDialog = true
+                                }
+                            )
+                        }
+                    }
+
+                    filteredPlaylists.isEmpty() -> {
+                        item {
+                            LibraryMessageCard(
+                                icon = AuralisIcons.Search,
+                                title = "No matching playlists",
+                                message = "No playlists match \"${searchQuery.trim()}\".",
+                                actionLabel = "Clear search",
+                                onAction = { onSearchQueryChange("") }
+                            )
+                        }
+                    }
+
+                    else -> {
+                        items(
+                            items = filteredPlaylists,
+                            key = { playlist -> "playlist_${playlist.id}" }
+                        ) { playlist ->
+                            val resolved = if (hasLoadedLibrary) {
+                                PlaylistOperations.resolve(playlist, libraryTracks)
+                            } else {
+                                null
+                            }
+                            PlaylistRowCard(
+                                playlist = playlist,
+                                artworkUri = resolved?.availableTracks?.firstNotNullOfOrNull { it.artworkUri },
+                                unavailableCount = resolved?.missingTrackCount ?: 0,
+                                onOpen = { onSelectPlaylist(playlist) },
+                                onRename = { playlistToRename = playlist },
+                                onDelete = { playlistToDelete = playlist }
+                            )
+                        }
+                    }
                 }
             }
 
@@ -202,36 +472,7 @@ fun LibraryScreen(
 
             libraryState is LibraryUiState.Loading -> {
                 item {
-                    AuralisGlassPanel(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 22.dp,
-                        tier = AuralisGlassTier.Primary,
-                        contentPadding = 28.dp
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            CircularProgressIndicator(
-                                color = palette.accent,
-                                trackColor = AuralisColors.GlassBorder,
-                                strokeWidth = 2.5.dp,
-                                modifier = Modifier.size(32.dp)
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Text(
-                                text = "Scanning local audio library",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = AuralisColors.TextPrimary
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Reading track metadata from MediaStore.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = AuralisColors.TextMuted
-                            )
-                        }
-                    }
+                    LoadingLibraryCard()
                 }
             }
 
@@ -252,6 +493,8 @@ fun LibraryScreen(
                     item {
                         LibrarySearchBar(
                             query = searchQuery,
+                            placeholder = "Search songs, artists, albums",
+                            accessibilityLabel = "Search library",
                             onQueryChange = onSearchQueryChange
                         )
                     }
@@ -303,7 +546,8 @@ fun LibraryScreen(
                                     isCurrentTrack = currentTrackId == track.id.toString(),
                                     isPlaying = isPlaying && currentTrackId == track.id.toString(),
                                     showTrackNumber = true,
-                                    onClick = { onTrackClick(albumTracks, track) }
+                                    onClick = { onTrackClick(albumTracks, track) },
+                                    onAddToPlaylist = { trackToAdd = track }
                                 )
                             }
                         }
@@ -349,7 +593,8 @@ fun LibraryScreen(
                                     isCurrentTrack = currentTrackId == track.id.toString(),
                                     isPlaying = isPlaying && currentTrackId == track.id.toString(),
                                     showTrackNumber = false,
-                                    onClick = { onTrackClick(artistTracks, track) }
+                                    onClick = { onTrackClick(artistTracks, track) },
+                                    onAddToPlaylist = { trackToAdd = track }
                                 )
                             }
                         }
@@ -383,7 +628,7 @@ fun LibraryScreen(
                             LibraryCategory.Songs -> pluralLabel(filteredTracks.size, "track", "tracks")
                             LibraryCategory.Albums -> pluralLabel(filteredAlbums.size, "album", "albums")
                             LibraryCategory.Artists -> pluralLabel(filteredArtists.size, "artist", "artists")
-                            LibraryCategory.Playlists -> "0 playlists"
+                            LibraryCategory.Playlists -> pluralLabel(playlists.size, "playlist", "playlists")
                         }
 
                         item {
@@ -446,7 +691,8 @@ fun LibraryScreen(
                                             isCurrentTrack = currentTrackId == track.id.toString(),
                                             isPlaying = isPlaying && currentTrackId == track.id.toString(),
                                             showTrackNumber = false,
-                                            onClick = { onTrackClick(filteredTracks, track) }
+                                            onClick = { onTrackClick(filteredTracks, track) },
+                                            onAddToPlaylist = { trackToAdd = track }
                                         )
                                     }
                                 }
@@ -529,11 +775,137 @@ fun LibraryScreen(
             }
         }
     }
+
+    if (showCreateDialog) {
+        val initialTrackId = pendingTrackIdForNewPlaylist
+        PlaylistNameDialog(
+            title = "Create playlist",
+            confirmLabel = if (initialTrackId != null) "Create & add" else "Create",
+            initialName = "",
+            onDismiss = {
+                showCreateDialog = false
+                pendingTrackIdForNewPlaylist = null
+            },
+            onConfirm = { name ->
+                val error = onCreatePlaylist(name, initialTrackId)
+                if (error == null) {
+                    showCreateDialog = false
+                    pendingTrackIdForNewPlaylist = null
+                }
+                error
+            }
+        )
+    }
+
+    playlistToRename?.let { target ->
+        PlaylistNameDialog(
+            title = "Rename playlist",
+            confirmLabel = "Save",
+            initialName = target.name,
+            onDismiss = { playlistToRename = null },
+            onConfirm = { newName ->
+                val error = onRenamePlaylist(target.id, newName)
+                if (error == null) {
+                    playlistToRename = null
+                }
+                error
+            }
+        )
+    }
+
+    playlistToDelete?.let { target ->
+        DeletePlaylistDialog(
+            playlistName = target.name,
+            onDismiss = { playlistToDelete = null },
+            onConfirmDelete = {
+                onDeletePlaylist(target.id)
+                playlistToDelete = null
+            }
+        )
+    }
+
+    trackToAdd?.let { track ->
+        AddToPlaylistDialog(
+            track = track,
+            playlists = playlists,
+            onAddToPlaylist = { playlistId ->
+                onAddTrackToPlaylist(playlistId, track.id)
+            },
+            onCreateNewPlaylist = {
+                trackToAdd = null
+                pendingTrackIdForNewPlaylist = track.id
+                showCreateDialog = true
+            },
+            onDismiss = { trackToAdd = null }
+        )
+    }
+}
+
+@Composable
+private fun LoadingLibraryCard() {
+    val palette = AuralisPalette.current
+    AuralisGlassPanel(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 22.dp,
+        tier = AuralisGlassTier.Primary,
+        contentPadding = 28.dp
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            CircularProgressIndicator(
+                color = palette.accent,
+                trackColor = AuralisColors.GlassBorder,
+                strokeWidth = 2.5.dp,
+                modifier = Modifier.size(32.dp)
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = "Scanning local audio library",
+                style = MaterialTheme.typography.titleSmall,
+                color = AuralisColors.TextPrimary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Reading track metadata from MediaStore.",
+                style = MaterialTheme.typography.bodySmall,
+                color = AuralisColors.TextMuted
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeaderIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(AuralisColors.SurfaceElevated.copy(alpha = 0.7f))
+            .border(0.8.dp, AuralisColors.GlassBorder, CircleShape)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(18.dp)
+        )
+    }
 }
 
 @Composable
 private fun LibrarySearchBar(
     query: String,
+    placeholder: String,
+    accessibilityLabel: String,
     onQueryChange: (String) -> Unit
 ) {
     val palette = AuralisPalette.current
@@ -568,7 +940,7 @@ private fun LibrarySearchBar(
             ) {
                 if (query.isEmpty()) {
                     Text(
-                        text = "Search songs, artists, albums",
+                        text = placeholder,
                         style = MaterialTheme.typography.bodyMedium,
                         color = AuralisColors.TextMuted,
                         maxLines = 1,
@@ -587,7 +959,7 @@ private fun LibrarySearchBar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .onFocusChanged { isFocused = it.isFocused }
-                        .semantics { contentDescription = "Search library" }
+                        .semantics { contentDescription = accessibilityLabel }
                 )
             }
             if (query.isNotEmpty()) {
@@ -673,7 +1045,8 @@ private fun DrillDownHeader(
     backDescription: String,
     playLabel: String,
     onBack: () -> Unit,
-    onPlayAll: (() -> Unit)?
+    onPlayAll: (() -> Unit)?,
+    trailingActions: (@Composable RowScope.() -> Unit)? = null
 ) {
     val palette = AuralisPalette.current
     AuralisGlassPanel(
@@ -687,22 +1060,12 @@ private fun DrillDownHeader(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(AuralisColors.SurfaceElevated.copy(alpha = 0.7f))
-                    .border(0.8.dp, AuralisColors.GlassBorder, CircleShape)
-                    .clickable(role = Role.Button, onClick = onBack),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = AuralisIcons.ArrowBack,
-                    contentDescription = backDescription,
-                    tint = AuralisColors.TextPrimary,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
+            HeaderIconButton(
+                icon = AuralisIcons.ArrowBack,
+                contentDescription = backDescription,
+                tint = AuralisColors.TextPrimary,
+                onClick = onBack
+            )
             Spacer(modifier = Modifier.width(12.dp))
             if (artworkUri != null) {
                 AuralisArtworkThumbnail(
@@ -748,6 +1111,13 @@ private fun DrillDownHeader(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            if (trailingActions != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = trailingActions
+                )
+            }
         }
         if (onPlayAll != null) {
             Spacer(modifier = Modifier.height(12.dp))
@@ -791,7 +1161,9 @@ private fun TrackRowCard(
     isCurrentTrack: Boolean,
     isPlaying: Boolean,
     showTrackNumber: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onAddToPlaylist: (() -> Unit)? = null,
+    onRemoveFromPlaylist: (() -> Unit)? = null
 ) {
     val palette = AuralisPalette.current
     AuralisGlassPanel(
@@ -853,7 +1225,7 @@ private fun TrackRowCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Column(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.Center
@@ -875,6 +1247,143 @@ private fun TrackRowCard(
                         modifier = Modifier.size(12.dp)
                     )
                 }
+            }
+            if (onAddToPlaylist != null) {
+                Spacer(modifier = Modifier.width(2.dp))
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onAddToPlaylist),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = AuralisIcons.Plus,
+                        contentDescription = "Add ${track.title} to playlist",
+                        tint = AuralisColors.TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            } else if (onRemoveFromPlaylist != null) {
+                Spacer(modifier = Modifier.width(2.dp))
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onRemoveFromPlaylist),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = AuralisIcons.Trash,
+                        contentDescription = "Remove ${track.title} from playlist",
+                        tint = DestructiveText,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistRowCard(
+    playlist: UserPlaylist,
+    artworkUri: String?,
+    unavailableCount: Int,
+    onOpen: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val palette = AuralisPalette.current
+    val countLabel = pluralLabel(playlist.trackIds.size, "track", "tracks")
+    val subtitle = if (unavailableCount > 0) "$countLabel · $unavailableCount unavailable" else countLabel
+
+    AuralisGlassPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = "Open playlist ${playlist.name}, $subtitle" },
+        cornerRadius = 16.dp,
+        tier = AuralisGlassTier.Secondary,
+        onClick = onOpen,
+        contentPadding = 10.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (artworkUri != null) {
+                AuralisArtworkThumbnail(
+                    artworkUri = artworkUri,
+                    contentDescription = null,
+                    size = 48.dp,
+                    cornerRadius = 12.dp
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.accentMuted)
+                        .border(0.9.dp, palette.borderHighlight, RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = AuralisIcons.Playlist,
+                        contentDescription = null,
+                        tint = palette.accent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = playlist.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = AuralisColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = AuralisColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onRename),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = AuralisIcons.Edit,
+                    contentDescription = "Rename playlist ${playlist.name}",
+                    tint = AuralisColors.TextSecondary,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onDelete),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = AuralisIcons.Trash,
+                    contentDescription = "Delete playlist ${playlist.name}",
+                    tint = DestructiveText,
+                    modifier = Modifier.size(17.dp)
+                )
             }
         }
     }
@@ -1028,6 +1537,381 @@ private fun ArtistRowCard(
                 modifier = Modifier.size(16.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun PlaylistNameDialog(
+    title: String,
+    confirmLabel: String,
+    initialName: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> String?
+) {
+    val palette = AuralisPalette.current
+    var name by remember(initialName) { mutableStateOf(initialName) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        AuralisGlassPanel(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .widthIn(max = 420.dp),
+            cornerRadius = 22.dp,
+            tier = AuralisGlassTier.Primary,
+            accentBorder = true,
+            contentPadding = 20.dp
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = AuralisColors.TextPrimary
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(AuralisColors.SurfaceElevated)
+                        .border(
+                            width = 0.9.dp,
+                            color = if (errorMessage != null) DestructiveBorder else palette.borderHighlight,
+                            shape = RoundedCornerShape(13.dp)
+                        )
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (name.isEmpty()) {
+                        Text(
+                            text = "Playlist name",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AuralisColors.TextMuted
+                        )
+                    }
+                    BasicTextField(
+                        value = name,
+                        onValueChange = { updated ->
+                            name = updated.take(PlaylistOperations.MAX_PLAYLIST_NAME_LENGTH)
+                            errorMessage = null
+                        },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = AuralisColors.TextPrimary
+                        ),
+                        cursorBrush = SolidColor(palette.accent),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { contentDescription = "Playlist name" }
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = errorMessage.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DestructiveText,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "${name.length}/${PlaylistOperations.MAX_PLAYLIST_NAME_LENGTH}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = AuralisColors.TextMuted
+                    )
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ModalActionButton(
+                        label = "Cancel",
+                        modifier = Modifier.weight(1f),
+                        background = AuralisColors.Surface,
+                        borderColor = AuralisColors.GlassBorder,
+                        textColor = AuralisColors.TextSecondary,
+                        onClick = onDismiss
+                    )
+                    ModalActionButton(
+                        label = confirmLabel,
+                        modifier = Modifier.weight(1f),
+                        background = palette.accentMuted,
+                        borderColor = palette.borderHighlight,
+                        textColor = AuralisColors.TextPrimary,
+                        onClick = {
+                            errorMessage = onConfirm(name)
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeletePlaylistDialog(
+    playlistName: String,
+    onDismiss: () -> Unit,
+    onConfirmDelete: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        AuralisGlassPanel(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .widthIn(max = 420.dp),
+            cornerRadius = 22.dp,
+            tier = AuralisGlassTier.Primary,
+            contentPadding = 20.dp
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Delete \"$playlistName\"?",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = AuralisColors.TextPrimary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "This removes the playlist from AURALIS. Your local audio files will not be deleted.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AuralisColors.TextSecondary
+                )
+                Spacer(modifier = Modifier.height(20.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ModalActionButton(
+                        label = "Cancel",
+                        modifier = Modifier.weight(1f),
+                        background = AuralisColors.Surface,
+                        borderColor = AuralisColors.GlassBorder,
+                        textColor = AuralisColors.TextSecondary,
+                        onClick = onDismiss
+                    )
+                    ModalActionButton(
+                        label = "Delete",
+                        modifier = Modifier.weight(1f),
+                        background = DestructiveFill,
+                        borderColor = DestructiveBorder,
+                        textColor = DestructiveText,
+                        onClick = onConfirmDelete
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddToPlaylistDialog(
+    track: AudioTrack,
+    playlists: List<UserPlaylist>,
+    onAddToPlaylist: (String) -> Boolean,
+    onCreateNewPlaylist: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = AuralisPalette.current
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        AuralisGlassPanel(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .widthIn(max = 420.dp),
+            cornerRadius = 22.dp,
+            tier = AuralisGlassTier.Primary,
+            accentBorder = true,
+            contentPadding = 20.dp
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Add to playlist",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = AuralisColors.TextPrimary
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "${track.title} · ${track.artist}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AuralisColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+
+                val createShape = RoundedCornerShape(13.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                        .clip(createShape)
+                        .background(palette.accentMuted)
+                        .border(0.9.dp, palette.borderHighlight, createShape)
+                        .clickable(role = Role.Button, onClick = onCreateNewPlaylist)
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = AuralisIcons.Plus,
+                        contentDescription = null,
+                        tint = palette.accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Create new playlist",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = AuralisColors.TextPrimary
+                    )
+                }
+
+                if (playlists.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        playlists.forEach { playlist ->
+                            val alreadyAdded = track.id in playlist.trackIds
+                            val rowShape = RoundedCornerShape(13.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 50.dp)
+                                    .clip(rowShape)
+                                    .background(
+                                        if (alreadyAdded) palette.secondaryMuted else AuralisColors.SurfaceElevated
+                                    )
+                                    .border(
+                                        width = 0.8.dp,
+                                        color = if (alreadyAdded) palette.secondary.copy(alpha = 0.35f) else AuralisColors.GlassBorder,
+                                        shape = rowShape
+                                    )
+                                    .clickable(
+                                        enabled = !alreadyAdded,
+                                        role = Role.Button
+                                    ) {
+                                        onAddToPlaylist(playlist.id)
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = AuralisIcons.Playlist,
+                                    contentDescription = null,
+                                    tint = if (alreadyAdded) palette.secondary else AuralisColors.TextMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = playlist.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = AuralisColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = pluralLabel(playlist.trackIds.size, "track", "tracks"),
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = AuralisColors.TextMuted
+                                    )
+                                }
+                                if (alreadyAdded) {
+                                    Icon(
+                                        imageVector = AuralisIcons.Check,
+                                        contentDescription = "Already added",
+                                        tint = palette.accent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Added",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.accent
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "No playlists yet. Create one above to add this track.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AuralisColors.TextMuted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+                ModalActionButton(
+                    label = "Done",
+                    modifier = Modifier.fillMaxWidth(),
+                    background = AuralisColors.Surface,
+                    borderColor = AuralisColors.GlassBorder,
+                    textColor = AuralisColors.TextPrimary,
+                    onClick = onDismiss
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModalActionButton(
+    label: String,
+    background: Color,
+    borderColor: Color,
+    textColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        modifier = modifier
+            .height(44.dp)
+            .clip(shape)
+            .background(background)
+            .border(0.9.dp, borderColor, shape)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = textColor,
+            maxLines = 1
+        )
     }
 }
 
