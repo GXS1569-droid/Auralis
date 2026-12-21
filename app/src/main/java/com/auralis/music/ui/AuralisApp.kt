@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.auralis.music.BuildConfig
 import com.auralis.music.data.library.AudioPermission
 import com.auralis.music.data.library.AudioPermissionNames
 import com.auralis.music.data.library.LibrarySortOption
@@ -49,6 +50,7 @@ import com.auralis.music.data.playlist.PlaylistController
 import com.auralis.music.data.playlist.PlaylistSharedPreferencesStore
 import com.auralis.music.data.playlist.PlaylistStore
 import com.auralis.music.playback.AuralisPlaybackClient
+import com.auralis.music.playback.PlaybackBuildInfo
 import com.auralis.music.ui.components.AuralisBackdrop
 import com.auralis.music.ui.components.AuralisBottomBar
 import com.auralis.music.ui.components.AuralisMiniPlayer
@@ -92,6 +94,18 @@ fun AuralisApp() {
     }
     val playbackClient = remember(context.applicationContext) {
         AuralisPlaybackClient(context.applicationContext)
+    }
+    val buildInfo = remember {
+        PlaybackBuildInfo(
+            versionName = BuildConfig.VERSION_NAME,
+            versionCode = BuildConfig.VERSION_CODE,
+            buildTimestamp = BuildConfig.BUILD_TIMESTAMP_UTC,
+            buildId = BuildConfig.DIAGNOSTIC_BUILD_ID,
+            stage1Marker = BuildConfig.STAGE1_MARKER
+        )
+    }
+    LaunchedEffect(playbackClient, buildInfo) {
+        playbackClient.setBuildInfo(buildInfo)
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -295,7 +309,10 @@ fun AuralisApp() {
                                     onDismissError = playbackClient::clearError,
                                     onOpenLibrary = { navigateTo(AuralisDestination.Library) },
                                     diagnostics = playbackDiagnostics,
-                                    onReconnect = playbackClient::reconnect
+                                    onReconnect = playbackClient::reconnect,
+                                    buildInfo = buildInfo,
+                                    onTraceUiTap = playbackClient::recordUiTapReceived,
+                                    onClearCommandTrace = playbackClient::clearCommandTrace
                                 )
                                 AuralisDestination.Equalizer -> EqualizerScreen(
                                     snapshot = audioProcessingSnapshot,

@@ -61,6 +61,71 @@ data class PlaybackDiagnosticEvent(
 }
 
 /**
+ * Ordered stages for tracing every Player control interaction from UI tap to Media3 confirmation.
+ */
+enum class CommandTraceStage(val label: String) {
+    UI_TAP_RECEIVED("1:UI_TAP"),
+    CLIENT_ENTERED("2:CLIENT_ENTERED"),
+    COMMAND_CHECKED("3:CMD_CHECK"),
+    COMMAND_ACCEPTED("4:ACCEPTED"),
+    COMMAND_REJECTED("4:REJECTED"),
+    COMMAND_DISPATCHED("5:DISPATCHED"),
+    SERVICE_RECEIVED("6:SERVICE_RECEIVED"),
+    STATE_CHANGED("7:STATE_CHANGED"),
+    COMMAND_FAILED("7:FAILED")
+}
+
+/**
+ * Build identification displayed inside Playback Diagnostics to verify the installed APK.
+ */
+data class PlaybackBuildInfo(
+    val versionName: String = "unknown",
+    val versionCode: Int = 0,
+    val buildTimestamp: String = "unknown",
+    val buildId: String = "unknown",
+    val stage1Marker: String = "unknown"
+)
+
+/**
+ * Single timestamped stage record inside the temporary on-device Playback Command Trace panel.
+ */
+data class PlaybackCommandTraceEvent(
+    val sequence: Long,
+    val timestampEpochMs: Long,
+    val control: String,
+    val stage: CommandTraceStage,
+    val detail: String,
+    val isError: Boolean = false,
+    val serviceSequence: Long? = null
+) {
+    fun formatUtcTime(): String {
+        val dayMs = ((timestampEpochMs % 86_400_000L) + 86_400_000L) % 86_400_000L
+        val hours = dayMs / 3_600_000L
+        val minutes = (dayMs % 3_600_000L) / 60_000L
+        val seconds = (dayMs % 60_000L) / 1_000L
+        val millis = dayMs % 1_000L
+        return "${hours.toString().padStart(2, '0')}:" +
+            "${minutes.toString().padStart(2, '0')}:" +
+            "${seconds.toString().padStart(2, '0')}." +
+            millis.toString().padStart(3, '0')
+    }
+
+    fun toLogLine(): String =
+        "#${sequence} [${formatUtcTime()}] [$control] ${stage.label} — $detail"
+}
+
+/**
+ * Immediate user-visible feedback emitted for taps, rejections, disconnects, errors, or confirmed state changes.
+ */
+data class PlaybackControlFeedback(
+    val sequence: Long,
+    val control: String,
+    val message: String,
+    val isWarningOrError: Boolean = false,
+    val timestampEpochMs: Long = 0L
+)
+
+/**
  * Immutable snapshot rendered by the Player screen's collapsible diagnostics section.
  */
 data class PlaybackDiagnosticsSnapshot(
@@ -74,7 +139,12 @@ data class PlaybackDiagnosticsSnapshot(
     val suppressionReason: String = PlaybackDiagnosticFormatter.SUPPRESSION_NONE_LABEL,
     val lastError: PlaybackErrorDetail? = null,
     val lastSuccessfulTransition: String? = null,
-    val recentEvents: List<PlaybackDiagnosticEvent> = emptyList()
+    val recentEvents: List<PlaybackDiagnosticEvent> = emptyList(),
+    val buildInfo: PlaybackBuildInfo = PlaybackBuildInfo(),
+    val queueSize: Int = 0,
+    val availableCommandsSummary: String = "Unknown",
+    val commandTraceEvents: List<PlaybackCommandTraceEvent> = emptyList(),
+    val latestControlFeedback: PlaybackControlFeedback? = null
 )
 
 /**
@@ -161,19 +231,200 @@ object PlaybackDiagnosticFormatter {
 }
 
 /**
+ * Pure-Kotlin length-prefixed serializer for transferring service-side command trace events
+ * inside a MediaSession diagnostics Bundle without delimiter escaping bugs.
+ */
+object ServiceCommandTraceCodec {
+    data class Entry(
+        val serviceSequence: Long,
+        val timestampEpochMs: Long,
+        val control: String,
+        val detail: String
+    )
+
+    fun encode(entries: List<Entry>): String = buildString {
+        appendField(entries.size.toString())
+        for (entry in entries) {
+            appendField(entry.serviceSequence.toString())
+            appendField(entry.timestampEpochMs.toString())
+            appendField(entry.control)
+            appendField(entry.detail)
+        }
+    }
+
+    fun decode(encoded: String?): List<Entry> {
+        if (encoded.isNullOrEmpty()) return emptyList()
+        return try {
+            var pos = 0
+            fun readField(): String {
+                val colon = encoded.indexOf(':', pos)
+                require(colon > pos)
+                val length = encoded.substring(pos, colon).toInt()
+                require(length >= 0)
+                val start = colon + 1
+                val end = start + length
+                require(end <= encoded.length && end < encoded.length && encoded[end] == ';')
+                pos = end + 1
+                return encoded.substring(start, end)
+            }
+            val count = readField().toInt()
+            require(count in 0..MAX_ENTRIES)
+            buildList(count) {
+                repeat(count) {
+                    val seq = readField().toLong()
+                    val ts = readField().toLong()
+                    val control = readField()
+                    val detail = readField()
+                    add(Entry(seq, ts, control, detail))
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun StringBuilder.appendField(value: String) {
+        append(value.length)
+        append(':')
+        append(value)
+        append(';')
+    }
+
+    private const val MAX_ENTRIES = 64
+}
+
+/**
+ * Bounded, thread-safe in-memory recorder for service-side Stage 6 command receipts.
+ */
+class ServiceCommandTraceBuffer(
+    private val maxEntries: Int = DEFAULT_MAX_ENTRIES
+) {
+    private val lock = Any()
+    private val boundedMax = maxEntries.coerceAtLeast(1)
+    private var nextSeq: Long = 1L
+    private val entries = ArrayDeque<ServiceCommandTraceCodec.Entry>()
+
+    fun record(
+        timestampEpochMs: Long,
+        control: String,
+        detail: String
+    ): ServiceCommandTraceCodec.Entry = synchronized(lock) {
+        val entry = ServiceCommandTraceCodec.Entry(
+            serviceSequence = nextSeq++,
+            timestampEpochMs = timestampEpochMs,
+            control = control,
+            detail = detail
+        )
+        entries.addLast(entry)
+        while (entries.size > boundedMax) {
+            entries.removeFirst()
+        }
+        entry
+    }
+
+    fun snapshot(): List<ServiceCommandTraceCodec.Entry> = synchronized(lock) {
+        entries.toList()
+    }
+
+    companion object {
+        const val DEFAULT_MAX_ENTRIES: Int = 24
+    }
+}
+
+/**
  * Bounded, thread-safe in-memory recorder producing immutable [PlaybackDiagnosticsSnapshot]
  * updates strictly from real observed playback lifecycle events.
  */
 class PlaybackDiagnosticsRecorder(
-    private val maxEvents: Int = DEFAULT_MAX_EVENTS
+    private val maxEvents: Int = DEFAULT_MAX_EVENTS,
+    private val maxTraceEvents: Int = DEFAULT_MAX_TRACE_EVENTS
 ) {
     private val lock = Any()
     private val boundedMax = maxEvents.coerceAtLeast(1)
+    private val boundedTraceMax = maxTraceEvents.coerceAtLeast(1)
     private var nextSequence: Long = 1L
+    private var nextTraceSequence: Long = 1L
+    private var nextFeedbackSequence: Long = 1L
+    private val seenServiceSequences = HashSet<Long>()
     private var snapshot: PlaybackDiagnosticsSnapshot = PlaybackDiagnosticsSnapshot()
 
     val currentSnapshot: PlaybackDiagnosticsSnapshot
         get() = synchronized(lock) { snapshot }
+
+    fun setBuildInfo(buildInfo: PlaybackBuildInfo): PlaybackDiagnosticsSnapshot = synchronized(lock) {
+        snapshot = snapshot.copy(buildInfo = buildInfo)
+        snapshot
+    }
+
+    fun recordTrace(
+        timestampEpochMs: Long,
+        control: String,
+        stage: CommandTraceStage,
+        detail: String,
+        isError: Boolean = false,
+        feedbackMessage: String? = null,
+        feedbackIsWarningOrError: Boolean = isError
+    ): PlaybackCommandTraceEvent = synchronized(lock) {
+        val entry = PlaybackCommandTraceEvent(
+            sequence = nextTraceSequence++,
+            timestampEpochMs = timestampEpochMs,
+            control = control,
+            stage = stage,
+            detail = detail,
+            isError = isError
+        )
+        val updatedTraces = (snapshot.commandTraceEvents + entry).takeLast(boundedTraceMax)
+        val updatedFeedback = if (feedbackMessage != null) {
+            PlaybackControlFeedback(
+                sequence = nextFeedbackSequence++,
+                control = control,
+                message = feedbackMessage,
+                isWarningOrError = feedbackIsWarningOrError,
+                timestampEpochMs = timestampEpochMs
+            )
+        } else {
+            snapshot.latestControlFeedback
+        }
+        snapshot = snapshot.copy(
+            commandTraceEvents = updatedTraces,
+            latestControlFeedback = updatedFeedback
+        )
+        entry
+    }
+
+    fun mergeServiceTraceEntries(entries: List<ServiceCommandTraceCodec.Entry>): List<PlaybackCommandTraceEvent> =
+        synchronized(lock) {
+            if (entries.isEmpty()) return emptyList()
+            val added = mutableListOf<PlaybackCommandTraceEvent>()
+            var updatedTraces = snapshot.commandTraceEvents
+            for (item in entries) {
+                if (seenServiceSequences.add(item.serviceSequence)) {
+                    val event = PlaybackCommandTraceEvent(
+                        sequence = nextTraceSequence++,
+                        timestampEpochMs = item.timestampEpochMs,
+                        control = item.control,
+                        stage = CommandTraceStage.SERVICE_RECEIVED,
+                        detail = "svcSeq=${item.serviceSequence} ${item.detail}",
+                        isError = false,
+                        serviceSequence = item.serviceSequence
+                    )
+                    added.add(event)
+                    updatedTraces = updatedTraces + event
+                }
+            }
+            if (added.isNotEmpty()) {
+                snapshot = snapshot.copy(commandTraceEvents = updatedTraces.takeLast(boundedTraceMax))
+            }
+            added
+        }
+
+    fun clearTrace(): PlaybackDiagnosticsSnapshot = synchronized(lock) {
+        snapshot = snapshot.copy(
+            commandTraceEvents = emptyList(),
+            latestControlFeedback = null
+        )
+        snapshot
+    }
 
     fun record(
         timestampEpochMs: Long,
@@ -229,7 +480,7 @@ class PlaybackDiagnosticsRecorder(
 
         val updatedEvents = (snapshot.recentEvents + entry).takeLast(boundedMax)
 
-        snapshot = PlaybackDiagnosticsSnapshot(
+        snapshot = snapshot.copy(
             serviceConnected = resolvedConnected,
             selectedTrackId = resolvedTrackId,
             mediaUri = resolvedMediaUri,
@@ -259,7 +510,9 @@ class PlaybackDiagnosticsRecorder(
         playWhenReady: Boolean? = null,
         isPlaying: Boolean? = null,
         suppressionReason: String? = null,
-        lastError: PlaybackErrorDetail? = null
+        lastError: PlaybackErrorDetail? = null,
+        queueSize: Int? = null,
+        availableCommandsSummary: String? = null
     ): PlaybackDiagnosticsSnapshot = synchronized(lock) {
         val updated = snapshot.copy(
             serviceConnected = serviceConnected ?: snapshot.serviceConnected,
@@ -270,7 +523,9 @@ class PlaybackDiagnosticsRecorder(
             playWhenReady = playWhenReady ?: snapshot.playWhenReady,
             isPlaying = isPlaying ?: snapshot.isPlaying,
             suppressionReason = suppressionReason ?: snapshot.suppressionReason,
-            lastError = lastError ?: snapshot.lastError
+            lastError = lastError ?: snapshot.lastError,
+            queueSize = queueSize ?: snapshot.queueSize,
+            availableCommandsSummary = availableCommandsSummary ?: snapshot.availableCommandsSummary
         )
         snapshot = updated
         updated
@@ -293,6 +548,7 @@ class PlaybackDiagnosticsRecorder(
 
     companion object {
         const val DEFAULT_MAX_EVENTS: Int = 20
+        const val DEFAULT_MAX_TRACE_EVENTS: Int = 40
     }
 }
 
@@ -309,4 +565,5 @@ object PlaybackDiagnosticsSessionContract {
     const val KEY_IS_PLAYING: String = "playback_diagnostics_is_playing"
     const val KEY_SUPPRESSION: String = "playback_diagnostics_suppression"
     const val KEY_ERROR: String = "playback_diagnostics_error"
+    const val KEY_SERVICE_TRACE: String = "playback_diagnostics_service_trace"
 }

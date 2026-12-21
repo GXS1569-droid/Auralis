@@ -18,10 +18,16 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        val buildTimestampUtc = java.time.Instant.now().toString()
+        buildConfigField("String", "DIAGNOSTIC_BUILD_ID", "\"stage3-cmd-trace-v1\"")
+        buildConfigField("String", "BUILD_TIMESTAMP_UTC", "\"$buildTimestampUtc\"")
+        buildConfigField("String", "STAGE1_MARKER", "\"stage1-player-controls-v1\"")
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {

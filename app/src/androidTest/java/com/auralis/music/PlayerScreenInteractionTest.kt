@@ -10,8 +10,14 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import com.auralis.music.playback.CommandTraceStage
+import com.auralis.music.playback.PlaybackBuildInfo
+import com.auralis.music.playback.PlaybackCommandTraceEvent
+import com.auralis.music.playback.PlaybackControlFeedback
+import com.auralis.music.playback.PlaybackDiagnosticsSnapshot
 import com.auralis.music.playback.PlaybackStatus
 import com.auralis.music.playback.PlaybackTrackSummary
 import com.auralis.music.playback.PlaybackUiState
@@ -309,5 +315,146 @@ class PlayerScreenInteractionTest {
             click(Offset(x = width * 0.5f, y = height / 2f))
         }
         assertTrue(seeks.isEmpty())
+    }
+
+    @Test
+    fun allSevenControls_emitUiTapTraceAndShowImmediateFeedback() {
+        val tracedControls = mutableListOf<String>()
+
+        composeTestRule.setContent {
+            AuralisTheme {
+                PlayerScreen(
+                    playbackState = PlaybackUiState(
+                        isConnected = true,
+                        queue = sampleQueue,
+                        currentIndex = 1,
+                        isPlaying = false,
+                        playWhenReady = false,
+                        status = PlaybackStatus.Ready,
+                        positionMs = 15_000L,
+                        durationMs = 180_000L
+                    ),
+                    onTogglePlayPause = {},
+                    onSkipPrevious = {},
+                    onSkipNext = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onSelectQueueIndex = {},
+                    onDismissError = {},
+                    onOpenLibrary = {},
+                    onTraceUiTap = { control, _ -> tracedControls.add(control) }
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag(PlayerTestTags.ShuffleButton).performClick()
+        composeTestRule.onNodeWithTag(PlayerTestTags.ControlFeedbackBanner).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Tap received: Shuffle", substring = true).assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag(PlayerTestTags.PreviousButton).performClick()
+        composeTestRule.onNodeWithTag(PlayerTestTags.PlayPauseButton).performClick()
+        composeTestRule.onNodeWithTag(PlayerTestTags.NextButton).performClick()
+        composeTestRule.onNodeWithTag(PlayerTestTags.RepeatButton).performClick()
+        composeTestRule.onNodeWithTag(PlayerTestTags.SeekBar).performTouchInput {
+            click(Offset(x = width * 0.5f, y = height / 2f))
+        }
+        composeTestRule.onNodeWithText("Third Track").performScrollTo().performClick()
+
+        assertEquals(
+            listOf("Shuffle", "Previous", "Play/Pause", "Next", "Repeat", "Seek bar", "Queue item"),
+            tracedControls
+        )
+    }
+
+    @Test
+    fun diagnosticsPanel_displaysBuildInfoCommandsFeedbackTraceAndClearsTrace() {
+        var clearCount = 0
+        val buildInfo = PlaybackBuildInfo(
+            versionName = "1.0.0-diag",
+            versionCode = 9,
+            buildTimestamp = "2026-12-21T10:00:00Z",
+            buildId = "stage3-cmd-trace-v1",
+            stage1Marker = "stage1-player-controls-v1"
+        )
+        val diagnostics = PlaybackDiagnosticsSnapshot(
+            serviceConnected = true,
+            playbackState = "STATE_READY",
+            playWhenReady = true,
+            isPlaying = true,
+            buildInfo = buildInfo,
+            queueSize = 263,
+            availableCommandsSummary = "PLAY_PAUSE=true, PREV=false, NEXT=true",
+            latestControlFeedback = PlaybackControlFeedback(
+                sequence = 2L,
+                control = "Previous",
+                message = "Unavailable: COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM",
+                isWarningOrError = true,
+                timestampEpochMs = 1_000L
+            ),
+            commandTraceEvents = listOf(
+                PlaybackCommandTraceEvent(
+                    sequence = 1L,
+                    timestampEpochMs = 1_000L,
+                    control = "Previous",
+                    stage = CommandTraceStage.COMMAND_REJECTED,
+                    detail = "COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM unavailable",
+                    isError = true
+                )
+            )
+        )
+
+        composeTestRule.setContent {
+            AuralisTheme {
+                PlayerScreen(
+                    playbackState = PlaybackUiState(
+                        isConnected = true,
+                        queue = sampleQueue,
+                        currentIndex = 1,
+                        isPlaying = true,
+                        playWhenReady = true,
+                        status = PlaybackStatus.Ready,
+                        durationMs = 180_000L
+                    ),
+                    onTogglePlayPause = {},
+                    onSkipPrevious = {},
+                    onSkipNext = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onSelectQueueIndex = {},
+                    onDismissError = {},
+                    onOpenLibrary = {},
+                    diagnostics = diagnostics,
+                    buildInfo = buildInfo,
+                    onClearCommandTrace = { clearCount++ }
+                )
+            }
+        }
+
+        // Warning feedback banner is visible even before expanding diagnostics.
+        composeTestRule.onNodeWithTag(PlayerTestTags.ControlFeedbackBanner).assertIsDisplayed()
+        composeTestRule.onNodeWithText(
+            "Previous: Unavailable: COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM"
+        ).assertIsDisplayed()
+
+        // Expand Playback Diagnostics panel.
+        composeTestRule.onNodeWithTag(PlayerTestTags.DiagnosticsToggle)
+            .performScrollTo()
+            .performClick()
+
+        composeTestRule.onNodeWithTag(PlayerTestTags.BuildInfoSection).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("1.0.0-diag").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("stage3-cmd-trace-v1").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("stage1-player-controls-v1").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("263").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("PLAY_PAUSE=true, PREV=false, NEXT=true")
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag(PlayerTestTags.CommandTraceSection).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("4:REJECTED", substring = true).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag(PlayerTestTags.CommandTraceClearButton).performScrollTo().performClick()
+        assertEquals(1, clearCount)
     }
 }

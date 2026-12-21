@@ -69,6 +69,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.auralis.music.data.library.AudioMetadataMapper
+import com.auralis.music.playback.CommandTraceStage
+import com.auralis.music.playback.PlaybackBuildInfo
 import com.auralis.music.playback.PlaybackDiagnosticsSnapshot
 import com.auralis.music.playback.PlaybackQueueLogic
 import com.auralis.music.playback.PlaybackStatus
@@ -97,6 +99,12 @@ object PlayerTestTags {
     const val ReconnectButton = "player_reconnect_button"
     const val StatusBanner = "player_status_banner"
     const val EmptyQueueCta = "player_empty_queue_cta"
+    const val ControlFeedbackBanner = "player_control_feedback_banner"
+    const val DiagnosticsToggle = "player_diagnostics_toggle"
+    const val DiagnosticsPanel = "player_diagnostics_panel"
+    const val BuildInfoSection = "player_build_info_section"
+    const val CommandTraceSection = "player_command_trace_section"
+    const val CommandTraceClearButton = "player_command_trace_clear_button"
 }
 
 @Composable
@@ -113,12 +121,23 @@ fun PlayerScreen(
     onOpenLibrary: () -> Unit,
     modifier: Modifier = Modifier,
     diagnostics: PlaybackDiagnosticsSnapshot = PlaybackDiagnosticsSnapshot(),
-    onReconnect: () -> Unit = {}
+    onReconnect: () -> Unit = {},
+    buildInfo: PlaybackBuildInfo = PlaybackBuildInfo(),
+    onTraceUiTap: (control: String, detail: String) -> Unit = { _, _ -> },
+    onClearCommandTrace: () -> Unit = {}
 ) {
     val palette = AuralisPalette.current
     val currentTrack = playbackState.currentTrack
     var isDraggingSeek by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableStateOf(0f) }
+    var lastLocalTap by remember { mutableStateOf<String?>(null) }
+    var lastLocalTapFeedbackSeq by remember { mutableStateOf<Long?>(null) }
+
+    fun recordLocalTap(control: String, detail: String) {
+        lastLocalTap = "Tap received: $control ($detail)"
+        lastLocalTapFeedbackSeq = diagnostics.latestControlFeedback?.sequence
+        onTraceUiTap(control, detail)
+    }
 
     LaunchedEffect(currentTrack?.id) {
         isDraggingSeek = false
@@ -412,6 +431,9 @@ fun PlayerScreen(
             val seekEnabled = currentTrack != null && playbackState.durationMs > 0L
             val latestDurationMs by rememberUpdatedState(playbackState.durationMs)
             val latestOnSeekTo by rememberUpdatedState(onSeekTo)
+            val latestRecordLocalTap by rememberUpdatedState<(String, String) -> Unit> { control, detail ->
+                recordLocalTap(control, detail)
+            }
             val seekStateText = "${AudioMetadataMapper.formatDuration(displayedPositionMs)} of ${
                 PlaybackQueueLogic.formatDurationOrPlaceholder(playbackState.durationMs)
             }"
@@ -433,6 +455,7 @@ fun PlayerScreen(
                                     fraction = targetValue,
                                     durationMs = latestDurationMs
                                 )
+                                latestRecordLocalTap("Seek bar", "a11y target=${targetMs}ms")
                                 latestOnSeekTo(targetMs)
                                 true
                             }
@@ -462,12 +485,12 @@ fun PlayerScreen(
                                                 x = releaseChange.position.x,
                                                 widthPx = size.width.toFloat()
                                             ) ?: return@awaitEachGesture
-                                            latestOnSeekTo(
-                                                PlayerSeekMath.positionMsFromFraction(
-                                                    fraction = tapFraction,
-                                                    durationMs = latestDurationMs
-                                                )
+                                            val tapTargetMs = PlayerSeekMath.positionMsFromFraction(
+                                                fraction = tapFraction,
+                                                durationMs = latestDurationMs
                                             )
+                                            latestRecordLocalTap("Seek bar", "tap target=${tapTargetMs}ms")
+                                            latestOnSeekTo(tapTargetMs)
                                         }
                                         return@awaitEachGesture
                                     }
@@ -494,6 +517,7 @@ fun PlayerScreen(
                                         )
                                         isDraggingSeek = false
                                         if (completed && latestDurationMs > 0L) {
+                                            latestRecordLocalTap("Seek bar", "drag target=${targetMs}ms")
                                             latestOnSeekTo(targetMs)
                                         }
                                     }
@@ -568,7 +592,10 @@ fun PlayerScreen(
                 tint = if (playbackState.shuffleEnabled) palette.accent else AuralisColors.TextMuted,
                 enabled = playbackState.hasQueue,
                 testTag = PlayerTestTags.ShuffleButton,
-                onClick = onToggleShuffle
+                onClick = {
+                    recordLocalTap("Shuffle", "target=${!playbackState.shuffleEnabled}")
+                    onToggleShuffle()
+                }
             )
             TransportIconButton(
                 icon = AuralisIcons.SkipPrevious,
@@ -576,7 +603,10 @@ fun PlayerScreen(
                 tint = if (playbackState.canSkipPrevious) AuralisColors.TextPrimary else AuralisColors.TextMuted,
                 enabled = playbackState.canSkipPrevious,
                 testTag = PlayerTestTags.PreviousButton,
-                onClick = onSkipPrevious
+                onClick = {
+                    recordLocalTap("Previous", "index=${playbackState.currentIndex}")
+                    onSkipPrevious()
+                }
             )
             val playPauseStateDescription = when {
                 !playbackState.hasQueue -> "Disabled: no track queued"
@@ -608,7 +638,13 @@ fun PlayerScreen(
                     .clickable(
                         enabled = playbackState.hasQueue,
                         role = Role.Button,
-                        onClick = onTogglePlayPause
+                        onClick = {
+                            recordLocalTap(
+                                "Play/Pause",
+                                "isPlaying=${playbackState.isPlaying},pwr=${playbackState.playWhenReady}"
+                            )
+                            onTogglePlayPause()
+                        }
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -625,7 +661,10 @@ fun PlayerScreen(
                 tint = if (playbackState.canSkipNext) AuralisColors.TextPrimary else AuralisColors.TextMuted,
                 enabled = playbackState.canSkipNext,
                 testTag = PlayerTestTags.NextButton,
-                onClick = onSkipNext
+                onClick = {
+                    recordLocalTap("Next", "index=${playbackState.currentIndex}")
+                    onSkipNext()
+                }
             )
             TransportIconButton(
                 icon = AuralisIcons.Repeat,
@@ -642,7 +681,10 @@ fun PlayerScreen(
                 enabled = playbackState.hasQueue,
                 badgeText = if (playbackState.repeatMode == RepeatModeOption.One) "1" else null,
                 testTag = PlayerTestTags.RepeatButton,
-                onClick = onCycleRepeat
+                onClick = {
+                    recordLocalTap("Repeat", "current=${playbackState.repeatMode.name}")
+                    onCycleRepeat()
+                }
             )
         }
 
@@ -660,6 +702,41 @@ fun PlayerScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+
+        val latestFeedback = diagnostics.latestControlFeedback
+        val showLocalTap = lastLocalTap != null &&
+            (latestFeedback == null || latestFeedback.sequence == lastLocalTapFeedbackSeq)
+        val feedbackText = if (showLocalTap) {
+            lastLocalTap
+        } else {
+            latestFeedback?.let { "${it.control}: ${it.message}" }
+        }
+        val feedbackIsWarning = !showLocalTap && latestFeedback?.isWarningOrError == true
+        if (feedbackText != null) {
+            Spacer(modifier = Modifier.height(10.dp))
+            AuralisGlassPanel(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(PlayerTestTags.ControlFeedbackBanner),
+                cornerRadius = 12.dp,
+                tier = AuralisGlassTier.Subtle,
+                borderColor = if (feedbackIsWarning) Color(0x55FF7A7A) else AuralisColors.GlassBorderSubtle,
+                backgroundColor = if (feedbackIsWarning) {
+                    Color(0x22FF5A5A)
+                } else {
+                    AuralisColors.SurfaceElevated.copy(alpha = 0.48f)
+                },
+                contentPadding = 10.dp
+            ) {
+                Text(
+                    text = feedbackText,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = if (feedbackIsWarning) Color(0xFFFF8A8A) else AuralisColors.TextSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(26.dp))
@@ -738,7 +815,10 @@ fun PlayerScreen(
                                     }
                                 }
                             }
-                            .clickable(role = Role.Button) { onSelectQueueIndex(queueIndex) }
+                            .clickable(role = Role.Button) {
+                                recordLocalTap("Queue item", "index=$queueIndex,trackId=${track.id}")
+                                onSelectQueueIndex(queueIndex)
+                            }
                             .padding(horizontal = 10.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -790,23 +870,40 @@ fun PlayerScreen(
         }
 
         Spacer(modifier = Modifier.height(20.dp))
-        PlaybackDiagnosticsSection(diagnostics = diagnostics)
+        PlaybackDiagnosticsSection(
+            diagnostics = diagnostics,
+            buildInfo = buildInfo,
+            onClearCommandTrace = onClearCommandTrace
+        )
     }
 }
 
 @Composable
 private fun PlaybackDiagnosticsSection(
-    diagnostics: PlaybackDiagnosticsSnapshot
+    diagnostics: PlaybackDiagnosticsSnapshot,
+    buildInfo: PlaybackBuildInfo,
+    onClearCommandTrace: () -> Unit
 ) {
     val palette = AuralisPalette.current
     val clipboardManager = LocalClipboardManager.current
     var expanded by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
+    val effectiveBuildInfo = if (diagnostics.buildInfo.buildId != "unknown") {
+        diagnostics.buildInfo
+    } else {
+        buildInfo
+    }
 
-    val diagnosticsText = remember(diagnostics) {
+    val diagnosticsText = remember(diagnostics, effectiveBuildInfo) {
         buildString {
             appendLine("Playback Diagnostics")
+            appendLine("Version: ${effectiveBuildInfo.versionName} (${effectiveBuildInfo.versionCode})")
+            appendLine("Build ID: ${effectiveBuildInfo.buildId}")
+            appendLine("Build Time (UTC): ${effectiveBuildInfo.buildTimestamp}")
+            appendLine("Stage 1 Marker: ${effectiveBuildInfo.stage1Marker}")
             appendLine("Service: ${if (diagnostics.serviceConnected) "Connected" else "Disconnected"}")
+            appendLine("Queue Size: ${diagnostics.queueSize}")
+            appendLine("Commands: ${diagnostics.availableCommandsSummary}")
             appendLine("Track ID: ${diagnostics.selectedTrackId ?: "None"}")
             appendLine("Media URI: ${diagnostics.mediaUri ?: "None"}")
             appendLine("MIME Type: ${diagnostics.mimeType ?: "None"}")
@@ -816,6 +913,13 @@ private fun PlaybackDiagnosticsSection(
             appendLine("Suppression: ${diagnostics.suppressionReason}")
             appendLine("Last Transition: ${diagnostics.lastSuccessfulTransition ?: "None"}")
             appendLine("Last Error: ${diagnostics.lastError?.toDisplayString() ?: "None"}")
+            diagnostics.latestControlFeedback?.let {
+                appendLine("Latest Feedback: [${it.control}] ${it.message}")
+            }
+            if (diagnostics.commandTraceEvents.isNotEmpty()) {
+                appendLine("Playback Command Trace (${diagnostics.commandTraceEvents.size})")
+                diagnostics.commandTraceEvents.takeLast(20).reversed().forEach { appendLine(it.toLogLine()) }
+            }
             if (diagnostics.recentEvents.isNotEmpty()) {
                 appendLine("Recent Events")
                 diagnostics.recentEvents.takeLast(8).reversed().forEach { appendLine(it.toLogLine()) }
@@ -832,6 +936,7 @@ private fun PlaybackDiagnosticsSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .testTag(PlayerTestTags.DiagnosticsToggle)
                 .clip(RoundedCornerShape(10.dp))
                 .semantics {
                     stateDescription = if (expanded) "Expanded" else "Collapsed"
@@ -870,69 +975,159 @@ private fun PlaybackDiagnosticsSection(
         }
 
         if (expanded) {
-            Spacer(modifier = Modifier.height(10.dp))
-            HorizontalDivider(thickness = 1.dp, color = AuralisColors.GlassBorderSubtle)
-            Spacer(modifier = Modifier.height(10.dp))
+            Column(modifier = Modifier.testTag(PlayerTestTags.DiagnosticsPanel)) {
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(thickness = 1.dp, color = AuralisColors.GlassBorderSubtle)
+                Spacer(modifier = Modifier.height(10.dp))
 
-            DiagnosticRow("Service", if (diagnostics.serviceConnected) "Connected" else "Disconnected")
-            DiagnosticRow("Track ID", diagnostics.selectedTrackId ?: "None")
-            DiagnosticRow("Media URI", diagnostics.mediaUri ?: "None")
-            DiagnosticRow("MIME Type", diagnostics.mimeType ?: "None")
-            DiagnosticRow("Playback State", diagnostics.playbackState)
-            DiagnosticRow("playWhenReady", diagnostics.playWhenReady.toString())
-            DiagnosticRow("isPlaying", diagnostics.isPlaying.toString())
-            DiagnosticRow("Suppression", diagnostics.suppressionReason)
-            DiagnosticRow(
-                "Last Transition",
-                diagnostics.lastSuccessfulTransition ?: "None"
-            )
-            DiagnosticRow(
-                "Last Error",
-                diagnostics.lastError?.toDisplayString() ?: "None",
-                valueColor = if (diagnostics.lastError != null) {
-                    Color(0xFFFF8A8A)
-                } else {
-                    AuralisColors.TextSecondary
+                Column(modifier = Modifier.testTag(PlayerTestTags.BuildInfoSection)) {
+                    Text(
+                        text = "Build Identification",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = AuralisColors.TextMuted
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    DiagnosticRow("Version", effectiveBuildInfo.versionName)
+                    DiagnosticRow("Version Code", effectiveBuildInfo.versionCode.toString())
+                    DiagnosticRow("Build ID", effectiveBuildInfo.buildId)
+                    DiagnosticRow("Build Time", effectiveBuildInfo.buildTimestamp)
+                    DiagnosticRow("Stage 1 Marker", effectiveBuildInfo.stage1Marker)
                 }
-            )
 
-            if (diagnostics.recentEvents.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 HorizontalDivider(thickness = 1.dp, color = AuralisColors.GlassBorderSubtle)
                 Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+
+                DiagnosticRow("Service", if (diagnostics.serviceConnected) "Connected" else "Disconnected")
+                DiagnosticRow("Queue Size", diagnostics.queueSize.toString())
+                DiagnosticRow("Commands", diagnostics.availableCommandsSummary)
+                DiagnosticRow("Track ID", diagnostics.selectedTrackId ?: "None")
+                DiagnosticRow("Media URI", diagnostics.mediaUri ?: "None")
+                DiagnosticRow("MIME Type", diagnostics.mimeType ?: "None")
+                DiagnosticRow("Playback State", diagnostics.playbackState)
+                DiagnosticRow("playWhenReady", diagnostics.playWhenReady.toString())
+                DiagnosticRow("isPlaying", diagnostics.isPlaying.toString())
+                DiagnosticRow("Suppression", diagnostics.suppressionReason)
+                DiagnosticRow(
+                    "Last Transition",
+                    diagnostics.lastSuccessfulTransition ?: "None"
+                )
+                diagnostics.latestControlFeedback?.let { feedback ->
+                    DiagnosticRow(
+                        "Last Feedback",
+                        "[${feedback.control}] ${feedback.message}",
+                        valueColor = if (feedback.isWarningOrError) {
+                            Color(0xFFFF8A8A)
+                        } else {
+                            AuralisColors.TextSecondary
+                        }
+                    )
+                }
+                DiagnosticRow(
+                    "Last Error",
+                    diagnostics.lastError?.toDisplayString() ?: "None",
+                    valueColor = if (diagnostics.lastError != null) {
+                        Color(0xFFFF8A8A)
+                    } else {
+                        AuralisColors.TextSecondary
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider(thickness = 1.dp, color = AuralisColors.GlassBorderSubtle)
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Column(modifier = Modifier.testTag(PlayerTestTags.CommandTraceSection)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Playback Command Trace (${diagnostics.commandTraceEvents.size})",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = AuralisColors.TextMuted,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "Clear",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = AuralisColors.TextSecondary,
+                                modifier = Modifier
+                                    .testTag(PlayerTestTags.CommandTraceClearButton)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(role = Role.Button) {
+                                        copied = false
+                                        onClearCommandTrace()
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                            Text(
+                                text = if (copied) "Copied" else "Copy",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = palette.accent,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(role = Role.Button) {
+                                        clipboardManager.setText(AnnotatedString(diagnosticsText))
+                                        copied = true
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    if (diagnostics.commandTraceEvents.isEmpty()) {
+                        Text(
+                            text = "No control interactions recorded yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AuralisColors.TextMuted,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp)
+                        )
+                    } else {
+                        diagnostics.commandTraceEvents.takeLast(20).reversed().forEach { event ->
+                            val lineColor = when {
+                                event.isError ||
+                                    event.stage == CommandTraceStage.COMMAND_REJECTED ||
+                                    event.stage == CommandTraceStage.COMMAND_FAILED -> Color(0xFFFF8A8A)
+                                event.stage == CommandTraceStage.STATE_CHANGED -> palette.accent
+                                else -> AuralisColors.TextSecondary
+                            }
+                            Text(
+                                text = event.toLogLine(),
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                color = lineColor,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (diagnostics.recentEvents.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    HorizontalDivider(thickness = 1.dp, color = AuralisColors.GlassBorderSubtle)
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = "Recent Events",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = AuralisColors.TextMuted
                     )
-                    Text(
-                        text = if (copied) "Copied" else "Copy",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = palette.accent,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(role = Role.Button) {
-                                clipboardManager.setText(AnnotatedString(diagnosticsText))
-                                copied = true
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                diagnostics.recentEvents.takeLast(8).reversed().forEach { event ->
-                    Text(
-                        text = event.toLogLine(),
-                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                        color = if (event.error != null) Color(0xFFFF8A8A) else AuralisColors.TextSecondary,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp)
-                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    diagnostics.recentEvents.takeLast(8).reversed().forEach { event ->
+                        Text(
+                            text = event.toLogLine(),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            color = if (event.error != null) Color(0xFFFF8A8A) else AuralisColors.TextSecondary,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp)
+                        )
+                    }
                 }
             }
         }

@@ -13,6 +13,7 @@ import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
@@ -65,6 +66,7 @@ class AuralisPlaybackService : MediaSessionService() {
     private var lastPublishedAudioProcessingSnapshot: AudioProcessingRuntimeSnapshot? = null
     private lateinit var stateStore: PlaybackStateStore
     private val persistHandler = Handler(Looper.getMainLooper())
+    private val commandTraceBuffer = ServiceCommandTraceBuffer()
     private var hasUserMutatedQueue = false
 
     private val visualizationTickRunnable = object : Runnable {
@@ -428,6 +430,10 @@ class AuralisPlaybackService : MediaSessionService() {
                                 )
                             )
                             putString(PlaybackDiagnosticsSessionContract.KEY_ERROR, error)
+                            putString(
+                                PlaybackDiagnosticsSessionContract.KEY_SERVICE_TRACE,
+                                ServiceCommandTraceCodec.encode(commandTraceBuffer.snapshot())
+                            )
                         }
                         Futures.immediateFuture(
                             SessionResult(SessionResult.RESULT_SUCCESS, diagnostics)
@@ -468,7 +474,65 @@ class AuralisPlaybackService : MediaSessionService() {
             }
         }
 
-        mediaSession = MediaSession.Builder(this, player)
+        // Diagnostic-only ForwardingPlayer records Stage 6 command receipt inside the service
+        // while delegating every call unchanged to the single ExoPlayer instance.
+        val sessionPlayer = object : ForwardingPlayer(player) {
+            override fun play() {
+                recordServiceCommandReceipt("Play/Pause", "play() received")
+                super.play()
+            }
+
+            override fun pause() {
+                recordServiceCommandReceipt("Play/Pause", "pause() received")
+                super.pause()
+            }
+
+            override fun prepare() {
+                recordServiceCommandReceipt("Playback", "prepare() received")
+                super.prepare()
+            }
+
+            override fun seekToPreviousMediaItem() {
+                recordServiceCommandReceipt("Previous", "seekToPreviousMediaItem() received")
+                super.seekToPreviousMediaItem()
+            }
+
+            override fun seekToNextMediaItem() {
+                recordServiceCommandReceipt("Next", "seekToNextMediaItem() received")
+                super.seekToNextMediaItem()
+            }
+
+            override fun seekTo(positionMs: Long) {
+                recordServiceCommandReceipt("Seek bar", "seekTo(${positionMs}ms) received")
+                super.seekTo(positionMs)
+            }
+
+            override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
+                recordServiceCommandReceipt(
+                    "Queue item",
+                    "seekTo(index=$mediaItemIndex, ${positionMs}ms) received"
+                )
+                super.seekTo(mediaItemIndex, positionMs)
+            }
+
+            override fun setShuffleModeEnabled(shuffleModeEnabled: Boolean) {
+                recordServiceCommandReceipt(
+                    "Shuffle",
+                    "setShuffleModeEnabled($shuffleModeEnabled) received"
+                )
+                super.setShuffleModeEnabled(shuffleModeEnabled)
+            }
+
+            override fun setRepeatMode(repeatMode: Int) {
+                recordServiceCommandReceipt(
+                    "Repeat",
+                    "setRepeatMode(${repeatMode.toRepeatOption()}) received"
+                )
+                super.setRepeatMode(repeatMode)
+            }
+        }
+
+        mediaSession = MediaSession.Builder(this, sessionPlayer)
             .setSessionActivity(sessionActivityPendingIntent)
             .setCallback(sessionCallback)
             .build()
@@ -485,6 +549,18 @@ class AuralisPlaybackService : MediaSessionService() {
             event = "serviceCreated",
             player = player,
             note = "media_session_ready,queueSize=${player.mediaItemCount}"
+        )
+    }
+
+    private fun recordServiceCommandReceipt(control: String, detail: String) {
+        val entry = commandTraceBuffer.record(
+            timestampEpochMs = System.currentTimeMillis(),
+            control = control,
+            detail = detail
+        )
+        Log.d(
+            PlaybackDiagnosticFormatter.LOG_TAG,
+            "svcSeq=${entry.serviceSequence} source=Service event=commandReceived control=$control detail=$detail"
         )
     }
 

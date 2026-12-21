@@ -94,6 +94,11 @@ class AuralisPlaybackClient(context: Context) {
                     null
                 }
             )
+            recordCommandTrace(
+                control = "Playback",
+                stage = CommandTraceStage.STATE_CHANGED,
+                detail = "playbackState=$stateLabel,playWhenReady=${activeController?.playWhenReady},isPlaying=${activeController?.isPlaying}"
+            )
             if (playbackState == Player.STATE_READY && activeController != null) {
                 requestServiceDiagnostics(activeController, "after_playback_ready")
             }
@@ -117,6 +122,11 @@ class AuralisPlaybackClient(context: Context) {
                     PlaybackDiagnosticFormatter.suppressionReasonLabel(it.playbackSuppressionReason)
                 },
                 note = "reason=$reason"
+            )
+            recordCommandTrace(
+                control = "Play/Pause",
+                stage = CommandTraceStage.STATE_CHANGED,
+                detail = "playWhenReady=$playWhenReady (reason=$reason)"
             )
         }
 
@@ -150,6 +160,57 @@ class AuralisPlaybackClient(context: Context) {
                     null
                 }
             )
+            recordCommandTrace(
+                control = "Play/Pause",
+                stage = CommandTraceStage.STATE_CHANGED,
+                detail = "isPlaying=$isPlaying state=${stateLabel ?: "UNKNOWN"}",
+                feedbackMessage = if (isPlaying) "Confirmed: playing" else "Confirmed: paused",
+                feedbackIsWarningOrError = false
+            )
+        }
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            recordCommandTrace(
+                control = "Shuffle",
+                stage = CommandTraceStage.STATE_CHANGED,
+                detail = "shuffleModeEnabled=$shuffleModeEnabled",
+                feedbackMessage = if (shuffleModeEnabled) "Confirmed: shuffle on" else "Confirmed: shuffle off",
+                feedbackIsWarningOrError = false
+            )
+        }
+
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            val mode = repeatMode.toRepeatOption()
+            recordCommandTrace(
+                control = "Repeat",
+                stage = CommandTraceStage.STATE_CHANGED,
+                detail = "repeatMode=$mode",
+                feedbackMessage = "Confirmed: repeat ${mode.name.lowercase()}",
+                feedbackIsWarningOrError = false
+            )
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK ||
+                reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT
+            ) {
+                val control = if (oldPosition.mediaItemIndex != newPosition.mediaItemIndex) {
+                    "Track switch"
+                } else {
+                    "Seek bar"
+                }
+                recordCommandTrace(
+                    control = control,
+                    stage = CommandTraceStage.STATE_CHANGED,
+                    detail = "index=${oldPosition.mediaItemIndex}->${newPosition.mediaItemIndex},posMs=${newPosition.positionMs},reason=$reason",
+                    feedbackMessage = "Confirmed: index ${newPosition.mediaItemIndex + 1} at ${newPosition.positionMs}ms",
+                    feedbackIsWarningOrError = false
+                )
+            }
         }
 
         override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
@@ -196,6 +257,14 @@ class AuralisPlaybackClient(context: Context) {
                 },
                 error = detail
             )
+            recordCommandTrace(
+                control = "Playback",
+                stage = CommandTraceStage.COMMAND_FAILED,
+                detail = detail.toDisplayString(),
+                isError = true,
+                feedbackMessage = "Playback failed: ${error.errorCodeName}",
+                feedbackIsWarningOrError = true
+            )
             _uiState.value = _uiState.value.copy(
                 isPlaying = false,
                 errorMessage = PlaybackQueueLogic.formatPlaybackError(error.errorCodeName)
@@ -231,6 +300,14 @@ class AuralisPlaybackClient(context: Context) {
                 )
                 audioProcessingSync.onUnexpectedDisconnect()
                 _audioProcessingState.value = audioProcessingSync.currentSnapshot
+                recordCommandTrace(
+                    control = "Service",
+                    stage = CommandTraceStage.COMMAND_FAILED,
+                    detail = "MediaController disconnected unexpectedly",
+                    isError = true,
+                    feedbackMessage = "Playback service disconnected",
+                    feedbackIsWarningOrError = true
+                )
                 scheduleAutoReconnectIfEligible()
             }
         }
@@ -352,6 +429,14 @@ class AuralisPlaybackClient(context: Context) {
                         errorMessage = exception.localizedMessage?.takeIf { it.isNotBlank() }
                             ?: "Unable to connect to playback service."
                     )
+                    recordCommandTrace(
+                        control = "Service",
+                        stage = CommandTraceStage.COMMAND_FAILED,
+                        detail = "connect failed: ${detail.toDisplayString()} ($droppedNote)",
+                        isError = true,
+                        feedbackMessage = "Service connect failed: ${exception.javaClass.simpleName}",
+                        feedbackIsWarningOrError = true
+                    )
                 }
             },
             mainExecutor
@@ -452,6 +537,53 @@ class AuralisPlaybackClient(context: Context) {
         applyPlayTracks(activeController, tracks, selectedTrackId)
     }
 
+    fun setBuildInfo(buildInfo: PlaybackBuildInfo) {
+        _diagnosticsState.value = diagnosticsRecorder.setBuildInfo(buildInfo)
+    }
+
+    /**
+     * Records Stage 1 (UI tap received) directly from PlayerScreen before invoking the client method.
+     */
+    fun recordUiTapReceived(control: String, detail: String = "onClick fired") {
+        recordCommandTrace(
+            control = control,
+            stage = CommandTraceStage.UI_TAP_RECEIVED,
+            detail = detail,
+            feedbackMessage = "$control tapped — waiting for client check…",
+            feedbackIsWarningOrError = false
+        )
+    }
+
+    fun clearCommandTrace() {
+        _diagnosticsState.value = diagnosticsRecorder.clearTrace()
+    }
+
+    private fun recordCommandTrace(
+        control: String,
+        stage: CommandTraceStage,
+        detail: String,
+        isError: Boolean = false,
+        feedbackMessage: String? = null,
+        feedbackIsWarningOrError: Boolean = isError
+    ) {
+        val entry = diagnosticsRecorder.recordTrace(
+            timestampEpochMs = System.currentTimeMillis(),
+            control = control,
+            stage = stage,
+            detail = detail,
+            isError = isError,
+            feedbackMessage = feedbackMessage,
+            feedbackIsWarningOrError = feedbackIsWarningOrError
+        )
+        _diagnosticsState.value = diagnosticsRecorder.currentSnapshot
+        val line = "trace ${entry.toLogLine()}"
+        when {
+            isError || stage == CommandTraceStage.COMMAND_REJECTED || stage == CommandTraceStage.COMMAND_FAILED ->
+                Log.w(PlaybackDiagnosticFormatter.LOG_TAG, line)
+            else -> Log.d(PlaybackDiagnosticFormatter.LOG_TAG, line)
+        }
+    }
+
     /**
      * Records a UI-boundary control interaction before command validation or IPC dispatch,
      * allowing diagnostics to distinguish missed taps from rejected or failed commands.
@@ -470,7 +602,20 @@ class AuralisPlaybackClient(context: Context) {
 
     fun togglePlayPause() {
         recordUiControlTap("togglePlayPause")
+        recordCommandTrace(
+            control = "Play/Pause",
+            stage = CommandTraceStage.CLIENT_ENTERED,
+            detail = "connected=${controller != null},queue=${_uiState.value.queue.size},status=${_uiState.value.status}"
+        )
         val activeController = controller ?: run {
+            recordCommandTrace(
+                control = "Play/Pause",
+                stage = CommandTraceStage.COMMAND_REJECTED,
+                detail = "Service disconnected — queued for reconnect",
+                isError = true,
+                feedbackMessage = "Service disconnected — Play/Pause queued, reconnecting…",
+                feedbackIsWarningOrError = true
+            )
             queueTransportCommandAndReconnect(PendingTransportCommand.TogglePlayPause)
             return
         }
@@ -482,6 +627,11 @@ class AuralisPlaybackClient(context: Context) {
             playWhenReady = activeController.playWhenReady,
             isBuffering = isBuffering
         )
+        recordCommandTrace(
+            control = "Play/Pause",
+            stage = CommandTraceStage.COMMAND_CHECKED,
+            detail = "CMD_PLAY_PAUSE=$canPlayPause,CMD_PREPARE=$canPrepare,shouldPause=$shouldPause,queueSize=${activeController.mediaItemCount}"
+        )
         recordDiagnostic(
             event = "controlPlayPause",
             trackId = activeController.currentMediaItem?.mediaId,
@@ -491,7 +641,49 @@ class AuralisPlaybackClient(context: Context) {
             isPlaying = activeController.isPlaying,
             note = "commandPlayPause=$canPlayPause,commandPrepare=$canPrepare,shouldPause=$shouldPause,queueSize=${activeController.mediaItemCount}"
         )
-        if (activeController.mediaItemCount == 0 || !canPlayPause) return
+        if (activeController.mediaItemCount == 0) {
+            recordCommandTrace(
+                control = "Play/Pause",
+                stage = CommandTraceStage.COMMAND_REJECTED,
+                detail = "Queue empty (0 items)",
+                isError = true,
+                feedbackMessage = "Play/Pause unavailable: queue is empty",
+                feedbackIsWarningOrError = true
+            )
+            return
+        }
+        if (!canPlayPause) {
+            recordCommandTrace(
+                control = "Play/Pause",
+                stage = CommandTraceStage.COMMAND_REJECTED,
+                detail = "Player.COMMAND_PLAY_PAUSE unavailable",
+                isError = true,
+                feedbackMessage = "Play/Pause unavailable: COMMAND_PLAY_PAUSE disabled by session/player",
+                feedbackIsWarningOrError = true
+            )
+            return
+        }
+        val actionLabel = if (shouldPause) "pause()" else "play()"
+        if (!shouldPause &&
+            (activeController.playbackState == Player.STATE_IDLE ||
+                activeController.playbackState == Player.STATE_ENDED) &&
+            !canPrepare
+        ) {
+            recordCommandTrace(
+                control = "Play/Pause",
+                stage = CommandTraceStage.COMMAND_REJECTED,
+                detail = "Player.COMMAND_PREPARE unavailable in ${PlaybackDiagnosticFormatter.playbackStateLabel(activeController.playbackState)}",
+                isError = true,
+                feedbackMessage = "Play unavailable: COMMAND_PREPARE disabled",
+                feedbackIsWarningOrError = true
+            )
+            return
+        }
+        recordCommandTrace(
+            control = "Play/Pause",
+            stage = CommandTraceStage.COMMAND_ACCEPTED,
+            detail = "action=$actionLabel"
+        )
         try {
             if (shouldPause) {
                 activeController.pause()
@@ -499,7 +691,6 @@ class AuralisPlaybackClient(context: Context) {
                 if (activeController.playbackState == Player.STATE_IDLE ||
                     activeController.playbackState == Player.STATE_ENDED
                 ) {
-                    if (!canPrepare) return
                     if (activeController.playbackState == Player.STATE_ENDED) {
                         activeController.seekTo(0, 0L)
                     }
@@ -507,8 +698,23 @@ class AuralisPlaybackClient(context: Context) {
                 }
                 activeController.play()
             }
+            recordCommandTrace(
+                control = "Play/Pause",
+                stage = CommandTraceStage.COMMAND_DISPATCHED,
+                detail = "$actionLabel sent to MediaController",
+                feedbackMessage = "Play/Pause sent ($actionLabel) — awaiting confirmation…"
+            )
             syncFromPlayer(activeController)
+            requestServiceDiagnostics(activeController, "after_play_pause")
         } catch (exception: Exception) {
+            recordCommandTrace(
+                control = "Play/Pause",
+                stage = CommandTraceStage.COMMAND_FAILED,
+                detail = "${exception.javaClass.simpleName}: ${exception.message}",
+                isError = true,
+                feedbackMessage = "Play/Pause failed: ${exception.message ?: exception.javaClass.simpleName}",
+                feedbackIsWarningOrError = true
+            )
             recordDiagnostic(
                 event = "controlPlayPauseFailed",
                 controllerConnected = true,
@@ -519,32 +725,94 @@ class AuralisPlaybackClient(context: Context) {
 
     fun skipToPrevious() {
         recordUiControlTap("skipToPrevious")
+        recordCommandTrace(
+            control = "Previous",
+            stage = CommandTraceStage.CLIENT_ENTERED,
+            detail = "connected=${controller != null},queue=${_uiState.value.queue.size}"
+        )
         val activeController = controller ?: run {
+            recordCommandTrace(
+                control = "Previous",
+                stage = CommandTraceStage.COMMAND_REJECTED,
+                detail = "Service disconnected — queued for reconnect",
+                isError = true,
+                feedbackMessage = "Service disconnected — Previous queued, reconnecting…",
+                feedbackIsWarningOrError = true
+            )
             queueTransportCommandAndReconnect(PendingTransportCommand.SkipPrevious)
             return
         }
         val canSeekCurrent = activeController.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
         val canSkipPrevious = activeController.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+        val posMs = activeController.currentPosition
+        recordCommandTrace(
+            control = "Previous",
+            stage = CommandTraceStage.COMMAND_CHECKED,
+            detail = "CMD_SEEK_CURR=$canSeekCurrent,CMD_PREV=$canSkipPrevious,posMs=$posMs,shuffle=${activeController.shuffleModeEnabled},queueSize=${activeController.mediaItemCount}"
+        )
         recordDiagnostic(
             event = "controlPrevious",
             trackId = activeController.currentMediaItem?.mediaId,
             controllerConnected = true,
             playbackState = PlaybackDiagnosticFormatter.playbackStateLabel(activeController.playbackState),
             note = "commandSeekCurrent=$canSeekCurrent,commandPrevious=$canSkipPrevious," +
-                "positionMs=${activeController.currentPosition},shuffle=${activeController.shuffleModeEnabled}"
+                "positionMs=$posMs,shuffle=${activeController.shuffleModeEnabled}"
         )
-        if (activeController.mediaItemCount == 0) return
+        if (activeController.mediaItemCount == 0) {
+            recordCommandTrace(
+                control = "Previous",
+                stage = CommandTraceStage.COMMAND_REJECTED,
+                detail = "Queue empty (0 items)",
+                isError = true,
+                feedbackMessage = "Previous unavailable: queue is empty",
+                feedbackIsWarningOrError = true
+            )
+            return
+        }
+        val restartCurrent = posMs > PREVIOUS_RESTART_THRESHOLD_MS && canSeekCurrent
+        if (!restartCurrent && !canSkipPrevious) {
+            recordCommandTrace(
+                control = "Previous",
+                stage = CommandTraceStage.COMMAND_REJECTED,
+                detail = "COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM unavailable (posMs=$posMs, canSeekCurrent=$canSeekCurrent)",
+                isError = true,
+                feedbackMessage = "Previous unavailable: no previous item / command disabled",
+                feedbackIsWarningOrError = true
+            )
+            return
+        }
+        val actionLabel = if (restartCurrent) "seekTo(0L)" else "seekToPreviousMediaItem()"
+        recordCommandTrace(
+            control = "Previous",
+            stage = CommandTraceStage.COMMAND_ACCEPTED,
+            detail = "action=$actionLabel"
+        )
         try {
-            if (activeController.currentPosition > PREVIOUS_RESTART_THRESHOLD_MS && canSeekCurrent) {
+            if (restartCurrent) {
                 activeController.seekTo(0L)
-            } else if (canSkipPrevious) {
+            } else {
                 activeController.seekToPreviousMediaItem()
-            } else return
+            }
             if (activeController.playbackState == Player.STATE_IDLE ||
                 activeController.playbackState == Player.STATE_ENDED
             ) activeController.prepare()
+            recordCommandTrace(
+                control = "Previous",
+                stage = CommandTraceStage.COMMAND_DISPATCHED,
+                detail = "$actionLabel sent to MediaController",
+                feedbackMessage = "Previous sent ($actionLabel) — awaiting confirmation…"
+            )
             syncFromPlayer(activeController)
+            requestServiceDiagnostics(activeController, "after_previous")
         } catch (exception: Exception) {
+            recordCommandTrace(
+                control = "Previous",
+                stage = CommandTraceStage.COMMAND_FAILED,
+                detail = "${exception.javaClass.simpleName}: ${exception.message}",
+                isError = true,
+                feedbackMessage = "Previous failed: ${exception.message ?: exception.javaClass.simpleName}",
+                feedbackIsWarningOrError = true
+            )
             recordDiagnostic(event = "controlPreviousFailed", controllerConnected = true,
                 error = PlaybackErrorDetail(exception.javaClass.simpleName, exception.message, null))
         }
@@ -552,11 +820,29 @@ class AuralisPlaybackClient(context: Context) {
 
     fun skipToNext() {
         recordUiControlTap("skipToNext")
+        recordCommandTrace(
+            control = "Next",
+            stage = CommandTraceStage.CLIENT_ENTERED,
+            detail = "connected=${controller != null},queue=${_uiState.value.queue.size}"
+        )
         val activeController = controller ?: run {
+            recordCommandTrace(
+                control = "Next",
+                stage = CommandTraceStage.COMMAND_REJECTED,
+                detail = "Service disconnected — queued for reconnect",
+                isError = true,
+                feedbackMessage = "Service disconnected — Next queued, reconnecting…",
+                feedbackIsWarningOrError = true
+            )
             queueTransportCommandAndReconnect(PendingTransportCommand.SkipNext)
             return
         }
         val canSkipNext = activeController.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+        recordCommandTrace(
+            control = "Next",
+            stage = CommandTraceStage.COMMAND_CHECKED,
+            detail = "CMD_NEXT=$canSkipNext,shuffle=${activeController.shuffleModeEnabled},queueSize=${activeController.mediaItemCount}"
+        )
         recordDiagnostic(
             event = "controlNext",
             trackId = activeController.currentMediaItem?.mediaId,
@@ -565,14 +851,55 @@ class AuralisPlaybackClient(context: Context) {
             note = "commandNext=$canSkipNext,shuffle=${activeController.shuffleModeEnabled}," +
                 "queueSize=${activeController.mediaItemCount}"
         )
-        if (activeController.mediaItemCount == 0 || !canSkipNext) return
+        if (activeController.mediaItemCount == 0) {
+            recordCommandTrace(
+                control = "Next",
+                stage = CommandTraceStage.COMMAND_REJECTED,
+                detail = "Queue empty (0 items)",
+                isError = true,
+                feedbackMessage = "Next unavailable: queue is empty",
+                feedbackIsWarningOrError = true
+            )
+            return
+        }
+        if (!canSkipNext) {
+            recordCommandTrace(
+                control = "Next",
+                stage = CommandTraceStage.COMMAND_REJECTED,
+                detail = "Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM unavailable",
+                isError = true,
+                feedbackMessage = "Next unavailable: no next item / command disabled",
+                feedbackIsWarningOrError = true
+            )
+            return
+        }
+        recordCommandTrace(
+            control = "Next",
+            stage = CommandTraceStage.COMMAND_ACCEPTED,
+            detail = "action=seekToNextMediaItem()"
+        )
         try {
             activeController.seekToNextMediaItem()
             if (activeController.playbackState == Player.STATE_IDLE ||
                 activeController.playbackState == Player.STATE_ENDED
             ) activeController.prepare()
+            recordCommandTrace(
+                control = "Next",
+                stage = CommandTraceStage.COMMAND_DISPATCHED,
+                detail = "seekToNextMediaItem() sent to MediaController",
+                feedbackMessage = "Next sent — awaiting confirmation…"
+            )
             syncFromPlayer(activeController)
+            requestServiceDiagnostics(activeController, "after_next")
         } catch (exception: Exception) {
+            recordCommandTrace(
+                control = "Next",
+                stage = CommandTraceStage.COMMAND_FAILED,
+                detail = "${exception.javaClass.simpleName}: ${exception.message}",
+                isError = true,
+                feedbackMessage = "Next failed: ${exception.message ?: exception.javaClass.simpleName}",
+                feedbackIsWarningOrError = true
+            )
             recordDiagnostic(event = "controlNextFailed", controllerConnected = true,
                 error = PlaybackErrorDetail(exception.javaClass.simpleName, exception.message, null))
         }
@@ -580,13 +907,31 @@ class AuralisPlaybackClient(context: Context) {
 
     fun skipToQueueIndex(index: Int) {
         recordUiControlTap("skipToQueueIndex", "index=$index")
+        recordCommandTrace(
+            control = "Queue item",
+            stage = CommandTraceStage.CLIENT_ENTERED,
+            detail = "index=$index,connected=${controller != null},queue=${_uiState.value.queue.size}"
+        )
         val activeController = controller ?: run {
+            recordCommandTrace(
+                control = "Queue item",
+                stage = CommandTraceStage.COMMAND_REJECTED,
+                detail = "Service disconnected — index=$index queued for reconnect",
+                isError = true,
+                feedbackMessage = "Service disconnected — Queue selection queued, reconnecting…",
+                feedbackIsWarningOrError = true
+            )
             queueTransportCommandAndReconnect(PendingTransportCommand.SkipToQueueIndex(index))
             return
         }
         val canSeekItem = activeController.isCommandAvailable(Player.COMMAND_SEEK_TO_MEDIA_ITEM)
         val canPrepare = activeController.isCommandAvailable(Player.COMMAND_PREPARE)
         val canPlay = activeController.isCommandAvailable(Player.COMMAND_PLAY_PAUSE)
+        recordCommandTrace(
+            control = "Queue item",
+            stage = CommandTraceStage.COMMAND_CHECKED,
+            detail = "index=$index,queueSize=${activeController.mediaItemCount},CMD_SEEK_ITEM=$canSeekItem,CMD_PREPARE=$canPrepare,CMD_PLAY_PAUSE=$canPlay"
+        )
         recordDiagnostic(
             event = "controlQueueSelect",
             trackId = activeController.currentMediaItem?.mediaId,
@@ -594,7 +939,33 @@ class AuralisPlaybackClient(context: Context) {
             playbackState = PlaybackDiagnosticFormatter.playbackStateLabel(activeController.playbackState),
             note = "index=$index,queueSize=${activeController.mediaItemCount},commandSeekItem=$canSeekItem,commandPrepare=$canPrepare,commandPlay=$canPlay"
         )
-        if (index !in 0 until activeController.mediaItemCount || !canSeekItem) return
+        if (index !in 0 until activeController.mediaItemCount) {
+            recordCommandTrace(
+                control = "Queue item",
+                stage = CommandTraceStage.COMMAND_REJECTED,
+                detail = "Index $index out of range (0 until ${activeController.mediaItemCount})",
+                isError = true,
+                feedbackMessage = "Queue item unavailable: index $index out of range",
+                feedbackIsWarningOrError = true
+            )
+            return
+        }
+        if (!canSeekItem) {
+            recordCommandTrace(
+                control = "Queue item",
+                stage = CommandTraceStage.COMMAND_REJECTED,
+                detail = "Player.COMMAND_SEEK_TO_MEDIA_ITEM unavailable",
+                isError = true,
+                feedbackMessage = "Queue selection unavailable: COMMAND_SEEK_TO_MEDIA_ITEM disabled",
+                feedbackIsWarningOrError = true
+            )
+            return
+        }
+        recordCommandTrace(
+            control = "Queue item",
+            stage = CommandTraceStage.COMMAND_ACCEPTED,
+            detail = "action=seekTo(index=$index, 0L)"
+        )
         try {
             activeController.seekTo(index, 0L)
             if ((activeController.playbackState == Player.STATE_IDLE ||
@@ -605,8 +976,23 @@ class AuralisPlaybackClient(context: Context) {
             if (canPlay) {
                 activeController.play()
             }
+            recordCommandTrace(
+                control = "Queue item",
+                stage = CommandTraceStage.COMMAND_DISPATCHED,
+                detail = "seekTo(index=$index, 0L) sent to MediaController",
+                feedbackMessage = "Track ${index + 1} requested — awaiting confirmation…"
+            )
             syncFromPlayer(activeController)
+            requestServiceDiagnostics(activeController, "after_queue_select")
         } catch (exception: Exception) {
+            recordCommandTrace(
+                control = "Queue item",
+                stage = CommandTraceStage.COMMAND_FAILED,
+                detail = "${exception.javaClass.simpleName}: ${exception.message}",
+                isError = true,
+                feedbackMessage = "Queue selection failed: ${exception.message ?: exception.javaClass.simpleName}",
+                feedbackIsWarningOrError = true
+            )
             recordDiagnostic(
                 event = "controlQueueSelectFailed",
                 controllerConnected = true,
@@ -617,26 +1003,86 @@ class AuralisPlaybackClient(context: Context) {
 
     fun seekTo(targetMs: Long) {
         recordUiControlTap("seekTo", "targetMs=$targetMs")
+        recordCommandTrace(
+            control = "Seek bar",
+            stage = CommandTraceStage.CLIENT_ENTERED,
+            detail = "targetMs=$targetMs,connected=${controller != null}"
+        )
         val activeController = controller ?: run {
+            recordCommandTrace(
+                control = "Seek bar",
+                stage = CommandTraceStage.COMMAND_REJECTED,
+                detail = "Service disconnected — seekTo(${targetMs}ms) queued for reconnect",
+                isError = true,
+                feedbackMessage = "Service disconnected — Seek queued, reconnecting…",
+                feedbackIsWarningOrError = true
+            )
             queueTransportCommandAndReconnect(PendingTransportCommand.SeekTo(targetMs))
             return
         }
         val canSeek = activeController.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+        val rawDuration = activeController.duration
+        recordCommandTrace(
+            control = "Seek bar",
+            stage = CommandTraceStage.COMMAND_CHECKED,
+            detail = "CMD_SEEK_CURR=$canSeek,targetMs=$targetMs,durationMs=$rawDuration,queueSize=${activeController.mediaItemCount}"
+        )
         recordDiagnostic(
             event = "controlSeek",
             trackId = activeController.currentMediaItem?.mediaId,
             controllerConnected = true,
             playbackState = PlaybackDiagnosticFormatter.playbackStateLabel(activeController.playbackState),
-            note = "commandSeek=$canSeek,targetMs=$targetMs,durationMs=${activeController.duration}"
+            note = "commandSeek=$canSeek,targetMs=$targetMs,durationMs=$rawDuration"
         )
-        if (activeController.mediaItemCount == 0 || !canSeek) return
+        if (activeController.mediaItemCount == 0) {
+            recordCommandTrace(
+                control = "Seek bar",
+                stage = CommandTraceStage.COMMAND_REJECTED,
+                detail = "Queue empty (0 items)",
+                isError = true,
+                feedbackMessage = "Seek unavailable: queue is empty",
+                feedbackIsWarningOrError = true
+            )
+            return
+        }
+        if (!canSeek) {
+            recordCommandTrace(
+                control = "Seek bar",
+                stage = CommandTraceStage.COMMAND_REJECTED,
+                detail = "Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM unavailable",
+                isError = true,
+                feedbackMessage = "Seek unavailable: COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM disabled",
+                feedbackIsWarningOrError = true
+            )
+            return
+        }
+        val duration = rawDuration.takeIf { it > 0L } ?: _uiState.value.durationMs
+        val clamped = PlaybackQueueLogic.clampSeekPosition(targetMs, duration)
+        recordCommandTrace(
+            control = "Seek bar",
+            stage = CommandTraceStage.COMMAND_ACCEPTED,
+            detail = "action=seekTo(${clamped}ms)"
+        )
         try {
-            val duration = activeController.duration.takeIf { it > 0L } ?: _uiState.value.durationMs
-            val clamped = PlaybackQueueLogic.clampSeekPosition(targetMs, duration)
             activeController.seekTo(clamped)
+            recordCommandTrace(
+                control = "Seek bar",
+                stage = CommandTraceStage.COMMAND_DISPATCHED,
+                detail = "seekTo(${clamped}ms) sent to MediaController",
+                feedbackMessage = "Seek to ${clamped}ms sent — awaiting confirmation…"
+            )
             _uiState.value = _uiState.value.copy(positionMs = clamped)
             syncFromPlayer(activeController)
+            requestServiceDiagnostics(activeController, "after_seek")
         } catch (exception: Exception) {
+            recordCommandTrace(
+                control = "Seek bar",
+                stage = CommandTraceStage.COMMAND_FAILED,
+                detail = "${exception.javaClass.simpleName}: ${exception.message}",
+                isError = true,
+                feedbackMessage = "Seek failed: ${exception.message ?: exception.javaClass.simpleName}",
+                feedbackIsWarningOrError = true
+            )
             recordDiagnostic(event = "controlSeekFailed", controllerConnected = true,
                 error = PlaybackErrorDetail(exception.javaClass.simpleName, exception.message, null))
         }
@@ -644,11 +1090,30 @@ class AuralisPlaybackClient(context: Context) {
 
     fun toggleShuffle() {
         recordUiControlTap("toggleShuffle")
+        recordCommandTrace(
+            control = "Shuffle",
+            stage = CommandTraceStage.CLIENT_ENTERED,
+            detail = "connected=${controller != null}"
+        )
         val activeController = controller ?: run {
+            recordCommandTrace(
+                control = "Shuffle",
+                stage = CommandTraceStage.COMMAND_REJECTED,
+                detail = "Service disconnected — queued for reconnect",
+                isError = true,
+                feedbackMessage = "Service disconnected — Shuffle queued, reconnecting…",
+                feedbackIsWarningOrError = true
+            )
             queueTransportCommandAndReconnect(PendingTransportCommand.ToggleShuffle)
             return
         }
         val canSetShuffle = activeController.isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE)
+        val nextShuffle = !activeController.shuffleModeEnabled
+        recordCommandTrace(
+            control = "Shuffle",
+            stage = CommandTraceStage.COMMAND_CHECKED,
+            detail = "CMD_SHUFFLE=$canSetShuffle,current=${activeController.shuffleModeEnabled},target=$nextShuffle"
+        )
         recordDiagnostic(
             event = "controlShuffle",
             trackId = activeController.currentMediaItem?.mediaId,
@@ -656,11 +1121,41 @@ class AuralisPlaybackClient(context: Context) {
             playbackState = PlaybackDiagnosticFormatter.playbackStateLabel(activeController.playbackState),
             note = "commandSetShuffle=$canSetShuffle,current=${activeController.shuffleModeEnabled}"
         )
-        if (!canSetShuffle) return
+        if (!canSetShuffle) {
+            recordCommandTrace(
+                control = "Shuffle",
+                stage = CommandTraceStage.COMMAND_REJECTED,
+                detail = "Player.COMMAND_SET_SHUFFLE_MODE unavailable",
+                isError = true,
+                feedbackMessage = "Shuffle unavailable: COMMAND_SET_SHUFFLE_MODE disabled",
+                feedbackIsWarningOrError = true
+            )
+            return
+        }
+        recordCommandTrace(
+            control = "Shuffle",
+            stage = CommandTraceStage.COMMAND_ACCEPTED,
+            detail = "action=setShuffleModeEnabled($nextShuffle)"
+        )
         try {
-            activeController.shuffleModeEnabled = !activeController.shuffleModeEnabled
+            activeController.shuffleModeEnabled = nextShuffle
+            recordCommandTrace(
+                control = "Shuffle",
+                stage = CommandTraceStage.COMMAND_DISPATCHED,
+                detail = "setShuffleModeEnabled($nextShuffle) sent to MediaController",
+                feedbackMessage = "Shuffle ${if (nextShuffle) "on" else "off"} sent — awaiting confirmation…"
+            )
             syncFromPlayer(activeController)
+            requestServiceDiagnostics(activeController, "after_shuffle")
         } catch (exception: Exception) {
+            recordCommandTrace(
+                control = "Shuffle",
+                stage = CommandTraceStage.COMMAND_FAILED,
+                detail = "${exception.javaClass.simpleName}: ${exception.message}",
+                isError = true,
+                feedbackMessage = "Shuffle failed: ${exception.message ?: exception.javaClass.simpleName}",
+                feedbackIsWarningOrError = true
+            )
             recordDiagnostic(event = "controlShuffleFailed", controllerConnected = true,
                 error = PlaybackErrorDetail(exception.javaClass.simpleName, exception.message, null))
         }
@@ -668,13 +1163,31 @@ class AuralisPlaybackClient(context: Context) {
 
     fun cycleRepeatMode() {
         recordUiControlTap("cycleRepeatMode")
+        recordCommandTrace(
+            control = "Repeat",
+            stage = CommandTraceStage.CLIENT_ENTERED,
+            detail = "connected=${controller != null}"
+        )
         val activeController = controller ?: run {
+            recordCommandTrace(
+                control = "Repeat",
+                stage = CommandTraceStage.COMMAND_REJECTED,
+                detail = "Service disconnected — queued for reconnect",
+                isError = true,
+                feedbackMessage = "Service disconnected — Repeat queued, reconnecting…",
+                feedbackIsWarningOrError = true
+            )
             queueTransportCommandAndReconnect(PendingTransportCommand.CycleRepeat)
             return
         }
         val canSetRepeat = activeController.isCommandAvailable(Player.COMMAND_SET_REPEAT_MODE)
         val currentRepeat = activeController.repeatMode.toRepeatOption()
         val next = PlaybackQueueLogic.nextRepeatMode(currentRepeat)
+        recordCommandTrace(
+            control = "Repeat",
+            stage = CommandTraceStage.COMMAND_CHECKED,
+            detail = "CMD_REPEAT=$canSetRepeat,from=$currentRepeat,to=$next"
+        )
         recordDiagnostic(
             event = "controlRepeat",
             trackId = activeController.currentMediaItem?.mediaId,
@@ -682,11 +1195,41 @@ class AuralisPlaybackClient(context: Context) {
             playbackState = PlaybackDiagnosticFormatter.playbackStateLabel(activeController.playbackState),
             note = "commandSetRepeat=$canSetRepeat,from=$currentRepeat,to=$next"
         )
-        if (!canSetRepeat) return
+        if (!canSetRepeat) {
+            recordCommandTrace(
+                control = "Repeat",
+                stage = CommandTraceStage.COMMAND_REJECTED,
+                detail = "Player.COMMAND_SET_REPEAT_MODE unavailable",
+                isError = true,
+                feedbackMessage = "Repeat unavailable: COMMAND_SET_REPEAT_MODE disabled",
+                feedbackIsWarningOrError = true
+            )
+            return
+        }
+        recordCommandTrace(
+            control = "Repeat",
+            stage = CommandTraceStage.COMMAND_ACCEPTED,
+            detail = "action=setRepeatMode($next)"
+        )
         try {
             activeController.repeatMode = next.toMedia3RepeatMode()
+            recordCommandTrace(
+                control = "Repeat",
+                stage = CommandTraceStage.COMMAND_DISPATCHED,
+                detail = "setRepeatMode($next) sent to MediaController",
+                feedbackMessage = "Repeat ${next.name.lowercase()} sent — awaiting confirmation…"
+            )
             syncFromPlayer(activeController)
+            requestServiceDiagnostics(activeController, "after_repeat")
         } catch (exception: Exception) {
+            recordCommandTrace(
+                control = "Repeat",
+                stage = CommandTraceStage.COMMAND_FAILED,
+                detail = "${exception.javaClass.simpleName}: ${exception.message}",
+                isError = true,
+                feedbackMessage = "Repeat failed: ${exception.message ?: exception.javaClass.simpleName}",
+                feedbackIsWarningOrError = true
+            )
             recordDiagnostic(
                 event = "controlRepeatFailed",
                 controllerConnected = true,
@@ -960,6 +1503,7 @@ class AuralisPlaybackClient(context: Context) {
         val future = activeController.sendCustomCommand(command, Bundle.EMPTY)
         future.addListener(
             {
+                if (isDisposed || controller !== activeController) return@addListener
                 try {
                     val result = future.get()
                     if (result.resultCode != SessionResult.RESULT_SUCCESS) {
@@ -973,6 +1517,10 @@ class AuralisPlaybackClient(context: Context) {
                     val extras = result.extras
                     val queueSize = extras.getInt(PlaybackDiagnosticsSessionContract.KEY_QUEUE_SIZE, 0)
                     val errorText = extras.getString(PlaybackDiagnosticsSessionContract.KEY_ERROR)
+                    val serviceTraceEntries = ServiceCommandTraceCodec.decode(
+                        extras.getString(PlaybackDiagnosticsSessionContract.KEY_SERVICE_TRACE)
+                    )
+                    diagnosticsRecorder.mergeServiceTraceEntries(serviceTraceEntries)
                     val error = errorText?.takeIf { it.isNotBlank() }?.let {
                         PlaybackErrorDetail(
                             errorCodeName = "SERVICE_PLAYER_ERROR",
@@ -1116,7 +1664,9 @@ class AuralisPlaybackClient(context: Context) {
                 playWhenReady = player.playWhenReady,
                 isPlaying = player.isPlaying,
                 suppressionReason = suppressionLabel,
-                lastError = playerErrorDetail
+                lastError = playerErrorDetail,
+                queueSize = count,
+                availableCommandsSummary = summarizeAvailableCommands(player)
             )
             if (updated != currentDiag) {
                 _diagnosticsState.value = updated
@@ -1145,6 +1695,17 @@ class AuralisPlaybackClient(context: Context) {
         } else {
             stopProgressPolling()
         }
+    }
+
+    private fun summarizeAvailableCommands(player: Player): String = buildString {
+        append("PP=").append(player.isCommandAvailable(Player.COMMAND_PLAY_PAUSE))
+        append(" Prev=").append(player.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM))
+        append(" Next=").append(player.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM))
+        append(" Seek=").append(player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM))
+        append(" SeekIdx=").append(player.isCommandAvailable(Player.COMMAND_SEEK_TO_MEDIA_ITEM))
+        append(" Shuf=").append(player.isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE))
+        append(" Rep=").append(player.isCommandAvailable(Player.COMMAND_SET_REPEAT_MODE))
+        append(" Prep=").append(player.isCommandAvailable(Player.COMMAND_PREPARE))
     }
 
     private fun recordDiagnostic(
