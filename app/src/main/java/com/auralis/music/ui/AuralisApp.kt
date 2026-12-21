@@ -301,7 +301,13 @@ fun AuralisApp() {
                                     onRefreshState = playbackClient::refreshAudioProcessingState,
                                     onFlushPendingState = playbackClient::flushPendingAudioProcessingState
                                 )
-                                AuralisDestination.AudioLab -> AudioLabScreen()
+                                AuralisDestination.AudioLab -> AudioLabScreen(
+                                    snapshot = audioProcessingSnapshot,
+                                    isConnected = playbackState.isConnected,
+                                    onMutateState = playbackClient::mutateAudioProcessingState,
+                                    onRefreshState = playbackClient::refreshAudioProcessingState,
+                                    onFlushPendingState = playbackClient::flushPendingAudioProcessingState
+                                )
                                 AuralisDestination.Settings -> SettingsScreen(
                                     snapshot = audioProcessingSnapshot,
                                     isConnected = playbackState.isConnected

@@ -88,7 +88,16 @@ class DspParameterSnapshot private constructor(
     val eqEnabled: Boolean,
     val limiterEnabled: Boolean,
     val preampDb: Double,
-    private val bandsDb: DoubleArray
+    private val bandsDb: DoubleArray,
+    val spatialStereoEnabled: Boolean,
+    val spatialStereoWidth: Double,
+    val compressorEnabled: Boolean,
+    val compressorThresholdDb: Double,
+    val compressorRatio: Double,
+    val compressorAttackMs: Double,
+    val compressorReleaseMs: Double,
+    val compressorKneeDb: Double,
+    val compressorMakeupGainDb: Double
 ) {
     val bandCount: Int
         get() = EqualizerSpec.BAND_COUNT
@@ -116,7 +125,16 @@ class DspParameterSnapshot private constructor(
                 eqEnabled = normalized.eqEnabled,
                 limiterEnabled = normalized.limiterEnabled,
                 preampDb = normalized.preampDb.toDouble(),
-                bandsDb = copiedBands
+                bandsDb = copiedBands,
+                spatialStereoEnabled = normalized.spatialStereoEnabled,
+                spatialStereoWidth = normalized.spatialStereoWidth.toDouble(),
+                compressorEnabled = normalized.compressorEnabled,
+                compressorThresholdDb = normalized.compressorThresholdDb.toDouble(),
+                compressorRatio = normalized.compressorRatio.toDouble(),
+                compressorAttackMs = normalized.compressorAttackMs.toDouble(),
+                compressorReleaseMs = normalized.compressorReleaseMs.toDouble(),
+                compressorKneeDb = normalized.compressorKneeDb.toDouble(),
+                compressorMakeupGainDb = normalized.compressorMakeupGainDb.toDouble()
             )
         }
     }
@@ -172,6 +190,18 @@ class EqualizerDspEngine(
     private val filters: Array<BiquadFilter> = Array(EqualizerSpec.BAND_COUNT) {
         BiquadFilter(maxChannels = MAX_SUPPORTED_CHANNELS)
     }
+
+    // Independent Mid/Side Spatial Stereo stage applied after EQ and before Dynamic Compressor.
+    private val spatialStereoProcessor: SpatialStereoProcessor = SpatialStereoProcessor(
+        controlBlockFrames = this.controlBlockFrames,
+        smoothingTauSeconds = smoothingTauSec
+    )
+
+    // Independent stereo-linked Dynamic Compressor applied after Spatial Stereo and before SoftKneeLimiter.
+    private val compressorProcessor: DynamicCompressorProcessor = DynamicCompressorProcessor(
+        controlBlockFrames = this.controlBlockFrames,
+        smoothingTauSeconds = smoothingTauSec
+    )
 
     // Pre-allocated primitive arrays mirroring EqualizerSpec (never exposed to callers).
     private val bandFrequenciesHz: DoubleArray = DoubleArray(EqualizerSpec.BAND_COUNT) { index ->
@@ -232,6 +262,18 @@ class EqualizerDspEngine(
     val isLimiterEnabled: Boolean
         get() = snapshotRef.get().limiterEnabled
 
+    /** True if the latest published snapshot enables the independent Spatial Stereo stage. */
+    val isSpatialStereoEnabled: Boolean
+        get() = snapshotRef.get().spatialStereoEnabled
+
+    /** Latest published Spatial Stereo width parameter in `[0.0, 2.0]` (neutral `1.0`). */
+    val spatialStereoWidth: Float
+        get() = snapshotRef.get().spatialStereoWidth.toFloat()
+
+    /** True if the latest published snapshot enables the independent Dynamic Compressor stage. */
+    val isCompressorEnabled: Boolean
+        get() = snapshotRef.get().compressorEnabled
+
     /**
      * Configures the engine for [sampleRateHz] and [channelCount] (`1` for mono, `2` for stereo).
      *
@@ -259,6 +301,8 @@ class EqualizerDspEngine(
         resetFilterStates()
         pullSnapshotIfChanged()
         snapParametersToTargets()
+        spatialStereoProcessor.configure(sampleRateHz = sampleRateHz, channelCount = channelCount)
+        compressorProcessor.configure(sampleRateHz = sampleRateHz, channelCount = channelCount)
         recomputeChangedCoefficients(forceAll = true)
         return true
     }
@@ -301,12 +345,16 @@ class EqualizerDspEngine(
      */
     fun reset() {
         resetFilterStates()
+        spatialStereoProcessor.reset()
+        compressorProcessor.reset()
         if (!configured) {
             appliedSnapshot = null
             return
         }
         pullSnapshotIfChanged()
         snapParametersToTargets()
+        spatialStereoProcessor.snapToTargets()
+        compressorProcessor.snapToTargets()
         recomputeChangedCoefficients(forceAll = true)
     }
 
@@ -387,19 +435,31 @@ class EqualizerDspEngine(
             var wet = wetStart
             var preamp = preampStart
 
-            // 4. Process samples in this block.
+            // 4. Process samples in strict order:
+            //    1) Preamp + 12-band EQ -> 2) Spatial Stereo -> 3) Dynamic Compressor -> 4) SoftKneeLimiter.
+            val blockStartCursor = sampleCursor
+            val blockSamples = blockFrames * channels
+            val spatialActive = !spatialStereoProcessor.isFullyBypassed()
+            val compressorActive = !compressorProcessor.isFullyBypassed()
+            val postEqActive = spatialActive || compressorActive
+
             if (fullyBypassed) {
-                val blockSamples = blockFrames * channels
+                if (spatialActive) {
+                    spatialStereoProcessor.processBlockInPlace(buffer, blockStartCursor, blockFrames)
+                }
+                if (compressorActive) {
+                    compressorProcessor.processBlockInPlace(buffer, blockStartCursor, blockFrames)
+                }
                 if (limiterActive) {
                     for (i in 0 until blockSamples) {
-                        val idx = sampleCursor + i
+                        val idx = blockStartCursor + i
                         val raw = buffer[idx]
-                        val dry = if (raw.isFinite()) raw.toDouble() else 0.0
-                        buffer[idx] = SoftKneeLimiter.processSample(dry).toFloat()
+                        val sample = if (raw.isFinite()) raw.toDouble() else 0.0
+                        buffer[idx] = SoftKneeLimiter.processSample(sample).toFloat()
                     }
                 } else {
                     for (i in 0 until blockSamples) {
-                        val idx = sampleCursor + i
+                        val idx = blockStartCursor + i
                         val raw = buffer[idx]
                         if (!raw.isFinite()) {
                             buffer[idx] = 0.0f
@@ -432,7 +492,7 @@ class EqualizerDspEngine(
                         } else {
                             dry * (1.0 - wet) + signal * wet
                         }
-                        val finalOut = if (limiterActive) {
+                        val finalOut = if (!postEqActive && limiterActive) {
                             SoftKneeLimiter.processSample(eqOut)
                         } else {
                             eqOut
@@ -441,6 +501,21 @@ class EqualizerDspEngine(
                     }
 
                     sampleCursor += channels
+                }
+
+                if (spatialActive) {
+                    spatialStereoProcessor.processBlockInPlace(buffer, blockStartCursor, blockFrames)
+                }
+                if (compressorActive) {
+                    compressorProcessor.processBlockInPlace(buffer, blockStartCursor, blockFrames)
+                }
+                if (postEqActive && limiterActive) {
+                    for (i in 0 until blockSamples) {
+                        val idx = blockStartCursor + i
+                        val raw = buffer[idx]
+                        val sample = if (raw.isFinite()) raw.toDouble() else 0.0
+                        buffer[idx] = SoftKneeLimiter.processSample(sample).toFloat()
+                    }
                 }
             }
 
@@ -465,6 +540,19 @@ class EqualizerDspEngine(
         for (band in 0 until EqualizerSpec.BAND_COUNT) {
             targetBandsDb[band] = latest.bandGainDb(band)
         }
+        spatialStereoProcessor.setTargets(
+            enabled = latest.spatialStereoEnabled,
+            width = latest.spatialStereoWidth
+        )
+        compressorProcessor.setTargets(
+            enabled = latest.compressorEnabled,
+            thresholdDb = latest.compressorThresholdDb,
+            ratio = latest.compressorRatio,
+            attackMs = latest.compressorAttackMs,
+            releaseMs = latest.compressorReleaseMs,
+            kneeDb = latest.compressorKneeDb,
+            makeupGainDb = latest.compressorMakeupGainDb
+        )
     }
 
     private fun hasPendingRamp(): Boolean {

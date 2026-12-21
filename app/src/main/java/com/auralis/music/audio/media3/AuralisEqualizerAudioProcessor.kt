@@ -29,10 +29,11 @@ import kotlin.math.roundToInt
  *   return [AudioFormat.NOT_SET] from [onConfigure] so Media3 cleanly skips this processor.
  *
  * Lifecycle & state guarantees:
- * - Stays active for all supported formats (even while EQ is bypassed) so mid-stream EQ
- *   enable/bypass transitions crossfade smoothly without flushing `AudioSink` and so the
- *   independent soft-knee limiter keeps protecting output when enabled.
- * - [onFlush] and [onReset] clear DSP delay-line state without discarding published EQ settings.
+ * - Stays active for all supported formats (even while EQ is bypassed) so mid-stream EQ,
+ *   Spatial Stereo, and Dynamic Compressor enable/bypass transitions crossfade smoothly without
+ *   flushing `AudioSink` and so the independent soft-knee limiter keeps protecting output when enabled.
+ * - [onFlush] and [onReset] clear DSP delay-line/envelope state without discarding published EQ,
+ *   Spatial Stereo, Dynamic Compressor, or limiter settings.
  * - Does not access Android UI or persistence APIs.
  *
  * Real-time behavior:
@@ -84,6 +85,18 @@ class AuralisEqualizerAudioProcessor(
     /** True when the latest published DSP snapshot enables the independent soft-knee limiter. */
     val isLimiterEnabled: Boolean
         get() = dspEngine.isLimiterEnabled
+
+    /** True when the latest published DSP snapshot enables the independent Spatial Stereo stage. */
+    val isSpatialStereoEnabled: Boolean
+        get() = dspEngine.isSpatialStereoEnabled
+
+    /** Latest published Spatial Stereo width parameter in `[0.0, 2.0]` (neutral `1.0`). */
+    val spatialStereoWidth: Float
+        get() = dspEngine.spatialStereoWidth
+
+    /** True when the latest published DSP snapshot enables the independent Dynamic Compressor stage. */
+    val isCompressorEnabled: Boolean
+        get() = dspEngine.isCompressorEnabled
 
     /**
      * Publishes updated EQ/limiter settings to [dspEngine] without blocking the audio thread.

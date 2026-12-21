@@ -69,6 +69,15 @@ object AudioProcessingCodec {
                 }
             }
             appendField(normalized.updatedAtEpochMs.toString())
+            appendField(normalized.spatialStereoEnabled.toString())
+            appendField(normalized.spatialStereoWidth.toString())
+            appendField(normalized.compressorEnabled.toString())
+            appendField(normalized.compressorThresholdDb.toString())
+            appendField(normalized.compressorRatio.toString())
+            appendField(normalized.compressorAttackMs.toString())
+            appendField(normalized.compressorReleaseMs.toString())
+            appendField(normalized.compressorKneeDb.toString())
+            appendField(normalized.compressorMakeupGainDb.toString())
         }
     }
 
@@ -119,6 +128,49 @@ object AudioProcessingCodec {
             val updatedAtEpochMs = reader.readRequired().toLongOrNull() ?: return null
             if (updatedAtEpochMs < 0L) return null
 
+            // Backward-compatible optional tails for Spatial Stereo (Task 6B.1) and Dynamic Compressor (Task 6B.2).
+            val spatialStereoEnabled: Boolean
+            val spatialStereoWidth: Float
+            val compressorEnabled: Boolean
+            val compressorThresholdDb: Float
+            val compressorRatio: Float
+            val compressorAttackMs: Float
+            val compressorReleaseMs: Float
+            val compressorKneeDb: Float
+            val compressorMakeupGainDb: Float
+
+            if (reader.isAtEnd()) {
+                spatialStereoEnabled = SpatialStereoSpec.DEFAULT_ENABLED
+                spatialStereoWidth = SpatialStereoSpec.DEFAULT_WIDTH
+                compressorEnabled = DynamicCompressorSpec.DEFAULT_ENABLED
+                compressorThresholdDb = DynamicCompressorSpec.DEFAULT_THRESHOLD_DBFS
+                compressorRatio = DynamicCompressorSpec.DEFAULT_RATIO
+                compressorAttackMs = DynamicCompressorSpec.DEFAULT_ATTACK_MS
+                compressorReleaseMs = DynamicCompressorSpec.DEFAULT_RELEASE_MS
+                compressorKneeDb = DynamicCompressorSpec.DEFAULT_KNEE_DB
+                compressorMakeupGainDb = DynamicCompressorSpec.DEFAULT_MAKEUP_GAIN_DB
+            } else {
+                spatialStereoEnabled = reader.readRequired().toBooleanStrictOrNull() ?: return null
+                spatialStereoWidth = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                if (reader.isAtEnd()) {
+                    compressorEnabled = DynamicCompressorSpec.DEFAULT_ENABLED
+                    compressorThresholdDb = DynamicCompressorSpec.DEFAULT_THRESHOLD_DBFS
+                    compressorRatio = DynamicCompressorSpec.DEFAULT_RATIO
+                    compressorAttackMs = DynamicCompressorSpec.DEFAULT_ATTACK_MS
+                    compressorReleaseMs = DynamicCompressorSpec.DEFAULT_RELEASE_MS
+                    compressorKneeDb = DynamicCompressorSpec.DEFAULT_KNEE_DB
+                    compressorMakeupGainDb = DynamicCompressorSpec.DEFAULT_MAKEUP_GAIN_DB
+                } else {
+                    compressorEnabled = reader.readRequired().toBooleanStrictOrNull() ?: return null
+                    compressorThresholdDb = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                    compressorRatio = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                    compressorAttackMs = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                    compressorReleaseMs = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                    compressorKneeDb = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                    compressorMakeupGainDb = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                }
+            }
+
             if (!reader.isAtEnd()) return null
 
             AudioProcessingOperations.normalize(
@@ -129,7 +181,16 @@ object AudioProcessingCodec {
                     preampDb = preampDb,
                     bandsDb = bandsDb,
                     savedCustomSettings = savedCustomSettings,
-                    updatedAtEpochMs = updatedAtEpochMs
+                    updatedAtEpochMs = updatedAtEpochMs,
+                    spatialStereoEnabled = spatialStereoEnabled,
+                    spatialStereoWidth = spatialStereoWidth,
+                    compressorEnabled = compressorEnabled,
+                    compressorThresholdDb = compressorThresholdDb,
+                    compressorRatio = compressorRatio,
+                    compressorAttackMs = compressorAttackMs,
+                    compressorReleaseMs = compressorReleaseMs,
+                    compressorKneeDb = compressorKneeDb,
+                    compressorMakeupGainDb = compressorMakeupGainDb
                 )
             )
         } catch (_: Exception) {

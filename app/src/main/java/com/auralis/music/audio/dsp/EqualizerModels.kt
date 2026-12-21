@@ -54,7 +54,16 @@ data class AudioProcessingState(
     val preampDb: Float = EqualizerSpec.DEFAULT_PREAMP_DB,
     val bandsDb: List<Float> = EqualizerSpec.FLAT_BANDS_DB,
     val savedCustomSettings: CustomEqualizerSettings? = null,
-    val updatedAtEpochMs: Long = 0L
+    val updatedAtEpochMs: Long = 0L,
+    val spatialStereoEnabled: Boolean = SpatialStereoSpec.DEFAULT_ENABLED,
+    val spatialStereoWidth: Float = SpatialStereoSpec.DEFAULT_WIDTH,
+    val compressorEnabled: Boolean = DynamicCompressorSpec.DEFAULT_ENABLED,
+    val compressorThresholdDb: Float = DynamicCompressorSpec.DEFAULT_THRESHOLD_DBFS,
+    val compressorRatio: Float = DynamicCompressorSpec.DEFAULT_RATIO,
+    val compressorAttackMs: Float = DynamicCompressorSpec.DEFAULT_ATTACK_MS,
+    val compressorReleaseMs: Float = DynamicCompressorSpec.DEFAULT_RELEASE_MS,
+    val compressorKneeDb: Float = DynamicCompressorSpec.DEFAULT_KNEE_DB,
+    val compressorMakeupGainDb: Float = DynamicCompressorSpec.DEFAULT_MAKEUP_GAIN_DB
 ) {
     val isCustom: Boolean
         get() = activePresetName == null
@@ -85,10 +94,119 @@ data class AudioProcessingState(
             activePresetName == other.activePresetName &&
             preampDb == other.preampDb &&
             bandsDb == other.bandsDb &&
-            savedCustomSettings == other.savedCustomSettings
+            savedCustomSettings == other.savedCustomSettings &&
+            spatialStereoEnabled == other.spatialStereoEnabled &&
+            spatialStereoWidth == other.spatialStereoWidth &&
+            compressorEnabled == other.compressorEnabled &&
+            compressorThresholdDb == other.compressorThresholdDb &&
+            compressorRatio == other.compressorRatio &&
+            compressorAttackMs == other.compressorAttackMs &&
+            compressorReleaseMs == other.compressorReleaseMs &&
+            compressorKneeDb == other.compressorKneeDb &&
+            compressorMakeupGainDb == other.compressorMakeupGainDb
 
     companion object {
         val DEFAULT: AudioProcessingState = AudioProcessingState()
+    }
+}
+
+/**
+ * Authoritative specification constants for AURALIS's Mid/Side Spatial Stereo processor.
+ */
+object SpatialStereoSpec {
+    const val DEFAULT_ENABLED: Boolean = false
+
+    const val MIN_WIDTH: Float = 0.0f
+    const val DEFAULT_WIDTH: Float = 1.0f
+    const val MAX_WIDTH: Float = 2.0f
+    const val WIDTH_STEP: Float = 0.05f
+
+    /**
+     * Normalizes stereo width to `[MIN_WIDTH, MAX_WIDTH]`.
+     * Non-finite values collapse safely to [DEFAULT_WIDTH] (`1.0f`, exact neutral passthrough),
+     * and `-0.0f` is canonicalized to `0.0f`.
+     */
+    fun normalizeWidth(rawWidth: Float): Float {
+        if (!rawWidth.isFinite()) return DEFAULT_WIDTH
+        val clamped = rawWidth.coerceIn(MIN_WIDTH, MAX_WIDTH)
+        return if (clamped == 0.0f) 0.0f else clamped
+    }
+
+    /**
+     * Strictly validates an external stereo-width input (for IPC commands or deserializers).
+     * Returns `null` when [rawWidth] is `NaN` or infinite; otherwise clamps to `[MIN_WIDTH, MAX_WIDTH]`.
+     */
+    fun validateWidthOrNull(rawWidth: Float): Float? {
+        if (!rawWidth.isFinite()) return null
+        return normalizeWidth(rawWidth)
+    }
+}
+
+/**
+ * Authoritative specification constants and normalizers for AURALIS's stereo-linked
+ * feed-forward Dynamic Compressor.
+ */
+object DynamicCompressorSpec {
+    const val DEFAULT_ENABLED: Boolean = false
+
+    const val MIN_THRESHOLD_DBFS: Float = -60.0f
+    const val MAX_THRESHOLD_DBFS: Float = 0.0f
+    const val DEFAULT_THRESHOLD_DBFS: Float = -18.0f
+    const val THRESHOLD_STEP_DB: Float = 0.5f
+
+    const val MIN_RATIO: Float = 1.0f
+    const val MAX_RATIO: Float = 20.0f
+    const val DEFAULT_RATIO: Float = 2.0f
+    const val RATIO_STEP: Float = 0.5f
+
+    const val MIN_ATTACK_MS: Float = 0.1f
+    const val MAX_ATTACK_MS: Float = 100.0f
+    const val DEFAULT_ATTACK_MS: Float = 10.0f
+
+    const val MIN_RELEASE_MS: Float = 10.0f
+    const val MAX_RELEASE_MS: Float = 1000.0f
+    const val DEFAULT_RELEASE_MS: Float = 120.0f
+
+    const val MIN_KNEE_DB: Float = 0.0f
+    const val MAX_KNEE_DB: Float = 24.0f
+    const val DEFAULT_KNEE_DB: Float = 6.0f
+    const val KNEE_STEP_DB: Float = 0.5f
+
+    const val MIN_MAKEUP_GAIN_DB: Float = 0.0f
+    const val MAX_MAKEUP_GAIN_DB: Float = 18.0f
+    const val DEFAULT_MAKEUP_GAIN_DB: Float = 0.0f
+    const val MAKEUP_GAIN_STEP_DB: Float = 0.5f
+
+    fun normalizeThresholdDb(rawDb: Float): Float =
+        normalizeRange(rawDb, MIN_THRESHOLD_DBFS, MAX_THRESHOLD_DBFS, DEFAULT_THRESHOLD_DBFS)
+
+    fun normalizeRatio(rawRatio: Float): Float =
+        normalizeRange(rawRatio, MIN_RATIO, MAX_RATIO, DEFAULT_RATIO)
+
+    fun normalizeAttackMs(rawMs: Float): Float =
+        normalizeRange(rawMs, MIN_ATTACK_MS, MAX_ATTACK_MS, DEFAULT_ATTACK_MS)
+
+    fun normalizeReleaseMs(rawMs: Float): Float =
+        normalizeRange(rawMs, MIN_RELEASE_MS, MAX_RELEASE_MS, DEFAULT_RELEASE_MS)
+
+    fun normalizeKneeDb(rawDb: Float): Float =
+        normalizeRange(rawDb, MIN_KNEE_DB, MAX_KNEE_DB, DEFAULT_KNEE_DB)
+
+    fun normalizeMakeupGainDb(rawDb: Float): Float =
+        normalizeRange(rawDb, MIN_MAKEUP_GAIN_DB, MAX_MAKEUP_GAIN_DB, DEFAULT_MAKEUP_GAIN_DB)
+
+    fun isAtDefaultParameters(state: AudioProcessingState): Boolean =
+        state.compressorThresholdDb == DEFAULT_THRESHOLD_DBFS &&
+            state.compressorRatio == DEFAULT_RATIO &&
+            state.compressorAttackMs == DEFAULT_ATTACK_MS &&
+            state.compressorReleaseMs == DEFAULT_RELEASE_MS &&
+            state.compressorKneeDb == DEFAULT_KNEE_DB &&
+            state.compressorMakeupGainDb == DEFAULT_MAKEUP_GAIN_DB
+
+    private fun normalizeRange(raw: Float, min: Float, max: Float, fallback: Float): Float {
+        if (!raw.isFinite()) return fallback
+        val clamped = raw.coerceIn(min, max)
+        return if (clamped == 0.0f) 0.0f else clamped
     }
 }
 
@@ -296,7 +414,16 @@ object AudioProcessingOperations {
             preampDb = normalizedPreamp,
             bandsDb = normalizedBands,
             savedCustomSettings = normalizedCustom,
-            updatedAtEpochMs = normalizedTimestamp
+            updatedAtEpochMs = normalizedTimestamp,
+            spatialStereoEnabled = state.spatialStereoEnabled,
+            spatialStereoWidth = SpatialStereoSpec.normalizeWidth(state.spatialStereoWidth),
+            compressorEnabled = state.compressorEnabled,
+            compressorThresholdDb = DynamicCompressorSpec.normalizeThresholdDb(state.compressorThresholdDb),
+            compressorRatio = DynamicCompressorSpec.normalizeRatio(state.compressorRatio),
+            compressorAttackMs = DynamicCompressorSpec.normalizeAttackMs(state.compressorAttackMs),
+            compressorReleaseMs = DynamicCompressorSpec.normalizeReleaseMs(state.compressorReleaseMs),
+            compressorKneeDb = DynamicCompressorSpec.normalizeKneeDb(state.compressorKneeDb),
+            compressorMakeupGainDb = DynamicCompressorSpec.normalizeMakeupGainDb(state.compressorMakeupGainDb)
         )
     }
 
@@ -330,6 +457,176 @@ object AudioProcessingOperations {
         if (normalized.limiterEnabled == enabled) return normalized
         return normalized.copy(
             limiterEnabled = enabled,
+            updatedAtEpochMs = nowEpochMs.coerceAtLeast(0L)
+        )
+    }
+
+    /**
+     * Enables or disables the independent Mid/Side Spatial Stereo stage without altering EQ
+     * settings, limiter preference, or the saved stereo width.
+     */
+    fun setSpatialStereoEnabled(
+        state: AudioProcessingState,
+        enabled: Boolean,
+        nowEpochMs: Long = state.updatedAtEpochMs
+    ): AudioProcessingState {
+        val normalized = normalize(state)
+        if (normalized.spatialStereoEnabled == enabled) return normalized
+        return normalized.copy(
+            spatialStereoEnabled = enabled,
+            updatedAtEpochMs = nowEpochMs.coerceAtLeast(0L)
+        )
+    }
+
+    /**
+     * Updates the Spatial Stereo width parameter (normalized to `[0.0, 2.0]`, neutral `1.0`)
+     * without altering EQ settings, limiter preference, or [AudioProcessingState.spatialStereoEnabled].
+     */
+    fun setSpatialStereoWidth(
+        state: AudioProcessingState,
+        width: Float,
+        nowEpochMs: Long = state.updatedAtEpochMs
+    ): AudioProcessingState {
+        val normalized = normalize(state)
+        val clampedWidth = SpatialStereoSpec.normalizeWidth(width)
+        if (normalized.spatialStereoWidth == clampedWidth) return normalized
+        return normalized.copy(
+            spatialStereoWidth = clampedWidth,
+            updatedAtEpochMs = nowEpochMs.coerceAtLeast(0L)
+        )
+    }
+
+    /**
+     * Resets Spatial Stereo width to the neutral default (`1.0f`) while preserving
+     * [AudioProcessingState.spatialStereoEnabled] and all EQ/limiter settings.
+     */
+    fun resetSpatialStereoWidth(
+        state: AudioProcessingState,
+        nowEpochMs: Long = state.updatedAtEpochMs
+    ): AudioProcessingState = setSpatialStereoWidth(
+        state = state,
+        width = SpatialStereoSpec.DEFAULT_WIDTH,
+        nowEpochMs = nowEpochMs
+    )
+
+    /**
+     * Enables or disables the independent Dynamic Compressor without altering EQ, Spatial Stereo,
+     * limiter preference, or saved compressor parameters.
+     */
+    fun setCompressorEnabled(
+        state: AudioProcessingState,
+        enabled: Boolean,
+        nowEpochMs: Long = state.updatedAtEpochMs
+    ): AudioProcessingState {
+        val normalized = normalize(state)
+        if (normalized.compressorEnabled == enabled) return normalized
+        return normalized.copy(
+            compressorEnabled = enabled,
+            updatedAtEpochMs = nowEpochMs.coerceAtLeast(0L)
+        )
+    }
+
+    fun setCompressorThresholdDb(
+        state: AudioProcessingState,
+        thresholdDb: Float,
+        nowEpochMs: Long = state.updatedAtEpochMs
+    ): AudioProcessingState {
+        val normalized = normalize(state)
+        val clamped = DynamicCompressorSpec.normalizeThresholdDb(thresholdDb)
+        if (normalized.compressorThresholdDb == clamped) return normalized
+        return normalized.copy(
+            compressorThresholdDb = clamped,
+            updatedAtEpochMs = nowEpochMs.coerceAtLeast(0L)
+        )
+    }
+
+    fun setCompressorRatio(
+        state: AudioProcessingState,
+        ratio: Float,
+        nowEpochMs: Long = state.updatedAtEpochMs
+    ): AudioProcessingState {
+        val normalized = normalize(state)
+        val clamped = DynamicCompressorSpec.normalizeRatio(ratio)
+        if (normalized.compressorRatio == clamped) return normalized
+        return normalized.copy(
+            compressorRatio = clamped,
+            updatedAtEpochMs = nowEpochMs.coerceAtLeast(0L)
+        )
+    }
+
+    fun setCompressorAttackMs(
+        state: AudioProcessingState,
+        attackMs: Float,
+        nowEpochMs: Long = state.updatedAtEpochMs
+    ): AudioProcessingState {
+        val normalized = normalize(state)
+        val clamped = DynamicCompressorSpec.normalizeAttackMs(attackMs)
+        if (normalized.compressorAttackMs == clamped) return normalized
+        return normalized.copy(
+            compressorAttackMs = clamped,
+            updatedAtEpochMs = nowEpochMs.coerceAtLeast(0L)
+        )
+    }
+
+    fun setCompressorReleaseMs(
+        state: AudioProcessingState,
+        releaseMs: Float,
+        nowEpochMs: Long = state.updatedAtEpochMs
+    ): AudioProcessingState {
+        val normalized = normalize(state)
+        val clamped = DynamicCompressorSpec.normalizeReleaseMs(releaseMs)
+        if (normalized.compressorReleaseMs == clamped) return normalized
+        return normalized.copy(
+            compressorReleaseMs = clamped,
+            updatedAtEpochMs = nowEpochMs.coerceAtLeast(0L)
+        )
+    }
+
+    fun setCompressorKneeDb(
+        state: AudioProcessingState,
+        kneeDb: Float,
+        nowEpochMs: Long = state.updatedAtEpochMs
+    ): AudioProcessingState {
+        val normalized = normalize(state)
+        val clamped = DynamicCompressorSpec.normalizeKneeDb(kneeDb)
+        if (normalized.compressorKneeDb == clamped) return normalized
+        return normalized.copy(
+            compressorKneeDb = clamped,
+            updatedAtEpochMs = nowEpochMs.coerceAtLeast(0L)
+        )
+    }
+
+    fun setCompressorMakeupGainDb(
+        state: AudioProcessingState,
+        makeupGainDb: Float,
+        nowEpochMs: Long = state.updatedAtEpochMs
+    ): AudioProcessingState {
+        val normalized = normalize(state)
+        val clamped = DynamicCompressorSpec.normalizeMakeupGainDb(makeupGainDb)
+        if (normalized.compressorMakeupGainDb == clamped) return normalized
+        return normalized.copy(
+            compressorMakeupGainDb = clamped,
+            updatedAtEpochMs = nowEpochMs.coerceAtLeast(0L)
+        )
+    }
+
+    /**
+     * Resets all six compressor tuning parameters to safe defaults while preserving
+     * [AudioProcessingState.compressorEnabled] and all EQ, Spatial Stereo, and limiter settings.
+     */
+    fun resetCompressorDefaults(
+        state: AudioProcessingState,
+        nowEpochMs: Long = state.updatedAtEpochMs
+    ): AudioProcessingState {
+        val normalized = normalize(state)
+        if (DynamicCompressorSpec.isAtDefaultParameters(normalized)) return normalized
+        return normalized.copy(
+            compressorThresholdDb = DynamicCompressorSpec.DEFAULT_THRESHOLD_DBFS,
+            compressorRatio = DynamicCompressorSpec.DEFAULT_RATIO,
+            compressorAttackMs = DynamicCompressorSpec.DEFAULT_ATTACK_MS,
+            compressorReleaseMs = DynamicCompressorSpec.DEFAULT_RELEASE_MS,
+            compressorKneeDb = DynamicCompressorSpec.DEFAULT_KNEE_DB,
+            compressorMakeupGainDb = DynamicCompressorSpec.DEFAULT_MAKEUP_GAIN_DB,
             updatedAtEpochMs = nowEpochMs.coerceAtLeast(0L)
         )
     }
