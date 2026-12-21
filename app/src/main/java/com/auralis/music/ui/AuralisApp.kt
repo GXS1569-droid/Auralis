@@ -156,6 +156,7 @@ fun AuralisApp() {
     val libraryState by libraryController.uiState
     val playlists by playlistController.playlists
     val playbackState by playbackClient.uiState
+    val playbackDiagnostics by playbackClient.diagnosticsState
     val audioProcessingSnapshot by playbackClient.audioProcessingState
     val adaptiveTokens = rememberAdaptivePalette(playbackState.currentTrack?.artworkUri)
 
@@ -292,7 +293,8 @@ fun AuralisApp() {
                                     onCycleRepeat = playbackClient::cycleRepeatMode,
                                     onSelectQueueIndex = playbackClient::skipToQueueIndex,
                                     onDismissError = playbackClient::clearError,
-                                    onOpenLibrary = { navigateTo(AuralisDestination.Library) }
+                                    onOpenLibrary = { navigateTo(AuralisDestination.Library) },
+                                    diagnostics = playbackDiagnostics
                                 )
                                 AuralisDestination.Equalizer -> EqualizerScreen(
                                     snapshot = audioProcessingSnapshot,

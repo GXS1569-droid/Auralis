@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.media3.common.MediaItem
@@ -58,12 +59,136 @@ class AuralisPlaybackClient(context: Context) {
     private val _audioProcessingState = mutableStateOf(AudioProcessingRuntimeSnapshot.DEFAULT)
     val audioProcessingState: State<AudioProcessingRuntimeSnapshot> = _audioProcessingState
 
+    private val diagnosticsRecorder = PlaybackDiagnosticsRecorder()
+    private val _diagnosticsState = mutableStateOf(diagnosticsRecorder.currentSnapshot)
+    val diagnosticsState: State<PlaybackDiagnosticsSnapshot> = _diagnosticsState
+
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             syncFromPlayer(player)
         }
 
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            val activeController = controller
+            val item = activeController?.currentMediaItem
+            val stateLabel = PlaybackDiagnosticFormatter.playbackStateLabel(playbackState)
+            recordDiagnostic(
+                event = "playbackStateChanged",
+                trackId = item?.mediaId,
+                mediaUri = item?.localConfiguration?.uri?.toString(),
+                mimeType = item?.localConfiguration?.mimeType,
+                controllerConnected = activeController != null,
+                playbackState = stateLabel,
+                playWhenReady = activeController?.playWhenReady,
+                isPlaying = activeController?.isPlaying,
+                suppressionReason = activeController?.let {
+                    PlaybackDiagnosticFormatter.suppressionReasonLabel(it.playbackSuppressionReason)
+                },
+                successfulTransitionLabel = if (playbackState == Player.STATE_READY) {
+                    "playbackState=$stateLabel"
+                } else {
+                    null
+                }
+            )
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            val activeController = controller
+            val item = activeController?.currentMediaItem
+            recordDiagnostic(
+                event = "playWhenReadyChanged",
+                trackId = item?.mediaId,
+                mediaUri = item?.localConfiguration?.uri?.toString(),
+                mimeType = item?.localConfiguration?.mimeType,
+                controllerConnected = activeController != null,
+                playbackState = activeController?.let {
+                    PlaybackDiagnosticFormatter.playbackStateLabel(it.playbackState)
+                },
+                playWhenReady = playWhenReady,
+                isPlaying = activeController?.isPlaying,
+                suppressionReason = activeController?.let {
+                    PlaybackDiagnosticFormatter.suppressionReasonLabel(it.playbackSuppressionReason)
+                },
+                note = "reason=$reason"
+            )
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            val activeController = controller
+            val item = activeController?.currentMediaItem
+            val hasPlayerError = activeController?.playerError != null
+            val stateLabel = activeController?.let {
+                PlaybackDiagnosticFormatter.playbackStateLabel(it.playbackState)
+            }
+            recordDiagnostic(
+                event = "isPlayingChanged",
+                trackId = item?.mediaId,
+                mediaUri = item?.localConfiguration?.uri?.toString(),
+                mimeType = item?.localConfiguration?.mimeType,
+                controllerConnected = activeController != null,
+                playbackState = stateLabel,
+                playWhenReady = activeController?.playWhenReady,
+                isPlaying = isPlaying,
+                suppressionReason = activeController?.let {
+                    PlaybackDiagnosticFormatter.suppressionReasonLabel(it.playbackSuppressionReason)
+                },
+                clearError = PlaybackDiagnosticFormatter.shouldClearError(
+                    playerHasError = hasPlayerError,
+                    isPlaying = isPlaying,
+                    isExplicitReset = false
+                ),
+                successfulTransitionLabel = if (isPlaying) {
+                    "isPlaying=true (${stateLabel ?: "UNKNOWN"})"
+                } else {
+                    null
+                }
+            )
+        }
+
+        override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+            val activeController = controller
+            val item = activeController?.currentMediaItem
+            recordDiagnostic(
+                event = "suppressionReasonChanged",
+                trackId = item?.mediaId,
+                mediaUri = item?.localConfiguration?.uri?.toString(),
+                mimeType = item?.localConfiguration?.mimeType,
+                controllerConnected = activeController != null,
+                playbackState = activeController?.let {
+                    PlaybackDiagnosticFormatter.playbackStateLabel(it.playbackState)
+                },
+                playWhenReady = activeController?.playWhenReady,
+                isPlaying = activeController?.isPlaying,
+                suppressionReason = PlaybackDiagnosticFormatter.suppressionReasonLabel(
+                    playbackSuppressionReason
+                )
+            )
+        }
+
         override fun onPlayerError(error: PlaybackException) {
+            val activeController = controller
+            val item = activeController?.currentMediaItem
+            val detail = PlaybackErrorDetail(
+                errorCodeName = error.errorCodeName,
+                message = error.message,
+                cause = PlaybackDiagnosticFormatter.formatCause(error.cause)
+            )
+            recordDiagnostic(
+                event = "onPlayerError",
+                trackId = item?.mediaId,
+                mediaUri = item?.localConfiguration?.uri?.toString(),
+                mimeType = item?.localConfiguration?.mimeType,
+                controllerConnected = activeController != null,
+                playbackState = activeController?.let {
+                    PlaybackDiagnosticFormatter.playbackStateLabel(it.playbackState)
+                },
+                playWhenReady = activeController?.playWhenReady,
+                isPlaying = false,
+                suppressionReason = activeController?.let {
+                    PlaybackDiagnosticFormatter.suppressionReasonLabel(it.playbackSuppressionReason)
+                },
+                error = detail
+            )
             _uiState.value = _uiState.value.copy(
                 isPlaying = false,
                 errorMessage = PlaybackQueueLogic.formatPlaybackError(error.errorCodeName)
@@ -80,6 +205,12 @@ class AuralisPlaybackClient(context: Context) {
                 controllerFuture = null
                 isConnecting = false
                 stopProgressPolling()
+                recordDiagnostic(
+                    event = "controllerDisconnected",
+                    controllerConnected = false,
+                    isPlaying = false,
+                    note = "media_controller_disconnected"
+                )
                 _uiState.value = _uiState.value.copy(
                     isConnected = false,
                     isPlaying = false
@@ -103,6 +234,11 @@ class AuralisPlaybackClient(context: Context) {
         if (controller != null || isConnecting || controllerFuture != null) return
 
         isConnecting = true
+        recordDiagnostic(
+            event = "connect",
+            controllerConnected = false,
+            note = "starting_media_controller_connection"
+        )
         val sessionToken = SessionToken(
             appContext,
             ComponentName(appContext, AuralisPlaybackService::class.java)
@@ -122,6 +258,22 @@ class AuralisPlaybackClient(context: Context) {
                     val activeController = future.get()
                     controller = activeController
                     activeController.addListener(playerListener)
+                    val initialItem = activeController.currentMediaItem
+                    recordDiagnostic(
+                        event = "controllerConnected",
+                        trackId = initialItem?.mediaId,
+                        mediaUri = initialItem?.localConfiguration?.uri?.toString(),
+                        mimeType = initialItem?.localConfiguration?.mimeType,
+                        controllerConnected = true,
+                        playbackState = PlaybackDiagnosticFormatter.playbackStateLabel(
+                            activeController.playbackState
+                        ),
+                        playWhenReady = activeController.playWhenReady,
+                        isPlaying = activeController.isPlaying,
+                        suppressionReason = PlaybackDiagnosticFormatter.suppressionReasonLabel(
+                            activeController.playbackSuppressionReason
+                        )
+                    )
                     syncFromPlayer(activeController)
 
                     audioProcessingSync.onSessionExtras(
@@ -144,6 +296,17 @@ class AuralisPlaybackClient(context: Context) {
                     if (controllerFuture === future) {
                         controllerFuture = null
                     }
+                    val detail = PlaybackErrorDetail(
+                        errorCodeName = exception.javaClass.simpleName,
+                        message = exception.message,
+                        cause = PlaybackDiagnosticFormatter.formatCause(exception.cause)
+                    )
+                    recordDiagnostic(
+                        event = "controllerConnectFailed",
+                        controllerConnected = false,
+                        isPlaying = false,
+                        error = detail
+                    )
                     _uiState.value = _uiState.value.copy(
                         isConnected = false,
                         errorMessage = exception.localizedMessage?.takeIf { it.isNotBlank() }
@@ -188,9 +351,18 @@ class AuralisPlaybackClient(context: Context) {
     }
 
     fun playTracks(tracks: List<AudioTrack>, selectedTrackId: Long) {
+        val selectedTrack = tracks.firstOrNull { it.id == selectedTrackId }
         val signature = PlaybackQueueLogic.dispatchSignature(tracks, selectedTrackId)
         val now = SystemClock.elapsedRealtime()
         if (signature == lastDispatchedSignature && (now - lastDispatchedAtMs) < DUPLICATE_TAP_WINDOW_MS) {
+            recordDiagnostic(
+                event = "playTracks",
+                trackId = selectedTrackId.toString(),
+                mediaUri = selectedTrack?.contentUri?.toString(),
+                mimeType = selectedTrack?.mimeType,
+                controllerConnected = controller != null,
+                note = "throttled_duplicate_tap"
+            )
             return
         }
         lastDispatchedSignature = signature
@@ -198,10 +370,26 @@ class AuralisPlaybackClient(context: Context) {
 
         val activeController = controller
         if (activeController == null) {
+            recordDiagnostic(
+                event = "playTracks",
+                trackId = selectedTrackId.toString(),
+                mediaUri = selectedTrack?.contentUri?.toString(),
+                mimeType = selectedTrack?.mimeType,
+                controllerConnected = false,
+                note = "queued_pending_connect"
+            )
             pendingPlaybackRequest = tracks to selectedTrackId
             connect()
             return
         }
+        recordDiagnostic(
+            event = "playTracks",
+            trackId = selectedTrackId.toString(),
+            mediaUri = selectedTrack?.contentUri?.toString(),
+            mimeType = selectedTrack?.mimeType,
+            controllerConnected = true,
+            note = "dispatching_to_controller"
+        )
         applyPlayTracks(activeController, tracks, selectedTrackId)
     }
 
@@ -305,6 +493,13 @@ class AuralisPlaybackClient(context: Context) {
     }
 
     fun clearError() {
+        val event = diagnosticsRecorder.clearError(
+            timestampEpochMs = System.currentTimeMillis(),
+            source = "Client",
+            reason = "user_dismiss"
+        )
+        _diagnosticsState.value = diagnosticsRecorder.currentSnapshot
+        Log.d(PlaybackDiagnosticFormatter.LOG_TAG, event.toLogLine())
         _uiState.value = _uiState.value.copy(errorMessage = null)
     }
 
@@ -458,12 +653,36 @@ class AuralisPlaybackClient(context: Context) {
         tracks: List<AudioTrack>,
         selectedTrackId: Long
     ) {
-        val selection = PlaybackQueueLogic.startQueueAt(tracks, selectedTrackId) ?: return
+        val selection = PlaybackQueueLogic.startQueueAt(tracks, selectedTrackId) ?: run {
+            val detail = PlaybackErrorDetail(
+                errorCodeName = "TRACK_NOT_IN_QUEUE",
+                message = "Selected track $selectedTrackId was not found in the queue.",
+                cause = null
+            )
+            recordDiagnostic(
+                event = "applyPlayTracks",
+                trackId = selectedTrackId.toString(),
+                controllerConnected = true,
+                error = detail,
+                note = "startQueueAt_returned_null"
+            )
+            _uiState.value = _uiState.value.copy(errorMessage = detail.toDisplayString())
+            return
+        }
+        val selectedTrack = selection.queue.getOrNull(selection.startIndex)
+        recordDiagnostic(
+            event = "applyPlayTracks",
+            trackId = selectedTrack?.id?.toString() ?: selectedTrackId.toString(),
+            mediaUri = selectedTrack?.contentUri?.toString(),
+            mimeType = selectedTrack?.mimeType,
+            controllerConnected = true,
+            note = "queueSize=${selection.queue.size},startIndex=${selection.startIndex}"
+        )
         val mediaItems = selection.queue.map(::toMediaItem)
         activeController.setMediaItems(mediaItems, selection.startIndex, 0L)
         activeController.prepare()
         activeController.play()
-        _uiState.value = _uiState.value.copy(errorMessage = null)
+        // Keep any existing playback error visible until playback actually succeeds or is explicitly cleared.
         syncFromPlayer(activeController)
     }
 
@@ -498,10 +717,74 @@ class AuralisPlaybackClient(context: Context) {
         }
         val durationMs = player.duration.takeIf { it > 0L } ?: 0L
         val positionMs = player.currentPosition.coerceAtLeast(0L)
-        val existingError = if (player.playerError == null) {
-            _uiState.value.errorMessage?.takeIf { status == PlaybackStatus.Idle }
+        val playerError = player.playerError
+        val hasPlayerError = playerError != null
+        val shouldClear = PlaybackDiagnosticFormatter.shouldClearError(
+            playerHasError = hasPlayerError,
+            isPlaying = player.isPlaying,
+            isExplicitReset = false
+        )
+        val existingError = when {
+            hasPlayerError -> PlaybackQueueLogic.formatPlaybackError(playerError?.errorCodeName)
+            shouldClear -> null
+            else -> _uiState.value.errorMessage
+        }
+
+        val currentItem = player.currentMediaItem
+        val stateLabel = PlaybackDiagnosticFormatter.playbackStateLabel(player.playbackState)
+        val suppressionLabel = PlaybackDiagnosticFormatter.suppressionReasonLabel(
+            player.playbackSuppressionReason
+        )
+        val currentDiag = _diagnosticsState.value
+        val playerErrorDetail = playerError?.let {
+            PlaybackErrorDetail(
+                errorCodeName = it.errorCodeName,
+                message = it.message,
+                cause = PlaybackDiagnosticFormatter.formatCause(it.cause)
+            )
+        }
+        if (playerErrorDetail != null && playerErrorDetail != currentDiag.lastError) {
+            recordDiagnostic(
+                event = "syncPlayerError",
+                trackId = currentItem?.mediaId,
+                mediaUri = currentItem?.localConfiguration?.uri?.toString(),
+                mimeType = currentItem?.localConfiguration?.mimeType,
+                controllerConnected = true,
+                playbackState = stateLabel,
+                playWhenReady = player.playWhenReady,
+                isPlaying = player.isPlaying,
+                suppressionReason = suppressionLabel,
+                error = playerErrorDetail
+            )
+        } else if (shouldClear && currentDiag.lastError != null) {
+            recordDiagnostic(
+                event = "playbackActive",
+                trackId = currentItem?.mediaId,
+                mediaUri = currentItem?.localConfiguration?.uri?.toString(),
+                mimeType = currentItem?.localConfiguration?.mimeType,
+                controllerConnected = true,
+                playbackState = stateLabel,
+                playWhenReady = player.playWhenReady,
+                isPlaying = player.isPlaying,
+                suppressionReason = suppressionLabel,
+                clearError = true,
+                successfulTransitionLabel = "isPlaying=true ($stateLabel)"
+            )
         } else {
-            PlaybackQueueLogic.formatPlaybackError(player.playerError?.errorCodeName)
+            val updated = diagnosticsRecorder.syncState(
+                serviceConnected = true,
+                selectedTrackId = currentItem?.mediaId,
+                mediaUri = currentItem?.localConfiguration?.uri?.toString(),
+                mimeType = currentItem?.localConfiguration?.mimeType,
+                playbackState = stateLabel,
+                playWhenReady = player.playWhenReady,
+                isPlaying = player.isPlaying,
+                suppressionReason = suppressionLabel,
+                lastError = playerErrorDetail
+            )
+            if (updated != currentDiag) {
+                _diagnosticsState.value = updated
+            }
         }
 
         _uiState.value = PlaybackUiState(
@@ -522,6 +805,50 @@ class AuralisPlaybackClient(context: Context) {
         } else {
             stopProgressPolling()
         }
+    }
+
+    private fun recordDiagnostic(
+        event: String,
+        trackId: String? = null,
+        mediaUri: String? = null,
+        mimeType: String? = null,
+        controllerConnected: Boolean? = null,
+        playbackState: String? = null,
+        playWhenReady: Boolean? = null,
+        isPlaying: Boolean? = null,
+        suppressionReason: String? = null,
+        error: PlaybackErrorDetail? = null,
+        clearError: Boolean = false,
+        successfulTransitionLabel: String? = null,
+        note: String? = null
+    ): PlaybackDiagnosticEvent {
+        val entry = diagnosticsRecorder.record(
+            timestampEpochMs = System.currentTimeMillis(),
+            source = "Client",
+            event = event,
+            trackId = trackId,
+            mediaUri = mediaUri,
+            mimeType = mimeType,
+            controllerConnected = controllerConnected,
+            playbackState = playbackState,
+            playWhenReady = playWhenReady,
+            isPlaying = isPlaying,
+            suppressionReason = suppressionReason,
+            error = error,
+            clearError = clearError,
+            successfulTransitionLabel = successfulTransitionLabel,
+            note = note
+        )
+        _diagnosticsState.value = diagnosticsRecorder.currentSnapshot
+        val line = entry.toLogLine()
+        when {
+            error != null -> Log.e(PlaybackDiagnosticFormatter.LOG_TAG, line)
+            controllerConnected == false ||
+                (suppressionReason != null && suppressionReason != PlaybackDiagnosticFormatter.SUPPRESSION_NONE_LABEL) ->
+                Log.w(PlaybackDiagnosticFormatter.LOG_TAG, line)
+            else -> Log.d(PlaybackDiagnosticFormatter.LOG_TAG, line)
+        }
+        return entry
     }
 
     private fun ensureScope(): CoroutineScope {

@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.auralis.music.data.library.AudioMetadataMapper
+import com.auralis.music.playback.PlaybackDiagnosticsSnapshot
 import com.auralis.music.playback.PlaybackQueueLogic
 import com.auralis.music.playback.PlaybackStatus
 import com.auralis.music.playback.PlaybackUiState
@@ -87,7 +88,8 @@ fun PlayerScreen(
     onSelectQueueIndex: (Int) -> Unit,
     onDismissError: () -> Unit,
     onOpenLibrary: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    diagnostics: PlaybackDiagnosticsSnapshot = PlaybackDiagnosticsSnapshot()
 ) {
     val palette = AuralisPalette.current
     val currentTrack = playbackState.currentTrack
@@ -623,6 +625,142 @@ fun PlayerScreen(
                 }
             }
         }
+
+        Spacer(modifier = Modifier.height(20.dp))
+        PlaybackDiagnosticsSection(diagnostics = diagnostics)
+    }
+}
+
+@Composable
+private fun PlaybackDiagnosticsSection(
+    diagnostics: PlaybackDiagnosticsSnapshot
+) {
+    val palette = AuralisPalette.current
+    var expanded by remember { mutableStateOf(false) }
+
+    AuralisGlassPanel(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 18.dp,
+        tier = AuralisGlassTier.Subtle,
+        contentPadding = 14.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .semantics {
+                    stateDescription = if (expanded) "Expanded" else "Collapsed"
+                }
+                .clickable(role = Role.Button) { expanded = !expanded }
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Playback Diagnostics",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = AuralisColors.TextPrimary
+                )
+                Text(
+                    text = if (diagnostics.lastError != null) {
+                        "Error recorded"
+                    } else if (diagnostics.serviceConnected) {
+                        "Connected • ${diagnostics.playbackState}"
+                    } else {
+                        "Disconnected"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (diagnostics.lastError != null) Color(0xFFFF8A8A) else AuralisColors.TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = if (expanded) "Hide" else "Show",
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.accent,
+                modifier = Modifier.padding(start = 12.dp)
+            )
+        }
+
+        if (expanded) {
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(thickness = 1.dp, color = AuralisColors.GlassBorderSubtle)
+            Spacer(modifier = Modifier.height(10.dp))
+
+            DiagnosticRow("Service", if (diagnostics.serviceConnected) "Connected" else "Disconnected")
+            DiagnosticRow("Track ID", diagnostics.selectedTrackId ?: "None")
+            DiagnosticRow("Media URI", diagnostics.mediaUri ?: "None")
+            DiagnosticRow("MIME Type", diagnostics.mimeType ?: "None")
+            DiagnosticRow("Playback State", diagnostics.playbackState)
+            DiagnosticRow("playWhenReady", diagnostics.playWhenReady.toString())
+            DiagnosticRow("isPlaying", diagnostics.isPlaying.toString())
+            DiagnosticRow("Suppression", diagnostics.suppressionReason)
+            DiagnosticRow(
+                "Last Transition",
+                diagnostics.lastSuccessfulTransition ?: "None"
+            )
+            DiagnosticRow(
+                "Last Error",
+                diagnostics.lastError?.toDisplayString() ?: "None",
+                valueColor = if (diagnostics.lastError != null) {
+                    Color(0xFFFF8A8A)
+                } else {
+                    AuralisColors.TextSecondary
+                }
+            )
+
+            if (diagnostics.recentEvents.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider(thickness = 1.dp, color = AuralisColors.GlassBorderSubtle)
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Recent Events",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = AuralisColors.TextMuted
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                diagnostics.recentEvents.takeLast(8).reversed().forEach { event ->
+                    Text(
+                        text = event.toLogLine(),
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = if (event.error != null) Color(0xFFFF8A8A) else AuralisColors.TextSecondary,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiagnosticRow(
+    label: String,
+    value: String,
+    valueColor: Color = AuralisColors.TextSecondary
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = AuralisColors.TextMuted,
+            modifier = Modifier.width(108.dp)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            color = valueColor,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 

@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -211,10 +212,21 @@ class AuralisPlaybackService : MediaSessionService() {
                 isPlaybackPlayingForVis = isPlaying
                 scheduleVisualizationTick()
                 crossfadeCoordinator?.onPrimaryIsPlayingChanged(isPlaying)
+                logServiceEvent(
+                    event = "isPlayingChanged",
+                    player = player,
+                    isPlayingOverride = isPlaying
+                )
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 crossfadeCoordinator?.onPrimaryPlayWhenReadyChanged(playWhenReady)
+                logServiceEvent(
+                    event = "playWhenReadyChanged",
+                    player = player,
+                    playWhenReadyOverride = playWhenReady,
+                    note = "reason=$reason"
+                )
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -223,6 +235,19 @@ class AuralisPlaybackService : MediaSessionService() {
                     scheduleVisualizationTick()
                 }
                 crossfadeCoordinator?.onPrimaryPlaybackStateChanged(playbackState)
+                logServiceEvent(
+                    event = "playbackStateChanged",
+                    player = player,
+                    playbackStateOverride = playbackState
+                )
+            }
+
+            override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+                logServiceEvent(
+                    event = "suppressionReasonChanged",
+                    player = player,
+                    suppressionOverride = playbackSuppressionReason
+                )
             }
 
             override fun onPositionDiscontinuity(
@@ -249,6 +274,17 @@ class AuralisPlaybackService : MediaSessionService() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                val detail = PlaybackErrorDetail(
+                    errorCodeName = error.errorCodeName,
+                    message = error.message,
+                    cause = PlaybackDiagnosticFormatter.formatCause(error.cause)
+                )
+                logServiceEvent(
+                    event = "onPlayerError",
+                    player = player,
+                    isPlayingOverride = false,
+                    error = detail
+                )
                 isPlaybackPlayingForVis = false
                 scheduleVisualizationTick()
                 crossfadeCoordinator?.cancelActiveTransition()
@@ -278,6 +314,12 @@ class AuralisPlaybackService : MediaSessionService() {
             ): MediaSession.ConnectionResult {
                 val defaultResult = super.onConnect(session, controller)
                 if (controller.packageName != packageName) {
+                    logServiceEvent(
+                        event = "onConnect",
+                        player = session.player,
+                        controllerConnected = defaultResult.isAccepted,
+                        note = "external_pkg=${controller.packageName},accepted=${defaultResult.isAccepted}"
+                    )
                     return defaultResult
                 }
                 val availableSessionCommands = defaultResult.availableSessionCommands.buildUpon()
@@ -286,6 +328,12 @@ class AuralisPlaybackService : MediaSessionService() {
                     .build()
                 val snapshot = coordinator.runtimeSnapshot()
                 lastPublishedAudioProcessingSnapshot = snapshot
+                logServiceEvent(
+                    event = "onConnect",
+                    player = session.player,
+                    controllerConnected = true,
+                    note = "pkg=${controller.packageName},accepted=true"
+                )
                 return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                     .setAvailableSessionCommands(availableSessionCommands)
                     .setAvailablePlayerCommands(defaultResult.availablePlayerCommands)
@@ -354,6 +402,52 @@ class AuralisPlaybackService : MediaSessionService() {
                 setSmallIcon(R.drawable.ic_playback_notification)
             }
         setMediaNotificationProvider(notificationProvider)
+        logServiceEvent(
+            event = "serviceCreated",
+            player = player,
+            note = "media_session_ready,queueSize=${player.mediaItemCount}"
+        )
+    }
+
+    private fun logServiceEvent(
+        event: String,
+        player: Player?,
+        controllerConnected: Boolean? = null,
+        playbackStateOverride: Int? = null,
+        playWhenReadyOverride: Boolean? = null,
+        isPlayingOverride: Boolean? = null,
+        suppressionOverride: Int? = null,
+        error: PlaybackErrorDetail? = null,
+        note: String? = null
+    ) {
+        val item = player?.currentMediaItem
+        val suppressionLabel = (suppressionOverride ?: player?.playbackSuppressionReason)?.let {
+            PlaybackDiagnosticFormatter.suppressionReasonLabel(it)
+        }
+        val entry = PlaybackDiagnosticFormatter.createLogEvent(
+            timestampEpochMs = System.currentTimeMillis(),
+            source = "Service",
+            event = event,
+            trackId = item?.mediaId,
+            mediaUri = item?.localConfiguration?.uri?.toString(),
+            mimeType = item?.localConfiguration?.mimeType,
+            controllerConnected = controllerConnected,
+            playbackState = (playbackStateOverride ?: player?.playbackState)?.let {
+                PlaybackDiagnosticFormatter.playbackStateLabel(it)
+            },
+            playWhenReady = playWhenReadyOverride ?: player?.playWhenReady,
+            isPlaying = isPlayingOverride ?: player?.isPlaying,
+            suppressionReason = suppressionLabel,
+            error = error,
+            note = note
+        )
+        val line = entry.toLogLine()
+        when {
+            error != null -> Log.e(PlaybackDiagnosticFormatter.LOG_TAG, line)
+            suppressionLabel != null && suppressionLabel != PlaybackDiagnosticFormatter.SUPPRESSION_NONE_LABEL ->
+                Log.w(PlaybackDiagnosticFormatter.LOG_TAG, line)
+            else -> Log.d(PlaybackDiagnosticFormatter.LOG_TAG, line)
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
