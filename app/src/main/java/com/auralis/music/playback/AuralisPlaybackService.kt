@@ -308,6 +308,26 @@ class AuralisPlaybackService : MediaSessionService() {
         )
 
         val sessionCallback = object : MediaSession.Callback {
+            override fun onAddMediaItems(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo,
+                mediaItems: List<MediaItem>
+            ): ListenableFuture<List<MediaItem>> {
+                val firstItem = mediaItems.firstOrNull()
+                val playableCount = mediaItems.count { it.localConfiguration != null }
+                logServiceEvent(
+                    event = "onAddMediaItems",
+                    player = session.player,
+                    controllerConnected = true,
+                    note = "pkg=${controller.packageName},requested=${mediaItems.size}," +
+                        "playable=${playableCount},firstMediaId=${firstItem?.mediaId}," +
+                        "firstUri=${firstItem?.localConfiguration?.uri}"
+                )
+                // The client already supplies URI-backed MediaItems. Return them explicitly so
+                // MediaController playlist requests are accepted by this MediaSession.
+                return Futures.immediateFuture(mediaItems)
+            }
+
             override fun onConnect(
                 session: MediaSession,
                 controller: MediaSession.ControllerInfo
