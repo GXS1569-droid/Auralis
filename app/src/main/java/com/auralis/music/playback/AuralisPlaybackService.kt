@@ -361,6 +361,13 @@ class AuralisPlaybackService : MediaSessionService() {
                     .setAvailableSessionCommands(availableSessionCommands)
                     .setAvailablePlayerCommands(
                         defaultResult.availablePlayerCommands.buildUpon()
+                            // Expose the current item and full queue timeline to the app's
+                            // MediaController. PlayerScreen derives enabled state and queue
+                            // navigation from this timeline; without it the UI can look disabled
+                            // even while the service is actively playing.
+                            .add(Player.COMMAND_GET_CURRENT_MEDIA_ITEM)
+                            .add(Player.COMMAND_GET_TIMELINE)
+                            .add(Player.COMMAND_GET_METADATA)
                             // Playlist and transport commands used by AURALIS controls.
                             .add(Player.COMMAND_CHANGE_MEDIA_ITEMS)
                             .add(Player.COMMAND_PREPARE)
