@@ -359,9 +359,16 @@ class AuralisPlaybackService : MediaSessionService() {
                     .setAvailableSessionCommands(availableSessionCommands)
                     .setAvailablePlayerCommands(
                         defaultResult.availablePlayerCommands.buildUpon()
+                            // Playlist and transport commands used by AURALIS controls.
                             .add(Player.COMMAND_CHANGE_MEDIA_ITEMS)
                             .add(Player.COMMAND_PREPARE)
                             .add(Player.COMMAND_PLAY_PAUSE)
+                            .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+                            .add(Player.COMMAND_SEEK_TO_MEDIA_ITEM)
+                            .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                            .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                            .add(Player.COMMAND_SET_SHUFFLE_MODE)
+                            .add(Player.COMMAND_SET_REPEAT_MODE)
                             .build()
                     )
                     .setSessionExtras(snapshot.toSessionBundle())
