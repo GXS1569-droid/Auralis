@@ -59,6 +59,11 @@ fun SettingsScreen(
         isConnected = isConnected
     )
 
+    val gaplessItem = resolveGaplessPlaybackItem(
+        snapshot = snapshot,
+        isConnected = isConnected
+    )
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
@@ -85,7 +90,7 @@ fun SettingsScreen(
             SettingsGroup(
                 title = "Playback",
                 items = listOf(
-                    SettingItem("Gapless playback", "Continuous transitions between album tracks", "Planned"),
+                    gaplessItem,
                     SettingItem("Resume position", "Remember last track and playback timestamp", "Active", highlight = true)
                 )
             )
@@ -112,6 +117,34 @@ fun SettingsScreen(
             )
         }
     }
+}
+
+private fun resolveGaplessPlaybackItem(
+    snapshot: AudioProcessingRuntimeSnapshot?,
+    isConnected: Boolean
+): SettingItem {
+    if (!isConnected) {
+        return SettingItem(
+            title = "Gapless playback",
+            description = "Playback service disconnected · native Media3 transitions resume on connect",
+            value = "Disconnected",
+            highlight = false
+        )
+    }
+    if (snapshot?.state?.crossfadeEnabled == true) {
+        return SettingItem(
+            title = "Gapless playback",
+            description = "Native Media3 fallback when crossfade is ineligible (short tracks or Repeat One)",
+            value = "Fallback",
+            highlight = true
+        )
+    }
+    return SettingItem(
+        title = "Gapless playback",
+        description = "Native Media3 continuous transitions on compatible tracks (format changes/offload may vary)",
+        value = "Active",
+        highlight = true
+    )
 }
 
 private fun resolveEqualizerProcessingItem(

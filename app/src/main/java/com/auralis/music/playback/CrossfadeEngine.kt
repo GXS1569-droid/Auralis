@@ -566,8 +566,8 @@ internal class CrossfadePlaybackCoordinator(
         val hasNext = nextIndex != C.INDEX_UNSET && nextIndex in 0 until primaryPlayer.mediaItemCount
         val repeatOne = primaryPlayer.repeatMode == Player.REPEAT_MODE_ONE
 
-        val effectiveMs = CrossfadeMath.shouldTriggerCrossfade(
-            config = stateMachine.config,
+        val decision = PlaybackTransitionPolicy.resolveAutoTransition(
+            crossfadeConfig = stateMachine.config,
             isPlaying = primaryPlayer.isPlaying,
             hasNextTrack = hasNext,
             repeatOneEnabled = repeatOne,
@@ -575,7 +575,10 @@ internal class CrossfadePlaybackCoordinator(
             outgoingDurationMs = durationMs,
             incomingDurationMs = 0L
         )
-        if (effectiveMs <= 0L) return
+        if (decision.mode != TrackTransitionMode.Crossfade || decision.effectiveCrossfadeDurationMs <= 0L) {
+            return
+        }
+        val effectiveMs = decision.effectiveCrossfadeDurationMs
 
         val outgoingItem = primaryPlayer.currentMediaItem ?: return
         val incomingItem = primaryPlayer.getMediaItemAt(nextIndex)

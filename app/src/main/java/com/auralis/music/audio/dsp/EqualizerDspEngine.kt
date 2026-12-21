@@ -316,6 +316,13 @@ class EqualizerDspEngine(
             return false
         }
 
+        // Preserve filter delay lines, compressor envelope, and reverb tail when consecutive
+        // compatible tracks trigger reconfiguration with the exact same rate and channel layout.
+        if (configured && configuredSampleRateHz == sampleRateHz && configuredChannelCount == channelCount) {
+            pullSnapshotIfChanged()
+            return true
+        }
+
         configuredSampleRateHz = sampleRateHz
         configuredChannelCount = channelCount
         configured = true

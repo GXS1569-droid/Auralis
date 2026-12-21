@@ -1235,7 +1235,7 @@ fun AudioLabScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "Overlaps outgoing and incoming tracks with equal-power gain curves. Automatically clamps on short tracks and skips when Repeat One is active.",
+                        text = "Overlaps outgoing and incoming tracks with equal-power gain curves. When disabled, on short tracks, or with Repeat One, native Media3 gapless playback handles transitions without overlap.",
                         style = MaterialTheme.typography.labelSmall,
                         color = AuralisColors.TextMuted
                     )

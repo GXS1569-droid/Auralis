@@ -129,7 +129,13 @@ class AuralisPlaybackService : MediaSessionService() {
 
         // Preserve DefaultRenderersFactory / DefaultAudioSink defaults while injecting the single
         // AuralisEqualizerAudioProcessor instance into the PCM audio pipeline.
-        // Offloaded playback is not claimed to pass through this custom PCM AudioProcessor.
+        // - Gapless playback: Media3's single ExoPlayer playlist reuses renderers and DefaultAudioSink
+        //   across consecutive compatible items with zero artificial silence when crossfade is disabled
+        //   (or ineligible per PlaybackTransitionPolicy).
+        // - Decoder resilience: enableDecoderFallback lets ExoPlayer try alternate decoders on codec
+        //   init failure instead of halting queue playback prematurely.
+        // - Offload default: AudioOffloadPreferences remains disabled by default in Media3 so PCM
+        //   tracks stay routed through AuralisEqualizerAudioProcessor and the post-DSP visualization tap.
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
                 context: Context,
@@ -142,7 +148,7 @@ class AuralisPlaybackService : MediaSessionService() {
                     .setAudioProcessors(coordinator.audioProcessors())
                     .build()
             }
-        }
+        }.setEnableDecoderFallback(true)
 
         val player = ExoPlayer.Builder(this, renderersFactory)
             .setAudioAttributes(audioAttributes, true)

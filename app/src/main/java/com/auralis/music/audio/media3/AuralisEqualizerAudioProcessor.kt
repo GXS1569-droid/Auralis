@@ -154,13 +154,20 @@ class AuralisEqualizerAudioProcessor(
             scratchSamples = FloatArray(requiredScratchSamples)
         }
 
+        val formatChanged =
+            !processorConfigured ||
+                activeSampleRateHz != sampleRate ||
+                activeChannelCount != channels
+
         activeEncoding = encoding
         activeChannelCount = channels
         activeBytesPerFrame = expectedBytesPerFrame
         activeSampleRateHz = sampleRate
         activeBypassedBandMask = dspEngine.bypassedBandMask
         processorConfigured = true
-        visualizationTap?.onFormatConfigured(sampleRateHz = sampleRate, channelCount = channels)
+        if (formatChanged) {
+            visualizationTap?.onFormatConfigured(sampleRateHz = sampleRate, channelCount = channels)
+        }
 
         return inputAudioFormat
     }
