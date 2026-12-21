@@ -375,11 +375,13 @@ class GaplessPlaybackTest {
         )
         assertEquals(TrackTransitionMode.Gapless, fallbackDecision.mode)
 
-        // Queue helper preserves order and wrap semantics across Repeat All / Off / One
+        // Queue helper preserves manual skip-next order and wrap semantics across Repeat All / Off / One
+        // (automatic single-track looping is enforced by ExoPlayer REPEAT_MODE_ONE & PlaybackTransitionPolicy)
         assertEquals(1, PlaybackQueueLogic.nextIndex(0, queueSize = 3, repeatMode = RepeatModeOption.Off))
         assertEquals(0, PlaybackQueueLogic.nextIndex(2, queueSize = 3, repeatMode = RepeatModeOption.All))
         assertNullOrExpected(PlaybackQueueLogic.nextIndex(2, queueSize = 3, repeatMode = RepeatModeOption.Off))
-        assertNullOrExpected(PlaybackQueueLogic.nextIndex(1, queueSize = 3, repeatMode = RepeatModeOption.One))
+        assertEquals(2, PlaybackQueueLogic.nextIndex(1, queueSize = 3, repeatMode = RepeatModeOption.One))
+        assertNullOrExpected(PlaybackQueueLogic.nextIndex(2, queueSize = 3, repeatMode = RepeatModeOption.One))
     }
 
     private fun assertNullOrExpected(value: Int?) {

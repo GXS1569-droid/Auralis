@@ -133,7 +133,7 @@ class AudioVisualizationPipeline(
         val currentGen = ringBuffer.currentGeneration
         if (currentGen != observedGeneration) {
             observedGeneration = currentGen
-            ringBuffer.discardPending()
+            ringBuffer.discardUpToWatermark()
             resetAnalyzers()
         }
 

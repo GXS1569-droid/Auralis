@@ -24,9 +24,9 @@ import kotlin.math.roundToInt
  *      to the active sample rate; R channel adds a `+23` reference-sample stereo spread).
  *    - Each comb includes a one-pole low-pass filter inside its feedback path:
  *      `lp = delayed * (1 - damp1) + lp * damp1`,
- *      `buf[w] = input + lp * feedback`.
- *      High frequencies decay faster than warm low-mids per recirculation, producing a
- *      smooth, natural room decay rather than metallic ringing.
+ *      `buf[w] = input + lp * feedback`, feeding `lp` into the comb sum so high
+ *      frequencies are consistently attenuated from the first reflection onward and
+ *      decay faster per recirculation.
  * 3. **Series unitary Schroeder all-pass diffusers (`4` per channel):**
  *    - Reference delays at `44.1 kHz`: `[556, 441, 341, 225]` samples (scaled to sample
  *      rate; R channel adds the `+23` reference-sample spread).
@@ -379,7 +379,7 @@ class RoomReverbProcessor(
             buf[idx] = flushDenormal(if (written.isFinite()) written else 0.0)
             val nextIdx = idx + 1
             combWriteIdxL[i] = if (nextIdx >= len) 0 else nextIdx
-            combSum += delayed
+            combSum += filtered
         }
 
         var signal = combSum
@@ -424,7 +424,7 @@ class RoomReverbProcessor(
             buf[idx] = flushDenormal(if (written.isFinite()) written else 0.0)
             val nextIdx = idx + 1
             combWriteIdxR[i] = if (nextIdx >= len) 0 else nextIdx
-            combSum += delayed
+            combSum += filtered
         }
 
         var signal = combSum

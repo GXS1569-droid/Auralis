@@ -31,6 +31,7 @@ class VisualizationRingBuffer(
 
     private val writeIndex = AtomicLong(0L)
     private val readIndex = AtomicLong(0L)
+    private val discardWatermark = AtomicLong(0L)
     private val generation = AtomicLong(0L)
     private val droppedFrames = AtomicLong(0L)
 
@@ -54,12 +55,15 @@ class VisualizationRingBuffer(
 
     /**
      * Marks a new stream format on the producer thread and signals consumer reset via [generation].
+     * Records [writeIndex] so stale pre-change samples are discarded without dropping fresh frames
+     * written after this format change.
      */
     fun onFormatConfigured(sampleRateHz: Int, channelCount: Int) {
         if (sampleRateHz <= 0 || channelCount !in 1..2) {
             markInactive()
             return
         }
+        discardWatermark.set(writeIndex.get())
         this.sampleRateHz = sampleRateHz
         this.channelCount = channelCount
         this.isFormatActive = true
@@ -70,6 +74,7 @@ class VisualizationRingBuffer(
      * Signals seek/flush discontinuity without touching consumer-owned [readIndex].
      */
     fun markDiscontinuity() {
+        discardWatermark.set(writeIndex.get())
         generation.incrementAndGet()
     }
 
@@ -80,6 +85,7 @@ class VisualizationRingBuffer(
         this.isFormatActive = false
         this.sampleRateHz = 0
         this.channelCount = 0
+        discardWatermark.set(writeIndex.get())
         generation.incrementAndGet()
     }
 
@@ -140,10 +146,22 @@ class VisualizationRingBuffer(
     }
 
     /**
-     * Consumer-side discard of all currently buffered stale frames (e.g., after seek/flush).
+     * Consumer-side discard of all currently buffered stale frames (e.g., when disabled/reset).
      */
     fun discardPending() {
         readIndex.lazySet(writeIndex.get())
+    }
+
+    /**
+     * Consumer-side discard of stale frames written before the most recent format-change,
+     * seek/flush, or inactive boundary while preserving any fresh frames written afterward.
+     */
+    fun discardUpToWatermark() {
+        val target = discardWatermark.get()
+        val currentRead = readIndex.get()
+        if (target > currentRead) {
+            readIndex.lazySet(target)
+        }
     }
 
     /**

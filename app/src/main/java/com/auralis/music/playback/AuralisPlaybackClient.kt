@@ -675,6 +675,9 @@ internal class AudioProcessingSyncStateMachine(
         val seq = ++mutationSeq
         activeMutationCount++
         lastDispatchedState = normalized
+        if (pendingCoalescedState == null) {
+            snapshot = snapshot.copy(state = normalized)
+        }
         needsReconcileOnIdle = false
         return seq
     }

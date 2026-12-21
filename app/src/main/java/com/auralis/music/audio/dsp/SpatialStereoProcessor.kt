@@ -181,6 +181,12 @@ class SpatialStereoProcessor(
             val mGain = midGainForWidth(widthEnd)
             val sGain = sideGainForWidth(widthEnd)
             if (mixEnd == 1.0 && mGain == 1.0 && sGain == 1.0) {
+                var idx = sampleCursor
+                val end = sampleCursor + blockFrames * 2
+                while (idx < end) {
+                    if (!buffer[idx].isFinite()) buffer[idx] = 0.0f
+                    idx++
+                }
                 return
             }
             var idx = sampleCursor

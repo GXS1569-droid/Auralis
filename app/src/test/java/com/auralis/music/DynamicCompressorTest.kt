@@ -163,15 +163,26 @@ class DynamicCompressorTest {
             1e-9
         )
 
-        // Continuity across lower and upper boundaries
+        // C0 and C1 continuity across lower and upper knee boundaries
         val eps = 1e-4
-        val lowerLeft = DynamicCompressorProcessor.computeGainReductionDb(thresholdDb - halfKnee - eps, thresholdDb, ratio, kneeDb)
-        val lowerRight = DynamicCompressorProcessor.computeGainReductionDb(thresholdDb - halfKnee + eps, thresholdDb, ratio, kneeDb)
+        val lowerBoundary = thresholdDb - halfKnee
+        val lowerAtBoundary = DynamicCompressorProcessor.computeGainReductionDb(lowerBoundary, thresholdDb, ratio, kneeDb)
+        val lowerLeft = DynamicCompressorProcessor.computeGainReductionDb(lowerBoundary - eps, thresholdDb, ratio, kneeDb)
+        val lowerRight = DynamicCompressorProcessor.computeGainReductionDb(lowerBoundary + eps, thresholdDb, ratio, kneeDb)
         assertEquals(lowerLeft, lowerRight, 1e-6)
+        assertEquals(0.0, (lowerAtBoundary - lowerLeft) / eps, 1e-4)
+        assertEquals(0.0, (lowerRight - lowerAtBoundary) / eps, 1e-4)
 
-        val upperLeft = DynamicCompressorProcessor.computeGainReductionDb(thresholdDb + halfKnee - eps, thresholdDb, ratio, kneeDb)
-        val upperRight = DynamicCompressorProcessor.computeGainReductionDb(thresholdDb + halfKnee + eps, thresholdDb, ratio, kneeDb)
-        assertEquals(upperLeft, upperRight, 1e-4)
+        val upperBoundary = thresholdDb + halfKnee
+        val upperAtBoundary = DynamicCompressorProcessor.computeGainReductionDb(upperBoundary, thresholdDb, ratio, kneeDb)
+        val upperLeft = DynamicCompressorProcessor.computeGainReductionDb(upperBoundary - eps, thresholdDb, ratio, kneeDb)
+        val upperRight = DynamicCompressorProcessor.computeGainReductionDb(upperBoundary + eps, thresholdDb, ratio, kneeDb)
+        assertEquals(upperAtBoundary, upperLeft, 1e-4)
+        assertEquals(upperAtBoundary, upperRight, 1e-4)
+        // Across a 2*eps span with slope=-0.75, exact C1 change is |slope|*2*eps = 1.5e-4.
+        assertEquals(slope * 2.0 * eps, upperRight - upperLeft, 1e-6)
+        assertEquals(slope, (upperAtBoundary - upperLeft) / eps, 1e-4)
+        assertEquals(slope, (upperRight - upperAtBoundary) / eps, 1e-4)
 
         // Monotonicity across knee
         var prev = 0.0
