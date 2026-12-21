@@ -50,7 +50,8 @@ import kotlin.math.roundToInt
 class AuralisEqualizerAudioProcessor(
     private val dspEngine: EqualizerDspEngine = EqualizerDspEngine(),
     scratchCapacityFrames: Int = DEFAULT_SCRATCH_FRAMES,
-    private val visualizationTap: AudioVisualizationTap? = null
+    private val visualizationTap: AudioVisualizationTap? = null,
+    private val onLifecycleEvent: ((event: String, detail: String) -> Unit)? = null
 ) : BaseAudioProcessor() {
 
     private val chunkCapacityFrames: Int = scratchCapacityFrames.coerceAtLeast(MIN_SCRATCH_FRAMES)
@@ -120,6 +121,10 @@ class AuralisEqualizerAudioProcessor(
      */
     @Throws(AudioProcessor.UnhandledAudioFormatException::class)
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
+        onLifecycleEvent?.invoke(
+            "configureRequested",
+            "sampleRate=${inputAudioFormat.sampleRate},channels=${inputAudioFormat.channelCount},encoding=${inputAudioFormat.encoding}"
+        )
         val encoding = inputAudioFormat.encoding
         val isSupportedEncoding =
             encoding == C.ENCODING_PCM_FLOAT || encoding == C.ENCODING_PCM_16BIT
@@ -165,6 +170,10 @@ class AuralisEqualizerAudioProcessor(
         activeSampleRateHz = sampleRate
         activeBypassedBandMask = dspEngine.bypassedBandMask
         processorConfigured = true
+        onLifecycleEvent?.invoke(
+            "configured",
+            "sampleRate=${sampleRate},channels=${channels},encoding=${encoding},formatChanged=${formatChanged}"
+        )
         if (formatChanged) {
             visualizationTap?.onFormatConfigured(sampleRateHz = sampleRate, channelCount = channels)
         }
@@ -278,6 +287,10 @@ class AuralisEqualizerAudioProcessor(
      * preserving the user's published EQ and limiter settings.
      */
     override fun onFlush(streamMetadata: StreamMetadata) {
+        onLifecycleEvent?.invoke(
+            "flush",
+            "sampleRate=${activeSampleRateHz},channels=${activeChannelCount},encoding=${activeEncoding}"
+        )
         dspEngine.flush()
         visualizationTap?.onFlush()
     }
@@ -287,6 +300,10 @@ class AuralisEqualizerAudioProcessor(
      * the user's published EQ and limiter settings snapshot.
      */
     override fun onReset() {
+        onLifecycleEvent?.invoke(
+            "reset",
+            "sampleRate=${activeSampleRateHz},channels=${activeChannelCount},encoding=${activeEncoding}"
+        )
         dspEngine.reset()
         clearActiveFormatState()
         scratchSamples = EMPTY_FLOAT_ARRAY
