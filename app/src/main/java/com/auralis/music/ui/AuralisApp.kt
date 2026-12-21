@@ -55,7 +55,6 @@ import com.auralis.music.ui.components.AuralisMiniPlayer
 import com.auralis.music.ui.components.AuralisNavigationRail
 import com.auralis.music.ui.navigation.AuralisBackStack
 import com.auralis.music.ui.navigation.AuralisDestination
-import com.auralis.music.ui.navigation.AuralisEqualizerSpec
 import com.auralis.music.ui.navigation.AuralisNavigationLayout
 import com.auralis.music.ui.navigation.LibraryCategory
 import com.auralis.music.ui.screens.AudioLabScreen
@@ -142,9 +141,6 @@ fun AuralisApp() {
     var selectedLibraryCategoryName by rememberSaveable {
         mutableStateOf(LibraryCategory.Songs.name)
     }
-    var selectedEqPreset by rememberSaveable {
-        mutableStateOf(AuralisEqualizerSpec.presets.first())
-    }
     var librarySearchQuery by rememberSaveable { mutableStateOf("") }
     var playlistSearchQuery by rememberSaveable { mutableStateOf("") }
     var librarySortName by rememberSaveable { mutableStateOf(LibrarySortOption.Title.name) }
@@ -160,6 +156,7 @@ fun AuralisApp() {
     val libraryState by libraryController.uiState
     val playlists by playlistController.playlists
     val playbackState by playbackClient.uiState
+    val audioProcessingSnapshot by playbackClient.audioProcessingState
     val adaptiveTokens = rememberAdaptivePalette(playbackState.currentTrack?.artworkUri)
 
     val selectedAlbum = (libraryState as? LibraryUiState.Content)
@@ -298,8 +295,11 @@ fun AuralisApp() {
                                     onOpenLibrary = { navigateTo(AuralisDestination.Library) }
                                 )
                                 AuralisDestination.Equalizer -> EqualizerScreen(
-                                    selectedPreset = selectedEqPreset,
-                                    onSelectPreset = { preset -> selectedEqPreset = preset }
+                                    snapshot = audioProcessingSnapshot,
+                                    isConnected = playbackState.isConnected,
+                                    onMutateState = playbackClient::mutateAudioProcessingState,
+                                    onRefreshState = playbackClient::refreshAudioProcessingState,
+                                    onFlushPendingState = playbackClient::flushPendingAudioProcessingState
                                 )
                                 AuralisDestination.AudioLab -> AudioLabScreen()
                                 AuralisDestination.Settings -> SettingsScreen()

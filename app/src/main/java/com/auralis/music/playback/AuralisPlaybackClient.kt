@@ -46,7 +46,7 @@ class AuralisPlaybackClient(context: Context) {
     private var controller: MediaController? = null
     private var progressJob: Job? = null
     private var pendingPlaybackRequest: Pair<List<AudioTrack>, Long>? = null
-    private var pendingAudioProcessingUpdate: AudioProcessingState? = null
+    private val audioProcessingSync = AudioProcessingSyncStateMachine()
     private var isConnecting: Boolean = false
     private var isDisposed: Boolean = false
     private var lastDispatchedSignature: Long? = null
@@ -84,17 +84,15 @@ class AuralisPlaybackClient(context: Context) {
                     isConnected = false,
                     isPlaying = false
                 )
-                _audioProcessingState.value = _audioProcessingState.value.copy(
-                    isProcessorActive = false,
-                    sampleRateHz = 0,
-                    bypassedBandMask = AudioProcessingSessionContract.ALL_BANDS_MASK
-                )
+                audioProcessingSync.onUnexpectedDisconnect()
+                _audioProcessingState.value = audioProcessingSync.currentSnapshot
             }
         }
 
         override fun onExtrasChanged(controller: MediaController, extras: Bundle) {
             if (this@AuralisPlaybackClient.controller === controller) {
-                syncAudioProcessingFromExtras(extras)
+                audioProcessingSync.onSessionExtras(extras.toAudioProcessingRuntimeSnapshot())
+                _audioProcessingState.value = audioProcessingSync.currentSnapshot
             }
         }
     }
@@ -125,16 +123,19 @@ class AuralisPlaybackClient(context: Context) {
                     controller = activeController
                     activeController.addListener(playerListener)
                     syncFromPlayer(activeController)
-                    syncAudioProcessingFromExtras(activeController.sessionExtras)
+
+                    audioProcessingSync.onSessionExtras(
+                        activeController.sessionExtras.toAudioProcessingRuntimeSnapshot()
+                    )
+                    _audioProcessingState.value = audioProcessingSync.currentSnapshot
 
                     pendingPlaybackRequest?.let { (tracks, trackId) ->
                         pendingPlaybackRequest = null
                         applyPlayTracks(activeController, tracks, trackId)
                     }
 
-                    val pendingProcessing = pendingAudioProcessingUpdate
+                    val pendingProcessing = audioProcessingSync.consumePendingUpdateForReconnect()
                     if (pendingProcessing != null) {
-                        pendingAudioProcessingUpdate = null
                         sendAudioProcessingUpdate(activeController, pendingProcessing)
                     } else {
                         requestAudioProcessingRefresh(activeController)
@@ -158,7 +159,10 @@ class AuralisPlaybackClient(context: Context) {
         connect()
         controller?.let { activeController ->
             syncFromPlayer(activeController)
-            syncAudioProcessingFromExtras(activeController.sessionExtras)
+            audioProcessingSync.onSessionExtras(
+                activeController.sessionExtras.toAudioProcessingRuntimeSnapshot()
+            )
+            _audioProcessingState.value = audioProcessingSync.currentSnapshot
             requestAudioProcessingRefresh(activeController)
         }
     }
@@ -177,12 +181,8 @@ class AuralisPlaybackClient(context: Context) {
         controllerFuture = null
         controller = null
         pendingPlaybackRequest = null
-        pendingAudioProcessingUpdate = null
-        _audioProcessingState.value = _audioProcessingState.value.copy(
-            isProcessorActive = false,
-            sampleRateHz = 0,
-            bypassedBandMask = AudioProcessingSessionContract.ALL_BANDS_MASK
-        )
+        audioProcessingSync.onExplicitDisconnect()
+        _audioProcessingState.value = audioProcessingSync.currentSnapshot
         scope?.cancel()
         scope = null
     }
@@ -317,19 +317,65 @@ class AuralisPlaybackClient(context: Context) {
     }
 
     fun updateAudioProcessingState(state: AudioProcessingState) {
-        val normalized = AudioProcessingOperations.normalize(state)
-        val activeController = controller
-        if (activeController == null) {
-            pendingAudioProcessingUpdate = normalized
-            connect()
-            return
-        }
-        sendAudioProcessingUpdate(activeController, normalized)
+        mutateAudioProcessingState { state }
     }
 
-    private fun requestAudioProcessingRefresh(activeController: MediaController) {
+    /**
+     * Applies an immutable [transform] against the latest effective state (including any
+     * optimistic, in-flight, or coalesced undispatched mutations) so rapid or same-frame
+     * callbacks can never overwrite one another due to stale Compose state.
+     */
+    fun mutateAudioProcessingState(transform: (AudioProcessingState) -> AudioProcessingState) {
+        val activeController = controller
+        val action = audioProcessingSync.enqueueUserMutation(
+            isConnected = activeController != null,
+            transform = transform
+        )
+        _audioProcessingState.value = audioProcessingSync.currentSnapshot
+        if (activeController == null) {
+            if (audioProcessingSync.pendingUpdate != null) {
+                connect()
+            }
+            return
+        }
+        handleSyncAction(activeController, action)
+    }
+
+    /**
+     * Ensures any undispatched coalesced update is sent immediately when the client is
+     * connected and no mutation IPC is currently in flight.
+     */
+    fun flushPendingAudioProcessingState() {
+        val activeController = controller ?: return
+        val action = audioProcessingSync.flushPendingUpdate(isConnected = true)
+        handleSyncAction(activeController, action)
+    }
+
+    private fun handleSyncAction(activeController: MediaController, action: SyncAction) {
+        when (action) {
+            SyncAction.NONE -> Unit
+            SyncAction.REQUEST_REFRESH -> {
+                requestAudioProcessingRefresh(activeController, revertOnUnavailable = true)
+            }
+            is SyncAction.DISPATCH_UPDATE -> {
+                sendAudioProcessingUpdate(activeController, action.state)
+            }
+        }
+    }
+
+    private fun requestAudioProcessingRefresh(
+        activeController: MediaController,
+        revertOnUnavailable: Boolean = false
+    ) {
         val command = SessionCommand(AudioProcessingSessionContract.ACTION_GET_STATE, Bundle.EMPTY)
-        if (!activeController.availableSessionCommands.contains(command)) return
+        if (!activeController.availableSessionCommands.contains(command)) {
+            if (revertOnUnavailable) {
+                audioProcessingSync.revertOptimisticStateIfIdle()
+                _audioProcessingState.value = audioProcessingSync.currentSnapshot
+            }
+            return
+        }
+        val ticket = audioProcessingSync.beginRefresh()
         val future = activeController.sendCustomCommand(command, Bundle.EMPTY)
         future.addListener(
             {
@@ -337,10 +383,20 @@ class AuralisPlaybackClient(context: Context) {
                 try {
                     val result = future.get()
                     if (result.resultCode == SessionResult.RESULT_SUCCESS) {
-                        syncAudioProcessingFromExtras(result.extras)
+                        audioProcessingSync.onRefreshCompleted(
+                            ticket = ticket,
+                            serviceSnapshot = result.extras.toAudioProcessingRuntimeSnapshot()
+                        )
+                        _audioProcessingState.value = audioProcessingSync.currentSnapshot
+                    } else if (revertOnUnavailable) {
+                        audioProcessingSync.revertOptimisticStateIfIdle(ticket)
+                        _audioProcessingState.value = audioProcessingSync.currentSnapshot
                     }
                 } catch (_: Exception) {
-                    // Ignore transient disconnect/cancellation failures during refresh.
+                    if (revertOnUnavailable) {
+                        audioProcessingSync.revertOptimisticStateIfIdle(ticket)
+                        _audioProcessingState.value = audioProcessingSync.currentSnapshot
+                    }
                 }
             },
             mainExecutor
@@ -352,7 +408,13 @@ class AuralisPlaybackClient(context: Context) {
         normalized: AudioProcessingState
     ) {
         val command = SessionCommand(AudioProcessingSessionContract.ACTION_UPDATE_STATE, Bundle.EMPTY)
-        if (!activeController.availableSessionCommands.contains(command)) return
+        if (!activeController.availableSessionCommands.contains(command)) {
+            val action = audioProcessingSync.onMutationUnavailable()
+            _audioProcessingState.value = audioProcessingSync.currentSnapshot
+            handleSyncAction(activeController, action)
+            return
+        }
+        val mutationSeq = audioProcessingSync.onMutationDispatched(normalized)
         val args = Bundle().apply {
             putString(
                 AudioProcessingSessionContract.KEY_ENCODED_STATE,
@@ -363,22 +425,32 @@ class AuralisPlaybackClient(context: Context) {
         future.addListener(
             {
                 if (isDisposed || controller !== activeController) return@addListener
-                try {
+                val action = try {
                     val result = future.get()
-                    if (result.resultCode == SessionResult.RESULT_SUCCESS) {
-                        syncAudioProcessingFromExtras(result.extras)
+                    val snapshot = if (result.resultCode == SessionResult.RESULT_SUCCESS) {
+                        result.extras.toAudioProcessingRuntimeSnapshot()
+                    } else {
+                        null
                     }
+                    audioProcessingSync.onMutationCompleted(
+                        seq = mutationSeq,
+                        succeeded = result.resultCode == SessionResult.RESULT_SUCCESS && snapshot != null,
+                        serviceSnapshot = snapshot,
+                        isConnected = true
+                    )
                 } catch (_: Exception) {
-                    // Keep last confirmed service snapshot if update dispatch fails.
+                    audioProcessingSync.onMutationCompleted(
+                        seq = mutationSeq,
+                        succeeded = false,
+                        serviceSnapshot = null,
+                        isConnected = true
+                    )
                 }
+                _audioProcessingState.value = audioProcessingSync.currentSnapshot
+                handleSyncAction(activeController, action)
             },
             mainExecutor
         )
-    }
-
-    private fun syncAudioProcessingFromExtras(extras: Bundle?) {
-        val snapshot = extras.toAudioProcessingRuntimeSnapshot() ?: return
-        _audioProcessingState.value = snapshot
     }
 
     private fun applyPlayTracks(
@@ -504,5 +576,250 @@ class AuralisPlaybackClient(context: Context) {
     companion object {
         private const val PROGRESS_POLL_INTERVAL_MS = 500L
         private const val DUPLICATE_TAP_WINDOW_MS = 350L
+    }
+}
+
+internal sealed class SyncAction {
+    object NONE : SyncAction()
+    object REQUEST_REFRESH : SyncAction()
+    data class DISPATCH_UPDATE(val state: AudioProcessingState) : SyncAction()
+}
+
+internal data class RefreshTicket(
+    val refreshSeq: Long,
+    val mutationSeqAtDispatch: Long
+)
+
+/**
+ * Pure-Kotlin synchronization state machine governing optimistic audio-processing updates,
+ * cumulative same-frame transforms, single-flight IPC coalescing, out-of-order MediaSession
+ * responses, stale refresh suppression, offline queueing, disconnect/reconnect semantics, and
+ * failure reconciliation.
+ *
+ * Invariants:
+ * - Every mutation transforms [effectiveState] (including in-flight and coalesced pending
+ *   updates), never a potentially stale Compose snapshot.
+ * - At most one `ACTION_UPDATE_STATE` IPC is kept in flight; intermediate rapid slider
+ *   events coalesce into a single latest undispatched state dispatched as soon as the queue
+ *   becomes idle.
+ * - An older service response must never silently overwrite a newer user setting; if the
+ *   latest mutation fails with no newer pending update, the client reconciles back to the
+ *   authoritative service state instead of staying indefinitely optimistic.
+ */
+internal class AudioProcessingSyncStateMachine(
+    initialSnapshot: AudioProcessingRuntimeSnapshot = AudioProcessingRuntimeSnapshot.DEFAULT
+) {
+    private var snapshot: AudioProcessingRuntimeSnapshot = initialSnapshot
+    private var lastConfirmedState: AudioProcessingState = initialSnapshot.state
+    private var lastConfirmedMutationSeq: Long = 0L
+    private var pendingCoalescedState: AudioProcessingState? = null
+    private var lastDispatchedState: AudioProcessingState? = null
+    private var mutationSeq: Long = 0L
+    private var refreshSeq: Long = 0L
+    private var activeMutationCount: Int = 0
+    private var needsReconcileOnIdle: Boolean = false
+
+    val currentSnapshot: AudioProcessingRuntimeSnapshot
+        get() = snapshot
+
+    val effectiveState: AudioProcessingState
+        get() = pendingCoalescedState ?: lastDispatchedState ?: snapshot.state
+
+    val pendingUpdate: AudioProcessingState?
+        get() = pendingCoalescedState
+
+    val hasInFlightOrPendingMutation: Boolean
+        get() = activeMutationCount > 0 || pendingCoalescedState != null
+
+    /**
+     * Applies [transform] to [effectiveState], updates the optimistic snapshot immediately,
+     * and either dispatches immediately (when connected and idle) or coalesces into
+     * [pendingCoalescedState] (when disconnected or an update IPC is already in flight).
+     */
+    fun enqueueUserMutation(
+        isConnected: Boolean,
+        transform: (AudioProcessingState) -> AudioProcessingState
+    ): SyncAction {
+        val baseline = effectiveState
+        val normalized = AudioProcessingOperations.normalize(transform(baseline))
+        if (baseline.hasSameSettingsAs(normalized)) {
+            return SyncAction.NONE
+        }
+        snapshot = snapshot.copy(state = normalized)
+        needsReconcileOnIdle = false
+        return if (isConnected && activeMutationCount == 0) {
+            pendingCoalescedState = null
+            lastDispatchedState = normalized
+            SyncAction.DISPATCH_UPDATE(normalized)
+        } else {
+            pendingCoalescedState = normalized
+            SyncAction.NONE
+        }
+    }
+
+    fun enqueueUserUpdate(
+        rawState: AudioProcessingState,
+        isConnected: Boolean
+    ): SyncAction = enqueueUserMutation(isConnected) { rawState }
+
+    fun flushPendingUpdate(isConnected: Boolean): SyncAction {
+        if (!isConnected || activeMutationCount > 0) return SyncAction.NONE
+        val pending = pendingCoalescedState ?: return SyncAction.NONE
+        pendingCoalescedState = null
+        lastDispatchedState = pending
+        needsReconcileOnIdle = false
+        return SyncAction.DISPATCH_UPDATE(pending)
+    }
+
+    fun onMutationDispatched(normalized: AudioProcessingState): Long {
+        val seq = ++mutationSeq
+        activeMutationCount++
+        lastDispatchedState = normalized
+        needsReconcileOnIdle = false
+        return seq
+    }
+
+    fun onMutationUnavailable(): SyncAction {
+        lastDispatchedState = null
+        pendingCoalescedState = null
+        needsReconcileOnIdle = false
+        if (activeMutationCount == 0) {
+            snapshot = snapshot.copy(state = lastConfirmedState)
+        }
+        return SyncAction.REQUEST_REFRESH
+    }
+
+    fun onMutationCompleted(
+        seq: Long,
+        succeeded: Boolean,
+        serviceSnapshot: AudioProcessingRuntimeSnapshot?,
+        isConnected: Boolean = true
+    ): SyncAction {
+        activeMutationCount = (activeMutationCount - 1).coerceAtLeast(0)
+        val isLatestMutation = seq == mutationSeq
+
+        if (succeeded && serviceSnapshot != null) {
+            if (seq >= lastConfirmedMutationSeq) {
+                lastConfirmedState = serviceSnapshot.state
+                lastConfirmedMutationSeq = seq
+            }
+            if (isLatestMutation && pendingCoalescedState == null) {
+                lastDispatchedState = null
+                needsReconcileOnIdle = false
+                snapshot = serviceSnapshot
+                return SyncAction.NONE
+            }
+            snapshot = snapshot.copy(
+                isProcessorActive = serviceSnapshot.isProcessorActive,
+                sampleRateHz = serviceSnapshot.sampleRateHz,
+                bypassedBandMask = serviceSnapshot.bypassedBandMask
+            )
+        } else if (isLatestMutation) {
+            needsReconcileOnIdle = true
+        }
+
+        if (activeMutationCount == 0) {
+            val nextPending = pendingCoalescedState
+            if (nextPending != null) {
+                if (!isConnected) return SyncAction.NONE
+                pendingCoalescedState = null
+                lastDispatchedState = nextPending
+                needsReconcileOnIdle = false
+                return SyncAction.DISPATCH_UPDATE(nextPending)
+            }
+            if (needsReconcileOnIdle) {
+                lastDispatchedState = null
+                needsReconcileOnIdle = false
+                return SyncAction.REQUEST_REFRESH
+            }
+        }
+        return SyncAction.NONE
+    }
+
+    fun beginRefresh(): RefreshTicket = RefreshTicket(
+        refreshSeq = ++refreshSeq,
+        mutationSeqAtDispatch = mutationSeq
+    )
+
+    fun onRefreshCompleted(
+        ticket: RefreshTicket,
+        serviceSnapshot: AudioProcessingRuntimeSnapshot?
+    ) {
+        if (ticket.refreshSeq < refreshSeq || serviceSnapshot == null) return
+        if (ticket.mutationSeqAtDispatch >= lastConfirmedMutationSeq) {
+            lastConfirmedState = serviceSnapshot.state
+            lastConfirmedMutationSeq = ticket.mutationSeqAtDispatch
+        }
+        val hasNewerLocalChange =
+            ticket.mutationSeqAtDispatch != mutationSeq ||
+                activeMutationCount > 0 ||
+                pendingCoalescedState != null
+        snapshot = if (hasNewerLocalChange) {
+            snapshot.copy(
+                isProcessorActive = serviceSnapshot.isProcessorActive,
+                sampleRateHz = serviceSnapshot.sampleRateHz,
+                bypassedBandMask = serviceSnapshot.bypassedBandMask
+            )
+        } else {
+            serviceSnapshot
+        }
+    }
+
+    fun revertOptimisticStateIfIdle(ticket: RefreshTicket? = null) {
+        if (ticket != null && (ticket.refreshSeq < refreshSeq || ticket.mutationSeqAtDispatch != mutationSeq)) {
+            return
+        }
+        if (activeMutationCount == 0 && pendingCoalescedState == null) {
+            lastDispatchedState = null
+            needsReconcileOnIdle = false
+            snapshot = snapshot.copy(state = lastConfirmedState)
+        }
+    }
+
+    fun onSessionExtras(serviceSnapshot: AudioProcessingRuntimeSnapshot?) {
+        if (serviceSnapshot == null) return
+        lastConfirmedState = serviceSnapshot.state
+        snapshot = if (hasInFlightOrPendingMutation) {
+            snapshot.copy(
+                isProcessorActive = serviceSnapshot.isProcessorActive,
+                sampleRateHz = serviceSnapshot.sampleRateHz,
+                bypassedBandMask = serviceSnapshot.bypassedBandMask
+            )
+        } else {
+            serviceSnapshot
+        }
+    }
+
+    fun consumePendingUpdateForReconnect(): AudioProcessingState? {
+        val pending = pendingCoalescedState ?: return null
+        pendingCoalescedState = null
+        lastDispatchedState = pending
+        return pending
+    }
+
+    fun onUnexpectedDisconnect() {
+        activeMutationCount = 0
+        lastDispatchedState = null
+        needsReconcileOnIdle = false
+        snapshot = snapshot.copy(
+            isProcessorActive = false,
+            sampleRateHz = 0,
+            bypassedBandMask = AudioProcessingSessionContract.ALL_BANDS_MASK
+        )
+    }
+
+    fun onExplicitDisconnect() {
+        pendingCoalescedState = null
+        lastDispatchedState = null
+        activeMutationCount = 0
+        needsReconcileOnIdle = false
+        refreshSeq++
+        mutationSeq++
+        lastConfirmedMutationSeq = mutationSeq
+        snapshot = snapshot.copy(
+            isProcessorActive = false,
+            sampleRateHz = 0,
+            bypassedBandMask = AudioProcessingSessionContract.ALL_BANDS_MASK
+        )
     }
 }
