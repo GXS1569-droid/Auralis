@@ -146,6 +146,7 @@ fun AuralisApp() {
         mutableStateOf(AuralisEqualizerSpec.presets.first())
     }
     var librarySearchQuery by rememberSaveable { mutableStateOf("") }
+    var playlistSearchQuery by rememberSaveable { mutableStateOf("") }
     var librarySortName by rememberSaveable { mutableStateOf(LibrarySortOption.Title.name) }
     var selectedAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedArtistName by rememberSaveable { mutableStateOf<String?>(null) }
@@ -166,7 +167,12 @@ fun AuralisApp() {
         ?.firstOrNull { "${it.albumId}_${it.title}_${it.artist}" == selectedAlbumKey }
     val selectedPlaylist = playlists.firstOrNull { it.id == selectedPlaylistId }
     val inLibraryDrillDown = currentDestination == AuralisDestination.Library &&
-        (selectedAlbum != null || selectedArtistName != null || selectedPlaylist != null)
+        when (selectedLibraryCategory) {
+            LibraryCategory.Albums -> selectedAlbum != null
+            LibraryCategory.Artists -> selectedArtistName != null
+            LibraryCategory.Playlists -> selectedPlaylist != null
+            LibraryCategory.Songs -> false
+        }
 
     fun navigateTo(destination: AuralisDestination) {
         backStack = AuralisBackStack.navigateTo(backStack, destination)
@@ -174,9 +180,12 @@ fun AuralisApp() {
 
     BackHandler(enabled = inLibraryDrillDown || AuralisBackStack.canPop(backStack)) {
         if (inLibraryDrillDown) {
-            selectedAlbumKey = null
-            selectedArtistName = null
-            selectedPlaylistId = null
+            when (selectedLibraryCategory) {
+                LibraryCategory.Albums -> selectedAlbumKey = null
+                LibraryCategory.Artists -> selectedArtistName = null
+                LibraryCategory.Playlists -> selectedPlaylistId = null
+                LibraryCategory.Songs -> Unit
+            }
         } else {
             backStack = AuralisBackStack.popBack(backStack)
         }
@@ -219,6 +228,9 @@ fun AuralisApp() {
                                 AuralisDestination.Library -> LibraryScreen(
                                     selectedCategory = selectedLibraryCategory,
                                     onSelectCategory = { category ->
+                                        selectedAlbumKey = null
+                                        selectedArtistName = null
+                                        selectedPlaylistId = null
                                         selectedLibraryCategoryName = category.name
                                     },
                                     libraryState = libraryState,
@@ -239,6 +251,8 @@ fun AuralisApp() {
                                     onRemoveTrackFromPlaylist = playlistController::removeTrackFromPlaylist,
                                     searchQuery = librarySearchQuery,
                                     onSearchQueryChange = { librarySearchQuery = it },
+                                    playlistSearchQuery = playlistSearchQuery,
+                                    onPlaylistSearchQueryChange = { playlistSearchQuery = it },
                                     sortOption = selectedSortOption,
                                     onSelectSortOption = { librarySortName = it.name },
                                     selectedAlbum = selectedAlbum,

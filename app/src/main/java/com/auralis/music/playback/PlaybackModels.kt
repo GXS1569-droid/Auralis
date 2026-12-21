@@ -90,6 +90,21 @@ object PlaybackQueueLogic {
         return QueueSelection(queue = tracks, startIndex = index)
     }
 
+    /**
+     * Computes an order-sensitive 64-bit signature for duplicate-tap throttling so
+     * switching quickly between different queues of equal length is never dropped.
+     */
+    fun dispatchSignature(tracks: List<AudioTrack>, selectedTrackId: Long): Long {
+        var hash = -3750763034362895579L // FNV-1a 64-bit offset basis
+        val prime = 1099511628211L
+        hash = (hash xor selectedTrackId) * prime
+        hash = (hash xor tracks.size.toLong()) * prime
+        for (track in tracks) {
+            hash = (hash xor track.id) * prime
+        }
+        return hash
+    }
+
     fun computeVisibleQueueWindow(
         queueSize: Int,
         currentIndex: Int,

@@ -43,7 +43,7 @@ class AuralisPlaybackClient(context: Context) {
     private var pendingPlaybackRequest: Pair<List<AudioTrack>, Long>? = null
     private var isConnecting: Boolean = false
     private var isDisposed: Boolean = false
-    private var lastDispatchedSignature: Pair<Long, Int>? = null
+    private var lastDispatchedSignature: Long? = null
     private var lastDispatchedAtMs: Long = 0L
 
     private val _uiState = mutableStateOf(PlaybackUiState())
@@ -149,7 +149,7 @@ class AuralisPlaybackClient(context: Context) {
     }
 
     fun playTracks(tracks: List<AudioTrack>, selectedTrackId: Long) {
-        val signature = selectedTrackId to tracks.size
+        val signature = PlaybackQueueLogic.dispatchSignature(tracks, selectedTrackId)
         val now = SystemClock.elapsedRealtime()
         if (signature == lastDispatchedSignature && (now - lastDispatchedAtMs) < DUPLICATE_TAP_WINDOW_MS) {
             return

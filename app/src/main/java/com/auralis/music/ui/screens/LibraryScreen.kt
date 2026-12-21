@@ -93,6 +93,8 @@ fun LibraryScreen(
     onRemoveTrackFromPlaylist: (String, Long) -> Unit,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
+    playlistSearchQuery: String,
+    onPlaylistSearchQueryChange: (String) -> Unit,
     sortOption: LibrarySortOption,
     onSelectSortOption: (LibrarySortOption) -> Unit,
     selectedAlbum: AlbumSummary?,
@@ -108,7 +110,12 @@ fun LibraryScreen(
     modifier: Modifier = Modifier
 ) {
     val palette = AuralisPalette.current
-    val inDrillDown = selectedAlbum != null || selectedArtistName != null || selectedPlaylist != null
+    val inDrillDown = when (selectedCategory) {
+        LibraryCategory.Albums -> selectedAlbum != null
+        LibraryCategory.Artists -> selectedArtistName != null
+        LibraryCategory.Playlists -> selectedPlaylist != null
+        LibraryCategory.Songs -> false
+    }
     val libraryTracks = (libraryState as? LibraryUiState.Content)?.tracks.orEmpty()
     val hasLoadedLibrary = libraryState is LibraryUiState.Content
 
@@ -184,7 +191,9 @@ fun LibraryScreen(
 
         when {
             selectedCategory == LibraryCategory.Playlists && selectedPlaylist != null -> {
-                val resolved = PlaylistOperations.resolve(selectedPlaylist, libraryTracks)
+                val resolved = remember(selectedPlaylist, libraryTracks) {
+                    PlaylistOperations.resolve(selectedPlaylist, libraryTracks)
+                }
                 val playlistArtwork = resolved.availableTracks.firstNotNullOfOrNull { it.artworkUri }
                 val totalSaved = selectedPlaylist.trackIds.size
                 val subtitle = buildString {
@@ -269,6 +278,18 @@ fun LibraryScreen(
                         }
                     }
 
+                    libraryState is LibraryUiState.Error -> {
+                        item {
+                            LibraryMessageCard(
+                                icon = AuralisIcons.MusicNote,
+                                title = "Could not load library",
+                                message = libraryState.message,
+                                actionLabel = "Retry scan",
+                                onAction = onRefresh
+                            )
+                        }
+                    }
+
                     resolved.availableTracks.isEmpty() -> {
                         item {
                             LibraryMessageCard(
@@ -319,18 +340,27 @@ fun LibraryScreen(
             }
 
             selectedCategory == LibraryCategory.Playlists -> {
-                val filteredPlaylists = remember(playlists, searchQuery) {
-                    PlaylistOperations.filterPlaylists(playlists, searchQuery)
+                val filteredPlaylists = remember(playlists, playlistSearchQuery) {
+                    PlaylistOperations.filterPlaylists(playlists, playlistSearchQuery)
                 }
-                val hasActiveSearch = searchQuery.isNotBlank()
+                val resolvedPlaylistsById = remember(playlists, libraryTracks, hasLoadedLibrary) {
+                    if (!hasLoadedLibrary) {
+                        emptyMap()
+                    } else {
+                        playlists.associate { playlist ->
+                            playlist.id to PlaylistOperations.resolve(playlist, libraryTracks)
+                        }
+                    }
+                }
+                val hasActiveSearch = playlistSearchQuery.isNotBlank()
 
                 if (playlists.isNotEmpty()) {
                     item {
                         LibrarySearchBar(
-                            query = searchQuery,
+                            query = playlistSearchQuery,
                             placeholder = "Search playlists",
                             accessibilityLabel = "Search playlists",
-                            onQueryChange = onSearchQueryChange
+                            onQueryChange = onPlaylistSearchQueryChange
                         )
                     }
                 }
@@ -406,9 +436,9 @@ fun LibraryScreen(
                             LibraryMessageCard(
                                 icon = AuralisIcons.Search,
                                 title = "No matching playlists",
-                                message = "No playlists match \"${searchQuery.trim()}\".",
+                                message = "No playlists match \"${playlistSearchQuery.trim()}\".",
                                 actionLabel = "Clear search",
-                                onAction = { onSearchQueryChange("") }
+                                onAction = { onPlaylistSearchQueryChange("") }
                             )
                         }
                     }
@@ -418,11 +448,7 @@ fun LibraryScreen(
                             items = filteredPlaylists,
                             key = { playlist -> "playlist_${playlist.id}" }
                         ) { playlist ->
-                            val resolved = if (hasLoadedLibrary) {
-                                PlaylistOperations.resolve(playlist, libraryTracks)
-                            } else {
-                                null
-                            }
+                            val resolved = resolvedPlaylistsById[playlist.id]
                             PlaylistRowCard(
                                 playlist = playlist,
                                 artworkUri = resolved?.availableTracks?.firstNotNullOfOrNull { it.artworkUri },

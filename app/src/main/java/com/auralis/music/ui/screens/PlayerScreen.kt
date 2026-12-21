@@ -1,6 +1,8 @@
 package com.auralis.music.ui.screens
 
+import android.net.Uri
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,9 +43,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -61,8 +68,12 @@ import com.auralis.music.ui.components.AuralisGlassTier
 import com.auralis.music.ui.components.AuralisIcons
 import com.auralis.music.ui.components.AuralisScreenHeader
 import com.auralis.music.ui.components.AuralisSectionHeader
+import com.auralis.music.ui.theme.AlbumArtworkThemeLoader
 import com.auralis.music.ui.theme.AuralisColors
 import com.auralis.music.ui.theme.AuralisPalette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 @Composable
 fun PlayerScreen(
@@ -115,6 +126,42 @@ fun PlayerScreen(
 
         Spacer(modifier = Modifier.height(24.dp))
 
+        val context = LocalContext.current
+        val appContext = remember(context) { context.applicationContext }
+        val artworkUri = currentTrack?.artworkUri
+        val artworkBitmap by produceState<ImageBitmap?>(
+            initialValue = null,
+            key1 = artworkUri,
+            key2 = appContext
+        ) {
+            if (artworkUri.isNullOrBlank()) {
+                value = null
+                return@produceState
+            }
+            value = null
+            value = withContext(Dispatchers.IO) {
+                val parsed = try {
+                    Uri.parse(artworkUri)
+                } catch (_: Exception) {
+                    return@withContext null
+                }
+                val scheme = parsed.scheme?.lowercase()
+                if (scheme != "content" && scheme != "file") return@withContext null
+                ensureActive()
+                val bitmap = AlbumArtworkThemeLoader.decodeSampledBitmap(
+                    context = appContext,
+                    uri = parsed,
+                    targetSizePx = 512
+                ) ?: return@withContext null
+                try {
+                    ensureActive()
+                    bitmap.asImageBitmap()
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxWidth(0.84f)
@@ -145,60 +192,85 @@ fun PlayerScreen(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(palette.accent.copy(alpha = 0.20f), Color.Transparent),
-                        center = Offset(size.width * 0.3f, size.height * 0.25f),
-                        radius = size.minDimension * 0.65f
-                    ),
-                    center = Offset(size.width * 0.3f, size.height * 0.25f),
-                    radius = size.minDimension * 0.65f
+            val loadedArtwork = artworkBitmap
+            if (loadedArtwork != null) {
+                Image(
+                    bitmap = loadedArtwork,
+                    contentDescription = currentTrack?.album?.let { "Album artwork for $it" } ?: "Album artwork",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
                 )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(palette.secondary.copy(alpha = 0.18f), Color.Transparent),
-                        center = Offset(size.width * 0.72f, size.height * 0.74f),
-                        radius = size.minDimension * 0.65f
-                    ),
-                    center = Offset(size.width * 0.72f, size.height * 0.74f),
-                    radius = size.minDimension * 0.65f
-                )
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(CircleShape)
-                        .background(AuralisColors.SurfaceElevated.copy(alpha = 0.75f))
-                        .border(0.9.dp, AuralisColors.GlassBorder, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (playbackState.status == PlaybackStatus.Buffering) {
+                if (playbackState.status == PlaybackStatus.Buffering) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0x66050711)),
+                        contentAlignment = Alignment.Center
+                    ) {
                         CircularProgressIndicator(
                             color = palette.accent,
                             trackColor = AuralisColors.GlassBorder,
                             strokeWidth = 2.5.dp,
-                            modifier = Modifier.size(30.dp)
-                        )
-                    } else {
-                        Icon(
-                            imageVector = AuralisIcons.MusicNote,
-                            contentDescription = "Album artwork placeholder",
-                            tint = if (currentTrack != null) palette.accent else AuralisColors.TextMuted,
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(34.dp)
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = if (currentTrack != null) currentTrack.album else "Artwork placeholder",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AuralisColors.TextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 24.dp)
-                )
+            } else {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(palette.accent.copy(alpha = 0.20f), Color.Transparent),
+                            center = Offset(size.width * 0.3f, size.height * 0.25f),
+                            radius = size.minDimension * 0.65f
+                        ),
+                        center = Offset(size.width * 0.3f, size.height * 0.25f),
+                        radius = size.minDimension * 0.65f
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(palette.secondary.copy(alpha = 0.18f), Color.Transparent),
+                            center = Offset(size.width * 0.72f, size.height * 0.74f),
+                            radius = size.minDimension * 0.65f
+                        ),
+                        center = Offset(size.width * 0.72f, size.height * 0.74f),
+                        radius = size.minDimension * 0.65f
+                    )
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(CircleShape)
+                            .background(AuralisColors.SurfaceElevated.copy(alpha = 0.75f))
+                            .border(0.9.dp, AuralisColors.GlassBorder, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (playbackState.status == PlaybackStatus.Buffering) {
+                            CircularProgressIndicator(
+                                color = palette.accent,
+                                trackColor = AuralisColors.GlassBorder,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = AuralisIcons.MusicNote,
+                                contentDescription = "Album artwork placeholder",
+                                tint = if (currentTrack != null) palette.accent else AuralisColors.TextMuted,
+                                modifier = Modifier.size(32.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = if (currentTrack != null) currentTrack.album else "Artwork placeholder",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AuralisColors.TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 24.dp)
+                    )
+                }
             }
         }
 
@@ -494,7 +566,11 @@ fun PlayerScreen(
                             .background(if (isCurrent) palette.accentMuted else Color.Transparent)
                             .semantics {
                                 if (isCurrent) {
-                                    stateDescription = "Currently playing"
+                                    stateDescription = if (playbackState.isPlaying) {
+                                        "Currently playing"
+                                    } else {
+                                        "Currently selected"
+                                    }
                                 }
                             }
                             .clickable(role = Role.Button) { onSelectQueueIndex(queueIndex) }

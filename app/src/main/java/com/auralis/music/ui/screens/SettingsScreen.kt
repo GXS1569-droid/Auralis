@@ -51,7 +51,7 @@ fun SettingsScreen(
                 title = "Appearance",
                 items = listOf(
                     SettingItem("Theme", "Interface color scheme", "Midnight Dark"),
-                    SettingItem("Accent palette", "Primary highlight colors", "Cyan & Violet")
+                    SettingItem("Accent palette", "Primary highlight colors", "Adaptive (Cyan & Violet)")
                 )
             )
         }

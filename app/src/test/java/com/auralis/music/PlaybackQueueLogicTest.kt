@@ -126,4 +126,23 @@ class PlaybackQueueLogicTest {
         assertEquals(0, outOfRange.startIndex)
         assertEquals(12, outOfRange.endExclusive)
     }
+
+    @Test
+    fun dispatchSignature_distinguishesEqualSizeQueuesAndTrackOrder() {
+        val original = sampleTracks
+        val reordered = listOf(sampleTracks[0], sampleTracks[2], sampleTracks[1])
+        val replaced = listOf(
+            sampleTracks[0],
+            sampleTracks[1],
+            AudioMetadataMapper.mapRawTrack(
+                RawAudioRow(40L, "Fourth", "Artist D", "Album 4", 4L, 200_000L, "audio/mpeg", null, 400L, 4L, 4, 2026)
+            )
+        )
+
+        val sigOriginal = PlaybackQueueLogic.dispatchSignature(original, 10L)
+        assertEquals(sigOriginal, PlaybackQueueLogic.dispatchSignature(original, 10L))
+        assertTrue(sigOriginal != PlaybackQueueLogic.dispatchSignature(original, 20L))
+        assertTrue(sigOriginal != PlaybackQueueLogic.dispatchSignature(reordered, 10L))
+        assertTrue(sigOriginal != PlaybackQueueLogic.dispatchSignature(replaced, 10L))
+    }
 }
