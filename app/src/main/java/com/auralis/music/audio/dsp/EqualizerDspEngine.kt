@@ -649,8 +649,14 @@ class EqualizerDspEngine(
 
     private fun recomputeChangedCoefficients(forceAll: Boolean) {
         val sampleRate = configuredSampleRateHz.toDouble()
-        val coefficientSmoothingFrames =
+        // Initial configuration, reset, and seek must apply the target response immediately:
+        // delay lines have just been cleared and there is no live signal transition to smooth.
+        // During playback, the existing gain ramp plus this coefficient ramp smooths live edits.
+        val coefficientSmoothingFrames = if (forceAll) {
+            0
+        } else {
             (configuredSampleRateHz * COEFFICIENT_SMOOTHING_SECONDS).toInt().coerceAtLeast(1)
+        }
         for (band in 0 until EqualizerSpec.BAND_COUNT) {
             val isBypassed = (currentBypassedBandMask and (1 shl band)) != 0
             val gainDb = currentBandsDb[band]
