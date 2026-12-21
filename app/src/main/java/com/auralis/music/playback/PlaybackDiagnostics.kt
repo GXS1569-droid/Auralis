@@ -295,3 +295,18 @@ class PlaybackDiagnosticsRecorder(
         const val DEFAULT_MAX_EVENTS: Int = 20
     }
 }
+
+
+/** MediaSession command contract for reading the authoritative service-side player snapshot. */
+object PlaybackDiagnosticsSessionContract {
+    const val ACTION_GET_STATE: String = "com.auralis.music.action.GET_PLAYBACK_DIAGNOSTICS"
+    const val KEY_QUEUE_SIZE: String = "playback_diagnostics_queue_size"
+    const val KEY_TRACK_ID: String = "playback_diagnostics_track_id"
+    const val KEY_MEDIA_URI: String = "playback_diagnostics_media_uri"
+    const val KEY_MIME_TYPE: String = "playback_diagnostics_mime_type"
+    const val KEY_PLAYBACK_STATE: String = "playback_diagnostics_state"
+    const val KEY_PLAY_WHEN_READY: String = "playback_diagnostics_play_when_ready"
+    const val KEY_IS_PLAYING: String = "playback_diagnostics_is_playing"
+    const val KEY_SUPPRESSION: String = "playback_diagnostics_suppression"
+    const val KEY_ERROR: String = "playback_diagnostics_error"
+}
