@@ -684,6 +684,79 @@ class AuralisPlaybackClient(context: Context) {
         activeController.play()
         // Keep any existing playback error visible until playback actually succeeds or is explicitly cleared.
         syncFromPlayer(activeController)
+        requestServiceDiagnostics(activeController, "after_applyPlayTracks")
+    }
+
+    /**
+     * Reads the authoritative player state from the MediaSessionService after a queue request.
+     * Client-side state alone cannot reveal whether the service accepted or prepared the queue.
+     */
+    private fun requestServiceDiagnostics(
+        activeController: MediaController,
+        requestReason: String
+    ) {
+        val future = activeController.sendCustomCommand(
+            SessionCommand(PlaybackDiagnosticsSessionContract.ACTION_GET_STATE, Bundle.EMPTY),
+            Bundle.EMPTY
+        )
+        future.addListener(
+            {
+                try {
+                    val result = future.get()
+                    if (result.resultCode != SessionResult.RESULT_SUCCESS) {
+                        recordDiagnostic(
+                            event = "serviceDiagnosticsRequestFailed",
+                            controllerConnected = true,
+                            note = "resultCode=" + result.resultCode + ",request=" + requestReason
+                        )
+                        return@addListener
+                    }
+                    val extras = result.extras
+                    val queueSize = extras.getInt(PlaybackDiagnosticsSessionContract.KEY_QUEUE_SIZE, 0)
+                    val errorText = extras.getString(PlaybackDiagnosticsSessionContract.KEY_ERROR)
+                    val error = errorText?.takeIf { it.isNotBlank() }?.let {
+                        PlaybackErrorDetail(
+                            errorCodeName = "SERVICE_PLAYER_ERROR",
+                            message = it,
+                            cause = null
+                        )
+                    }
+                    diagnosticsRecorder.record(
+                        timestampEpochMs = System.currentTimeMillis(),
+                        source = "Service",
+                        event = "playerSnapshot",
+                        trackId = extras.getString(PlaybackDiagnosticsSessionContract.KEY_TRACK_ID),
+                        mediaUri = extras.getString(PlaybackDiagnosticsSessionContract.KEY_MEDIA_URI),
+                        mimeType = extras.getString(PlaybackDiagnosticsSessionContract.KEY_MIME_TYPE),
+                        controllerConnected = true,
+                        playbackState = extras.getString(
+                            PlaybackDiagnosticsSessionContract.KEY_PLAYBACK_STATE
+                        ),
+                        playWhenReady = extras.getBoolean(
+                            PlaybackDiagnosticsSessionContract.KEY_PLAY_WHEN_READY,
+                            false
+                        ),
+                        isPlaying = extras.getBoolean(
+                            PlaybackDiagnosticsSessionContract.KEY_IS_PLAYING,
+                            false
+                        ),
+                        suppressionReason = extras.getString(
+                            PlaybackDiagnosticsSessionContract.KEY_SUPPRESSION
+                        ),
+                        error = error,
+                        note = "queueSize=" + queueSize + ",request=" + requestReason
+                    )
+                    _diagnosticsState.value = diagnosticsRecorder.currentSnapshot
+                } catch (exception: Exception) {
+                    recordDiagnostic(
+                        event = "serviceDiagnosticsRequestFailed",
+                        controllerConnected = true,
+                        note = "exception=" + exception.javaClass.simpleName + ":" + exception.message
+                    )
+                }
+            },
+            mainExecutor
+        )
     }
 
     private fun syncFromPlayer(player: Player) {
