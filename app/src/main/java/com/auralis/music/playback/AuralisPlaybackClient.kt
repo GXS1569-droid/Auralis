@@ -90,6 +90,9 @@ class AuralisPlaybackClient(context: Context) {
                     null
                 }
             )
+            if (playbackState == Player.STATE_READY && activeController != null) {
+                requestServiceDiagnostics(activeController, "after_playback_ready")
+            }
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -418,43 +421,55 @@ class AuralisPlaybackClient(context: Context) {
 
     fun skipToPrevious() {
         val activeController = controller ?: return
+        val canSeekCurrent = activeController.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+        val canSkipPrevious = activeController.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+        recordDiagnostic(
+            event = "controlPrevious",
+            trackId = activeController.currentMediaItem?.mediaId,
+            controllerConnected = true,
+            playbackState = PlaybackDiagnosticFormatter.playbackStateLabel(activeController.playbackState),
+            note = "commandSeekCurrent=$canSeekCurrent,commandPrevious=$canSkipPrevious," +
+                "positionMs=${activeController.currentPosition},shuffle=${activeController.shuffleModeEnabled}"
+        )
         if (activeController.mediaItemCount == 0) return
-        val targetIndex = PlaybackQueueLogic.previousIndex(
-            currentIndex = activeController.currentMediaItemIndex,
-            positionMs = activeController.currentPosition,
-            queueSize = activeController.mediaItemCount,
-            repeatMode = activeController.repeatMode.toRepeatOption()
-        ) ?: return
-
-        if (targetIndex == activeController.currentMediaItemIndex) {
-            activeController.seekTo(0L)
-        } else {
-            activeController.seekTo(targetIndex, 0L)
+        try {
+            if (activeController.currentPosition > PREVIOUS_RESTART_THRESHOLD_MS && canSeekCurrent) {
+                activeController.seekTo(0L)
+            } else if (canSkipPrevious) {
+                activeController.seekToPreviousMediaItem()
+            } else return
+            if (activeController.playbackState == Player.STATE_IDLE ||
+                activeController.playbackState == Player.STATE_ENDED
+            ) activeController.prepare()
+            syncFromPlayer(activeController)
+        } catch (exception: Exception) {
+            recordDiagnostic(event = "controlPreviousFailed", controllerConnected = true,
+                error = PlaybackErrorDetail(exception.javaClass.simpleName, exception.message, null))
         }
-        if (activeController.playbackState == Player.STATE_IDLE ||
-            activeController.playbackState == Player.STATE_ENDED
-        ) {
-            activeController.prepare()
-        }
-        syncFromPlayer(activeController)
     }
 
     fun skipToNext() {
         val activeController = controller ?: return
-        if (activeController.mediaItemCount == 0) return
-        val targetIndex = PlaybackQueueLogic.nextIndex(
-            currentIndex = activeController.currentMediaItemIndex,
-            queueSize = activeController.mediaItemCount,
-            repeatMode = activeController.repeatMode.toRepeatOption()
-        ) ?: return
-
-        activeController.seekTo(targetIndex, 0L)
-        if (activeController.playbackState == Player.STATE_IDLE ||
-            activeController.playbackState == Player.STATE_ENDED
-        ) {
-            activeController.prepare()
+        val canSkipNext = activeController.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+        recordDiagnostic(
+            event = "controlNext",
+            trackId = activeController.currentMediaItem?.mediaId,
+            controllerConnected = true,
+            playbackState = PlaybackDiagnosticFormatter.playbackStateLabel(activeController.playbackState),
+            note = "commandNext=$canSkipNext,shuffle=${activeController.shuffleModeEnabled}," +
+                "queueSize=${activeController.mediaItemCount}"
+        )
+        if (activeController.mediaItemCount == 0 || !canSkipNext) return
+        try {
+            activeController.seekToNextMediaItem()
+            if (activeController.playbackState == Player.STATE_IDLE ||
+                activeController.playbackState == Player.STATE_ENDED
+            ) activeController.prepare()
+            syncFromPlayer(activeController)
+        } catch (exception: Exception) {
+            recordDiagnostic(event = "controlNextFailed", controllerConnected = true,
+                error = PlaybackErrorDetail(exception.javaClass.simpleName, exception.message, null))
         }
-        syncFromPlayer(activeController)
     }
 
     fun skipToQueueIndex(index: Int) {
@@ -472,17 +487,45 @@ class AuralisPlaybackClient(context: Context) {
 
     fun seekTo(targetMs: Long) {
         val activeController = controller ?: return
-        if (activeController.mediaItemCount == 0) return
-        val duration = activeController.duration.takeIf { it > 0L } ?: _uiState.value.durationMs
-        val clamped = PlaybackQueueLogic.clampSeekPosition(targetMs, duration)
-        activeController.seekTo(clamped)
-        _uiState.value = _uiState.value.copy(positionMs = clamped)
+        val canSeek = activeController.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+        recordDiagnostic(
+            event = "controlSeek",
+            trackId = activeController.currentMediaItem?.mediaId,
+            controllerConnected = true,
+            playbackState = PlaybackDiagnosticFormatter.playbackStateLabel(activeController.playbackState),
+            note = "commandSeek=$canSeek,targetMs=$targetMs,durationMs=${activeController.duration}"
+        )
+        if (activeController.mediaItemCount == 0 || !canSeek) return
+        try {
+            val duration = activeController.duration.takeIf { it > 0L } ?: _uiState.value.durationMs
+            val clamped = PlaybackQueueLogic.clampSeekPosition(targetMs, duration)
+            activeController.seekTo(clamped)
+            _uiState.value = _uiState.value.copy(positionMs = clamped)
+            syncFromPlayer(activeController)
+        } catch (exception: Exception) {
+            recordDiagnostic(event = "controlSeekFailed", controllerConnected = true,
+                error = PlaybackErrorDetail(exception.javaClass.simpleName, exception.message, null))
+        }
     }
 
     fun toggleShuffle() {
         val activeController = controller ?: return
-        activeController.shuffleModeEnabled = !activeController.shuffleModeEnabled
-        syncFromPlayer(activeController)
+        val canSetShuffle = activeController.isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE)
+        recordDiagnostic(
+            event = "controlShuffle",
+            trackId = activeController.currentMediaItem?.mediaId,
+            controllerConnected = true,
+            playbackState = PlaybackDiagnosticFormatter.playbackStateLabel(activeController.playbackState),
+            note = "commandSetShuffle=$canSetShuffle,current=${activeController.shuffleModeEnabled}"
+        )
+        if (!canSetShuffle) return
+        try {
+            activeController.shuffleModeEnabled = !activeController.shuffleModeEnabled
+            syncFromPlayer(activeController)
+        } catch (exception: Exception) {
+            recordDiagnostic(event = "controlShuffleFailed", controllerConnected = true,
+                error = PlaybackErrorDetail(exception.javaClass.simpleName, exception.message, null))
+        }
     }
 
     fun cycleRepeatMode() {
@@ -983,6 +1026,7 @@ class AuralisPlaybackClient(context: Context) {
     companion object {
         private const val MEDIA_METADATA_DURATION_MS_KEY = "com.auralis.music.metadata.DURATION_MS"
         private const val PROGRESS_POLL_INTERVAL_MS = 500L
+        private const val PREVIOUS_RESTART_THRESHOLD_MS = 3_000L
         private const val DUPLICATE_TAP_WINDOW_MS = 350L
     }
 }
