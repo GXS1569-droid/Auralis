@@ -6,7 +6,9 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -34,8 +36,11 @@ import com.auralis.music.audio.dsp.AudioProcessingState
 import com.auralis.music.audio.dsp.AudioProcessingStore
 import com.auralis.music.audio.dsp.EqualizerSpec
 import com.auralis.music.audio.media3.AuralisEqualizerAudioProcessor
+import com.auralis.music.audio.visualization.AudioVisualizationHub
+import com.auralis.music.audio.visualization.AudioVisualizationPipeline
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlin.math.roundToLong
 
 /**
  * Dedicated foreground MediaSessionService owning the single ExoPlayer instance.
@@ -48,10 +53,39 @@ class AuralisPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var playerListener: Player.Listener? = null
     private var audioProcessingCoordinator: AudioProcessingCoordinator? = null
+    private var crossfadeCoordinator: CrossfadePlaybackCoordinator? = null
+    private var visualizationPipeline: AudioVisualizationPipeline? = null
+    private val visLock = Any()
+    private var visThread: HandlerThread? = null
+    private var visHandler: Handler? = null
+    private var visDestroyed = false
+    @Volatile
+    private var isPlaybackPlayingForVis = false
     private var lastPublishedAudioProcessingSnapshot: AudioProcessingRuntimeSnapshot? = null
     private lateinit var stateStore: PlaybackStateStore
     private val persistHandler = Handler(Looper.getMainLooper())
     private var hasUserMutatedQueue = false
+
+    private val visualizationTickRunnable = object : Runnable {
+        override fun run() {
+            val pipeline = visualizationPipeline ?: return
+            val isPlaying = isPlaybackPlayingForVis
+            val hasConsumer = AudioVisualizationHub.activeConsumerCount > 0
+            val config = pipeline.currentConfig
+            if (!hasConsumer || !config.enabled) {
+                pipeline.processPendingAndPublish(SystemClock.elapsedRealtime(), isPlaying)
+                return
+            }
+            pipeline.processPendingAndPublish(SystemClock.elapsedRealtime(), isPlaying)
+            if (isPlaying || pipeline.needsDecayTick()) {
+                synchronized(visLock) {
+                    if (!visDestroyed) {
+                        visHandler?.postDelayed(this, config.refreshRate.intervalMs)
+                    }
+                }
+            }
+        }
+    }
 
     private val periodicPersistRunnable = object : Runnable {
         override fun run() {
@@ -72,9 +106,21 @@ class AuralisPlaybackService : MediaSessionService() {
         val audioProcessingStore = AudioProcessingStore(
             AudioProcessingSharedPreferencesStore(applicationContext)
         )
-        val coordinator = AudioProcessingCoordinator(store = audioProcessingStore)
+        val visPipeline = AudioVisualizationPipeline()
+        visualizationPipeline = visPipeline
+        synchronized(visLock) {
+            visDestroyed = false
+        }
+        val coordinator = AudioProcessingCoordinator(
+            store = audioProcessingStore,
+            processorFactory = { AuralisEqualizerAudioProcessor(visualizationTap = visPipeline) }
+        )
         coordinator.initializeAndPublishInitialState()
         audioProcessingCoordinator = coordinator
+        AudioVisualizationHub.attach(
+            pipeline = visPipeline,
+            onConsumerCountChanged = { _ -> scheduleVisualizationTick() }
+        )
 
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -105,6 +151,15 @@ class AuralisPlaybackService : MediaSessionService() {
             .build()
 
         restorePersistedPlayback(player)
+
+        val crossfade = CrossfadePlaybackCoordinator(
+            context = this,
+            primaryPlayer = player,
+            audioAttributes = audioAttributes,
+            initialConfig = coordinator.currentAudioProcessingState().toCrossfadeConfig(),
+            initialAudioProcessingState = coordinator.currentAudioProcessingState()
+        )
+        crossfadeCoordinator = crossfade
 
         val listener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
@@ -146,7 +201,51 @@ class AuralisPlaybackService : MediaSessionService() {
                 }
             }
 
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                isPlaybackPlayingForVis = isPlaying
+                scheduleVisualizationTick()
+                crossfadeCoordinator?.onPrimaryIsPlayingChanged(isPlaying)
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                crossfadeCoordinator?.onPrimaryPlayWhenReadyChanged(playWhenReady)
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED) {
+                    isPlaybackPlayingForVis = false
+                    scheduleVisualizationTick()
+                }
+                crossfadeCoordinator?.onPrimaryPlaybackStateChanged(playbackState)
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                crossfadeCoordinator?.onPrimaryPositionDiscontinuity(
+                    reason = reason,
+                    newWindowIndex = newPosition.mediaItemIndex,
+                    newPositionMs = newPosition.positionMs
+                )
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                crossfadeCoordinator?.onPrimaryMediaItemTransition(
+                    newMediaId = mediaItem?.mediaId,
+                    reason = reason
+                )
+            }
+
+            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                crossfadeCoordinator?.onPrimaryTimelineChanged(reason)
+            }
+
             override fun onPlayerError(error: PlaybackException) {
+                isPlaybackPlayingForVis = false
+                scheduleVisualizationTick()
+                crossfadeCoordinator?.cancelActiveTransition()
                 player.playWhenReady = false
                 stopPeriodicPersist()
                 persistCurrentState(player)
@@ -221,6 +320,9 @@ class AuralisPlaybackService : MediaSessionService() {
                                 SessionResult(SessionResult.RESULT_ERROR_INVALID_STATE)
                             )
                         }
+                        val updatedState = coordinator.currentAudioProcessingState()
+                        crossfadeCoordinator?.mirrorAudioProcessingState(updatedState)
+                        crossfadeCoordinator?.updateConfig(updatedState.toCrossfadeConfig())
                         val snapshot = coordinator.runtimeSnapshot()
                         publishAudioProcessingExtrasIfChanged(force = true)
                         Futures.immediateFuture(
@@ -268,6 +370,9 @@ class AuralisPlaybackService : MediaSessionService() {
     override fun onDestroy() {
         stopPeriodicPersist()
         persistHandler.removeCallbacksAndMessages(null)
+        shutdownVisualizationWorker()
+        crossfadeCoordinator?.release()
+        crossfadeCoordinator = null
         mediaSession?.run {
             persistCurrentState(player)
             playerListener?.let(player::removeListener)
@@ -283,6 +388,47 @@ class AuralisPlaybackService : MediaSessionService() {
         audioProcessingCoordinator = null
         lastPublishedAudioProcessingSnapshot = null
         super.onDestroy()
+    }
+
+    private fun scheduleVisualizationTick() {
+        val pipeline = visualizationPipeline ?: return
+        val hasConsumer = AudioVisualizationHub.activeConsumerCount > 0
+        if (!hasConsumer) {
+            synchronized(visLock) {
+                visHandler?.removeCallbacks(visualizationTickRunnable)
+            }
+            return
+        }
+        synchronized(visLock) {
+            if (visDestroyed) return
+            val handler = visHandler ?: run {
+                val thread = HandlerThread("auralis_visualization").apply { start() }
+                visThread = thread
+                Handler(thread.looper).also { visHandler = it }
+            }
+            handler.removeCallbacks(visualizationTickRunnable)
+            if (pipeline.currentConfig.enabled || isPlaybackPlayingForVis || pipeline.needsDecayTick()) {
+                handler.post(visualizationTickRunnable)
+            }
+        }
+    }
+
+    private fun shutdownVisualizationWorker() {
+        isPlaybackPlayingForVis = false
+        val threadToStop: HandlerThread?
+        synchronized(visLock) {
+            visDestroyed = true
+            visHandler?.removeCallbacksAndMessages(null)
+            visHandler = null
+            threadToStop = visThread
+            visThread = null
+        }
+        visualizationPipeline?.let { pipeline ->
+            AudioVisualizationHub.detach(pipeline)
+            pipeline.release()
+        }
+        visualizationPipeline = null
+        threadToStop?.quitSafely()
     }
 
     private fun publishAudioProcessingExtrasIfChanged(force: Boolean = false) {
@@ -424,6 +570,12 @@ internal fun RepeatModeOption.toMedia3RepeatMode(): Int = when (this) {
     RepeatModeOption.All -> Player.REPEAT_MODE_ALL
     RepeatModeOption.One -> Player.REPEAT_MODE_ONE
 }
+
+internal fun AudioProcessingState.toCrossfadeConfig(): CrossfadeConfig = CrossfadeConfig(
+    enabled = crossfadeEnabled,
+    durationMs = CrossfadeSpec.normalizeDurationMs((crossfadeDurationSec * 1000.0f).roundToLong()),
+    curve = CrossfadeCurve.EqualPower
+)
 
 /**
  * Snapshot of the active audio-processing settings paired with runtime status from the

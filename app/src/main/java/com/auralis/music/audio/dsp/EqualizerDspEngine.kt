@@ -97,7 +97,13 @@ class DspParameterSnapshot private constructor(
     val compressorAttackMs: Double,
     val compressorReleaseMs: Double,
     val compressorKneeDb: Double,
-    val compressorMakeupGainDb: Double
+    val compressorMakeupGainDb: Double,
+    val reverbEnabled: Boolean,
+    val reverbRoomSize: Double,
+    val reverbDamping: Double,
+    val reverbWetLevel: Double,
+    val reverbDryLevel: Double,
+    val reverbStereoWidth: Double
 ) {
     val bandCount: Int
         get() = EqualizerSpec.BAND_COUNT
@@ -134,7 +140,13 @@ class DspParameterSnapshot private constructor(
                 compressorAttackMs = normalized.compressorAttackMs.toDouble(),
                 compressorReleaseMs = normalized.compressorReleaseMs.toDouble(),
                 compressorKneeDb = normalized.compressorKneeDb.toDouble(),
-                compressorMakeupGainDb = normalized.compressorMakeupGainDb.toDouble()
+                compressorMakeupGainDb = normalized.compressorMakeupGainDb.toDouble(),
+                reverbEnabled = normalized.reverbEnabled,
+                reverbRoomSize = normalized.reverbRoomSize.toDouble(),
+                reverbDamping = normalized.reverbDamping.toDouble(),
+                reverbWetLevel = normalized.reverbWetLevel.toDouble(),
+                reverbDryLevel = normalized.reverbDryLevel.toDouble(),
+                reverbStereoWidth = normalized.reverbStereoWidth.toDouble()
             )
         }
     }
@@ -197,8 +209,16 @@ class EqualizerDspEngine(
         smoothingTauSeconds = smoothingTauSec
     )
 
-    // Independent stereo-linked Dynamic Compressor applied after Spatial Stereo and before SoftKneeLimiter.
+    // Independent stereo-linked Dynamic Compressor applied after Spatial Stereo and before Room Reverb.
     private val compressorProcessor: DynamicCompressorProcessor = DynamicCompressorProcessor(
+        controlBlockFrames = this.controlBlockFrames,
+        smoothingTauSeconds = smoothingTauSec
+    )
+
+    // Independent algorithmic Room Reverb applied after Dynamic Compressor (so dry dynamics are
+    // controlled without pumping the reverb decay tail) and before SoftKneeLimiter (so summed
+    // dry + wet output remains bounded by the sample-peak ceiling).
+    private val roomReverbProcessor: RoomReverbProcessor = RoomReverbProcessor(
         controlBlockFrames = this.controlBlockFrames,
         smoothingTauSeconds = smoothingTauSec
     )
@@ -274,6 +294,10 @@ class EqualizerDspEngine(
     val isCompressorEnabled: Boolean
         get() = snapshotRef.get().compressorEnabled
 
+    /** True if the latest published snapshot enables the independent Room Reverb stage. */
+    val isReverbEnabled: Boolean
+        get() = snapshotRef.get().reverbEnabled
+
     /**
      * Configures the engine for [sampleRateHz] and [channelCount] (`1` for mono, `2` for stereo).
      *
@@ -303,6 +327,7 @@ class EqualizerDspEngine(
         snapParametersToTargets()
         spatialStereoProcessor.configure(sampleRateHz = sampleRateHz, channelCount = channelCount)
         compressorProcessor.configure(sampleRateHz = sampleRateHz, channelCount = channelCount)
+        roomReverbProcessor.configure(sampleRateHz = sampleRateHz, channelCount = channelCount)
         recomputeChangedCoefficients(forceAll = true)
         return true
     }
@@ -347,6 +372,7 @@ class EqualizerDspEngine(
         resetFilterStates()
         spatialStereoProcessor.reset()
         compressorProcessor.reset()
+        roomReverbProcessor.reset()
         if (!configured) {
             appliedSnapshot = null
             return
@@ -355,6 +381,7 @@ class EqualizerDspEngine(
         snapParametersToTargets()
         spatialStereoProcessor.snapToTargets()
         compressorProcessor.snapToTargets()
+        roomReverbProcessor.snapToTargets()
         recomputeChangedCoefficients(forceAll = true)
     }
 
@@ -436,12 +463,16 @@ class EqualizerDspEngine(
             var preamp = preampStart
 
             // 4. Process samples in strict order:
-            //    1) Preamp + 12-band EQ -> 2) Spatial Stereo -> 3) Dynamic Compressor -> 4) SoftKneeLimiter.
+            //    1) Preamp + 12-band EQ -> 2) Spatial Stereo -> 3) Dynamic Compressor
+            //    -> 4) Room Reverb -> 5) SoftKneeLimiter.
+            //    Reverb follows compression so quiet decay tails are not pumped, and precedes
+            //    SoftKneeLimiter so dry + wet sums stay bounded by the sample-peak ceiling.
             val blockStartCursor = sampleCursor
             val blockSamples = blockFrames * channels
             val spatialActive = !spatialStereoProcessor.isFullyBypassed()
             val compressorActive = !compressorProcessor.isFullyBypassed()
-            val postEqActive = spatialActive || compressorActive
+            val reverbActive = !roomReverbProcessor.isFullyBypassed()
+            val postEqActive = spatialActive || compressorActive || reverbActive
 
             if (fullyBypassed) {
                 if (spatialActive) {
@@ -449,6 +480,9 @@ class EqualizerDspEngine(
                 }
                 if (compressorActive) {
                     compressorProcessor.processBlockInPlace(buffer, blockStartCursor, blockFrames)
+                }
+                if (reverbActive) {
+                    roomReverbProcessor.processBlockInPlace(buffer, blockStartCursor, blockFrames)
                 }
                 if (limiterActive) {
                     for (i in 0 until blockSamples) {
@@ -509,6 +543,9 @@ class EqualizerDspEngine(
                 if (compressorActive) {
                     compressorProcessor.processBlockInPlace(buffer, blockStartCursor, blockFrames)
                 }
+                if (reverbActive) {
+                    roomReverbProcessor.processBlockInPlace(buffer, blockStartCursor, blockFrames)
+                }
                 if (postEqActive && limiterActive) {
                     for (i in 0 until blockSamples) {
                         val idx = blockStartCursor + i
@@ -552,6 +589,14 @@ class EqualizerDspEngine(
             releaseMs = latest.compressorReleaseMs,
             kneeDb = latest.compressorKneeDb,
             makeupGainDb = latest.compressorMakeupGainDb
+        )
+        roomReverbProcessor.setTargets(
+            enabled = latest.reverbEnabled,
+            roomSize = latest.reverbRoomSize,
+            damping = latest.reverbDamping,
+            wetLevel = latest.reverbWetLevel,
+            dryLevel = latest.reverbDryLevel,
+            stereoWidth = latest.reverbStereoWidth
         )
     }
 

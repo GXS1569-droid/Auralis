@@ -10,6 +10,7 @@ import androidx.media3.common.util.UnstableApi
 import com.auralis.music.audio.dsp.AudioProcessingState
 import com.auralis.music.audio.dsp.EqualizerDspEngine
 import com.auralis.music.audio.dsp.EqualizerSpec
+import com.auralis.music.audio.visualization.AudioVisualizationTap
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.roundToInt
@@ -30,10 +31,11 @@ import kotlin.math.roundToInt
  *
  * Lifecycle & state guarantees:
  * - Stays active for all supported formats (even while EQ is bypassed) so mid-stream EQ,
- *   Spatial Stereo, and Dynamic Compressor enable/bypass transitions crossfade smoothly without
- *   flushing `AudioSink` and so the independent soft-knee limiter keeps protecting output when enabled.
- * - [onFlush] and [onReset] clear DSP delay-line/envelope state without discarding published EQ,
- *   Spatial Stereo, Dynamic Compressor, or limiter settings.
+ *   Spatial Stereo, Dynamic Compressor, and Room Reverb enable/bypass transitions crossfade
+ *   smoothly without flushing `AudioSink` and so the independent soft-knee limiter keeps
+ *   protecting output when enabled.
+ * - [onFlush] and [onReset] clear DSP delay-line/envelope/reverb-tail state without discarding
+ *   published EQ, Spatial Stereo, Dynamic Compressor, Room Reverb, or limiter settings.
  * - Does not access Android UI or persistence APIs.
  *
  * Real-time behavior:
@@ -47,7 +49,8 @@ import kotlin.math.roundToInt
 @OptIn(UnstableApi::class)
 class AuralisEqualizerAudioProcessor(
     private val dspEngine: EqualizerDspEngine = EqualizerDspEngine(),
-    scratchCapacityFrames: Int = DEFAULT_SCRATCH_FRAMES
+    scratchCapacityFrames: Int = DEFAULT_SCRATCH_FRAMES,
+    private val visualizationTap: AudioVisualizationTap? = null
 ) : BaseAudioProcessor() {
 
     private val chunkCapacityFrames: Int = scratchCapacityFrames.coerceAtLeast(MIN_SCRATCH_FRAMES)
@@ -97,6 +100,10 @@ class AuralisEqualizerAudioProcessor(
     /** True when the latest published DSP snapshot enables the independent Dynamic Compressor stage. */
     val isCompressorEnabled: Boolean
         get() = dspEngine.isCompressorEnabled
+
+    /** True when the latest published DSP snapshot enables the independent Room Reverb stage. */
+    val isReverbEnabled: Boolean
+        get() = dspEngine.isReverbEnabled
 
     /**
      * Publishes updated EQ/limiter settings to [dspEngine] without blocking the audio thread.
@@ -153,6 +160,7 @@ class AuralisEqualizerAudioProcessor(
         activeSampleRateHz = sampleRate
         activeBypassedBandMask = dspEngine.bypassedBandMask
         processorConfigured = true
+        visualizationTap?.onFormatConfigured(sampleRateHz = sampleRate, channelCount = channels)
 
         return inputAudioFormat
     }
@@ -203,6 +211,12 @@ class AuralisEqualizerAudioProcessor(
                     }
 
                     dspEngine.processInterleavedFloat(scratch, chunkFrames, offset = 0)
+                    visualizationTap?.onSamplesProcessed(
+                        interleavedFloat = scratch,
+                        frameCount = chunkFrames,
+                        offset = 0,
+                        channelCount = channels
+                    )
 
                     for (i in 0 until chunkSamples) {
                         val processed = scratch[i]
@@ -228,6 +242,12 @@ class AuralisEqualizerAudioProcessor(
                     }
 
                     dspEngine.processInterleavedFloat(scratch, chunkFrames, offset = 0)
+                    visualizationTap?.onSamplesProcessed(
+                        interleavedFloat = scratch,
+                        frameCount = chunkFrames,
+                        offset = 0,
+                        channelCount = channels
+                    )
 
                     for (i in 0 until chunkSamples) {
                         outputBuffer.putShort(floatToPcm16(scratch[i]))
@@ -252,6 +272,7 @@ class AuralisEqualizerAudioProcessor(
      */
     override fun onFlush(streamMetadata: StreamMetadata) {
         dspEngine.flush()
+        visualizationTap?.onFlush()
     }
 
     /**
@@ -271,6 +292,7 @@ class AuralisEqualizerAudioProcessor(
         activeSampleRateHz = 0
         activeBypassedBandMask = ALL_BANDS_MASK
         processorConfigured = false
+        visualizationTap?.onReset()
     }
 
     private fun floatToPcm16(sample: Float): Short {

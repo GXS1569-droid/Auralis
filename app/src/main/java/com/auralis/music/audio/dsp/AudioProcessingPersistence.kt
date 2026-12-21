@@ -78,6 +78,14 @@ object AudioProcessingCodec {
             appendField(normalized.compressorReleaseMs.toString())
             appendField(normalized.compressorKneeDb.toString())
             appendField(normalized.compressorMakeupGainDb.toString())
+            appendField(normalized.reverbEnabled.toString())
+            appendField(normalized.reverbRoomSize.toString())
+            appendField(normalized.reverbDamping.toString())
+            appendField(normalized.reverbWetLevel.toString())
+            appendField(normalized.reverbDryLevel.toString())
+            appendField(normalized.reverbStereoWidth.toString())
+            appendField(normalized.crossfadeEnabled.toString())
+            appendField(normalized.crossfadeDurationSec.toString())
         }
     }
 
@@ -128,7 +136,8 @@ object AudioProcessingCodec {
             val updatedAtEpochMs = reader.readRequired().toLongOrNull() ?: return null
             if (updatedAtEpochMs < 0L) return null
 
-            // Backward-compatible optional tails for Spatial Stereo (Task 6B.1) and Dynamic Compressor (Task 6B.2).
+            // Backward-compatible optional tails for Spatial Stereo (Task 6B.1),
+            // Dynamic Compressor (Task 6B.2), Room Reverb (Task 6B.3), and Crossfade (Task 6B.4).
             val spatialStereoEnabled: Boolean
             val spatialStereoWidth: Float
             val compressorEnabled: Boolean
@@ -138,6 +147,14 @@ object AudioProcessingCodec {
             val compressorReleaseMs: Float
             val compressorKneeDb: Float
             val compressorMakeupGainDb: Float
+            val reverbEnabled: Boolean
+            val reverbRoomSize: Float
+            val reverbDamping: Float
+            val reverbWetLevel: Float
+            val reverbDryLevel: Float
+            val reverbStereoWidth: Float
+            val crossfadeEnabled: Boolean
+            val crossfadeDurationSec: Float
 
             if (reader.isAtEnd()) {
                 spatialStereoEnabled = SpatialStereoSpec.DEFAULT_ENABLED
@@ -149,6 +166,14 @@ object AudioProcessingCodec {
                 compressorReleaseMs = DynamicCompressorSpec.DEFAULT_RELEASE_MS
                 compressorKneeDb = DynamicCompressorSpec.DEFAULT_KNEE_DB
                 compressorMakeupGainDb = DynamicCompressorSpec.DEFAULT_MAKEUP_GAIN_DB
+                reverbEnabled = RoomReverbSpec.DEFAULT_ENABLED
+                reverbRoomSize = RoomReverbSpec.DEFAULT_ROOM_SIZE
+                reverbDamping = RoomReverbSpec.DEFAULT_DAMPING
+                reverbWetLevel = RoomReverbSpec.DEFAULT_WET_LEVEL
+                reverbDryLevel = RoomReverbSpec.DEFAULT_DRY_LEVEL
+                reverbStereoWidth = RoomReverbSpec.DEFAULT_STEREO_WIDTH
+                crossfadeEnabled = CrossfadeSettingsSpec.DEFAULT_ENABLED
+                crossfadeDurationSec = CrossfadeSettingsSpec.DEFAULT_DURATION_SEC
             } else {
                 spatialStereoEnabled = reader.readRequired().toBooleanStrictOrNull() ?: return null
                 spatialStereoWidth = reader.readRequired().toFiniteFloatOrNull() ?: return null
@@ -160,6 +185,14 @@ object AudioProcessingCodec {
                     compressorReleaseMs = DynamicCompressorSpec.DEFAULT_RELEASE_MS
                     compressorKneeDb = DynamicCompressorSpec.DEFAULT_KNEE_DB
                     compressorMakeupGainDb = DynamicCompressorSpec.DEFAULT_MAKEUP_GAIN_DB
+                    reverbEnabled = RoomReverbSpec.DEFAULT_ENABLED
+                    reverbRoomSize = RoomReverbSpec.DEFAULT_ROOM_SIZE
+                    reverbDamping = RoomReverbSpec.DEFAULT_DAMPING
+                    reverbWetLevel = RoomReverbSpec.DEFAULT_WET_LEVEL
+                    reverbDryLevel = RoomReverbSpec.DEFAULT_DRY_LEVEL
+                    reverbStereoWidth = RoomReverbSpec.DEFAULT_STEREO_WIDTH
+                    crossfadeEnabled = CrossfadeSettingsSpec.DEFAULT_ENABLED
+                    crossfadeDurationSec = CrossfadeSettingsSpec.DEFAULT_DURATION_SEC
                 } else {
                     compressorEnabled = reader.readRequired().toBooleanStrictOrNull() ?: return null
                     compressorThresholdDb = reader.readRequired().toFiniteFloatOrNull() ?: return null
@@ -168,6 +201,30 @@ object AudioProcessingCodec {
                     compressorReleaseMs = reader.readRequired().toFiniteFloatOrNull() ?: return null
                     compressorKneeDb = reader.readRequired().toFiniteFloatOrNull() ?: return null
                     compressorMakeupGainDb = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                    if (reader.isAtEnd()) {
+                        reverbEnabled = RoomReverbSpec.DEFAULT_ENABLED
+                        reverbRoomSize = RoomReverbSpec.DEFAULT_ROOM_SIZE
+                        reverbDamping = RoomReverbSpec.DEFAULT_DAMPING
+                        reverbWetLevel = RoomReverbSpec.DEFAULT_WET_LEVEL
+                        reverbDryLevel = RoomReverbSpec.DEFAULT_DRY_LEVEL
+                        reverbStereoWidth = RoomReverbSpec.DEFAULT_STEREO_WIDTH
+                        crossfadeEnabled = CrossfadeSettingsSpec.DEFAULT_ENABLED
+                        crossfadeDurationSec = CrossfadeSettingsSpec.DEFAULT_DURATION_SEC
+                    } else {
+                        reverbEnabled = reader.readRequired().toBooleanStrictOrNull() ?: return null
+                        reverbRoomSize = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                        reverbDamping = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                        reverbWetLevel = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                        reverbDryLevel = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                        reverbStereoWidth = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                        if (reader.isAtEnd()) {
+                            crossfadeEnabled = CrossfadeSettingsSpec.DEFAULT_ENABLED
+                            crossfadeDurationSec = CrossfadeSettingsSpec.DEFAULT_DURATION_SEC
+                        } else {
+                            crossfadeEnabled = reader.readRequired().toBooleanStrictOrNull() ?: return null
+                            crossfadeDurationSec = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                        }
+                    }
                 }
             }
 
@@ -190,7 +247,15 @@ object AudioProcessingCodec {
                     compressorAttackMs = compressorAttackMs,
                     compressorReleaseMs = compressorReleaseMs,
                     compressorKneeDb = compressorKneeDb,
-                    compressorMakeupGainDb = compressorMakeupGainDb
+                    compressorMakeupGainDb = compressorMakeupGainDb,
+                    reverbEnabled = reverbEnabled,
+                    reverbRoomSize = reverbRoomSize,
+                    reverbDamping = reverbDamping,
+                    reverbWetLevel = reverbWetLevel,
+                    reverbDryLevel = reverbDryLevel,
+                    reverbStereoWidth = reverbStereoWidth,
+                    crossfadeEnabled = crossfadeEnabled,
+                    crossfadeDurationSec = crossfadeDurationSec
                 )
             )
         } catch (_: Exception) {
