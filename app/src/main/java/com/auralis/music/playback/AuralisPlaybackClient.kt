@@ -3,6 +3,7 @@ package com.auralis.music.playback
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -13,7 +14,11 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
+import com.auralis.music.audio.dsp.AudioProcessingOperations
+import com.auralis.music.audio.dsp.AudioProcessingState
 import com.auralis.music.data.library.AudioTrack
 import com.google.common.util.concurrent.ListenableFuture
 import java.util.concurrent.Executor
@@ -41,6 +46,7 @@ class AuralisPlaybackClient(context: Context) {
     private var controller: MediaController? = null
     private var progressJob: Job? = null
     private var pendingPlaybackRequest: Pair<List<AudioTrack>, Long>? = null
+    private var pendingAudioProcessingUpdate: AudioProcessingState? = null
     private var isConnecting: Boolean = false
     private var isDisposed: Boolean = false
     private var lastDispatchedSignature: Long? = null
@@ -48,6 +54,9 @@ class AuralisPlaybackClient(context: Context) {
 
     private val _uiState = mutableStateOf(PlaybackUiState())
     val uiState: State<PlaybackUiState> = _uiState
+
+    private val _audioProcessingState = mutableStateOf(AudioProcessingRuntimeSnapshot.DEFAULT)
+    val audioProcessingState: State<AudioProcessingRuntimeSnapshot> = _audioProcessingState
 
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -75,6 +84,17 @@ class AuralisPlaybackClient(context: Context) {
                     isConnected = false,
                     isPlaying = false
                 )
+                _audioProcessingState.value = _audioProcessingState.value.copy(
+                    isProcessorActive = false,
+                    sampleRateHz = 0,
+                    bypassedBandMask = AudioProcessingSessionContract.ALL_BANDS_MASK
+                )
+            }
+        }
+
+        override fun onExtrasChanged(controller: MediaController, extras: Bundle) {
+            if (this@AuralisPlaybackClient.controller === controller) {
+                syncAudioProcessingFromExtras(extras)
             }
         }
     }
@@ -105,10 +125,19 @@ class AuralisPlaybackClient(context: Context) {
                     controller = activeController
                     activeController.addListener(playerListener)
                     syncFromPlayer(activeController)
+                    syncAudioProcessingFromExtras(activeController.sessionExtras)
 
                     pendingPlaybackRequest?.let { (tracks, trackId) ->
                         pendingPlaybackRequest = null
                         applyPlayTracks(activeController, tracks, trackId)
+                    }
+
+                    val pendingProcessing = pendingAudioProcessingUpdate
+                    if (pendingProcessing != null) {
+                        pendingAudioProcessingUpdate = null
+                        sendAudioProcessingUpdate(activeController, pendingProcessing)
+                    } else {
+                        requestAudioProcessingRefresh(activeController)
                     }
                 } catch (exception: Exception) {
                     if (controllerFuture === future) {
@@ -127,7 +156,11 @@ class AuralisPlaybackClient(context: Context) {
 
     fun onForeground() {
         connect()
-        controller?.let { syncFromPlayer(it) }
+        controller?.let { activeController ->
+            syncFromPlayer(activeController)
+            syncAudioProcessingFromExtras(activeController.sessionExtras)
+            requestAudioProcessingRefresh(activeController)
+        }
     }
 
     fun onBackground() {
@@ -144,6 +177,12 @@ class AuralisPlaybackClient(context: Context) {
         controllerFuture = null
         controller = null
         pendingPlaybackRequest = null
+        pendingAudioProcessingUpdate = null
+        _audioProcessingState.value = _audioProcessingState.value.copy(
+            isProcessorActive = false,
+            sampleRateHz = 0,
+            bypassedBandMask = AudioProcessingSessionContract.ALL_BANDS_MASK
+        )
         scope?.cancel()
         scope = null
     }
@@ -267,6 +306,79 @@ class AuralisPlaybackClient(context: Context) {
 
     fun clearError() {
         _uiState.value = _uiState.value.copy(errorMessage = null)
+    }
+
+    fun refreshAudioProcessingState() {
+        val activeController = controller ?: run {
+            connect()
+            return
+        }
+        requestAudioProcessingRefresh(activeController)
+    }
+
+    fun updateAudioProcessingState(state: AudioProcessingState) {
+        val normalized = AudioProcessingOperations.normalize(state)
+        val activeController = controller
+        if (activeController == null) {
+            pendingAudioProcessingUpdate = normalized
+            connect()
+            return
+        }
+        sendAudioProcessingUpdate(activeController, normalized)
+    }
+
+    private fun requestAudioProcessingRefresh(activeController: MediaController) {
+        val command = SessionCommand(AudioProcessingSessionContract.ACTION_GET_STATE, Bundle.EMPTY)
+        if (!activeController.availableSessionCommands.contains(command)) return
+        val future = activeController.sendCustomCommand(command, Bundle.EMPTY)
+        future.addListener(
+            {
+                if (isDisposed || controller !== activeController) return@addListener
+                try {
+                    val result = future.get()
+                    if (result.resultCode == SessionResult.RESULT_SUCCESS) {
+                        syncAudioProcessingFromExtras(result.extras)
+                    }
+                } catch (_: Exception) {
+                    // Ignore transient disconnect/cancellation failures during refresh.
+                }
+            },
+            mainExecutor
+        )
+    }
+
+    private fun sendAudioProcessingUpdate(
+        activeController: MediaController,
+        normalized: AudioProcessingState
+    ) {
+        val command = SessionCommand(AudioProcessingSessionContract.ACTION_UPDATE_STATE, Bundle.EMPTY)
+        if (!activeController.availableSessionCommands.contains(command)) return
+        val args = Bundle().apply {
+            putString(
+                AudioProcessingSessionContract.KEY_ENCODED_STATE,
+                AudioProcessingSessionContract.encodeStatePayload(normalized)
+            )
+        }
+        val future = activeController.sendCustomCommand(command, args)
+        future.addListener(
+            {
+                if (isDisposed || controller !== activeController) return@addListener
+                try {
+                    val result = future.get()
+                    if (result.resultCode == SessionResult.RESULT_SUCCESS) {
+                        syncAudioProcessingFromExtras(result.extras)
+                    }
+                } catch (_: Exception) {
+                    // Keep last confirmed service snapshot if update dispatch fails.
+                }
+            },
+            mainExecutor
+        )
+    }
+
+    private fun syncAudioProcessingFromExtras(extras: Bundle?) {
+        val snapshot = extras.toAudioProcessingRuntimeSnapshot() ?: return
+        _audioProcessingState.value = snapshot
     }
 
     private fun applyPlayTracks(

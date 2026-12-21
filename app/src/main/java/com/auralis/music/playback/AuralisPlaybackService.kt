@@ -1,8 +1,10 @@
 package com.auralis.music.playback
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
@@ -12,13 +14,28 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import com.auralis.music.MainActivity
 import com.auralis.music.R
+import com.auralis.music.audio.dsp.AudioProcessingCodec
+import com.auralis.music.audio.dsp.AudioProcessingOperations
+import com.auralis.music.audio.dsp.AudioProcessingSharedPreferencesStore
+import com.auralis.music.audio.dsp.AudioProcessingState
+import com.auralis.music.audio.dsp.AudioProcessingStore
+import com.auralis.music.audio.dsp.EqualizerSpec
+import com.auralis.music.audio.media3.AuralisEqualizerAudioProcessor
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 
 /**
  * Dedicated foreground MediaSessionService owning the single ExoPlayer instance.
@@ -30,6 +47,8 @@ class AuralisPlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
     private var playerListener: Player.Listener? = null
+    private var audioProcessingCoordinator: AudioProcessingCoordinator? = null
+    private var lastPublishedAudioProcessingSnapshot: AudioProcessingRuntimeSnapshot? = null
     private lateinit var stateStore: PlaybackStateStore
     private val persistHandler = Handler(Looper.getMainLooper())
     private var hasUserMutatedQueue = false
@@ -39,6 +58,7 @@ class AuralisPlaybackService : MediaSessionService() {
             val player = mediaSession?.player
             if (player != null && player.isPlaying) {
                 persistCurrentState(player)
+                publishAudioProcessingExtrasIfChanged()
                 persistHandler.postDelayed(this, PERIODIC_PERSIST_INTERVAL_MS)
             }
         }
@@ -48,12 +68,37 @@ class AuralisPlaybackService : MediaSessionService() {
         super.onCreate()
         stateStore = PlaybackStateStore(SharedPreferencesKeyValueStore(applicationContext))
 
+        // Load and publish persisted EQ/limiter state before creating or preparing ExoPlayer.
+        val audioProcessingStore = AudioProcessingStore(
+            AudioProcessingSharedPreferencesStore(applicationContext)
+        )
+        val coordinator = AudioProcessingCoordinator(store = audioProcessingStore)
+        coordinator.initializeAndPublishInitialState()
+        audioProcessingCoordinator = coordinator
+
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        val player = ExoPlayer.Builder(this)
+        // Preserve DefaultRenderersFactory / DefaultAudioSink defaults while injecting the single
+        // AuralisEqualizerAudioProcessor instance into the PCM audio pipeline.
+        // Offloaded playback is not claimed to pass through this custom PCM AudioProcessor.
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioOutputPlaybackParameters: Boolean
+            ): AudioSink {
+                return DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParameters)
+                    .setAudioProcessors(coordinator.audioProcessors())
+                    .build()
+            }
+        }
+
+        val player = ExoPlayer.Builder(this, renderersFactory)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
@@ -84,6 +129,16 @@ class AuralisPlaybackService : MediaSessionService() {
                         )
                     }
                 }
+                if (events.containsAny(
+                        Player.EVENT_PLAYBACK_STATE_CHANGED,
+                        Player.EVENT_IS_PLAYING_CHANGED,
+                        Player.EVENT_TRACKS_CHANGED,
+                        Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        Player.EVENT_POSITION_DISCONTINUITY
+                    )
+                ) {
+                    publishAudioProcessingExtrasIfChanged()
+                }
                 if (player.isPlaying) {
                     startPeriodicPersist()
                 } else {
@@ -95,6 +150,7 @@ class AuralisPlaybackService : MediaSessionService() {
                 player.playWhenReady = false
                 stopPeriodicPersist()
                 persistCurrentState(player)
+                publishAudioProcessingExtrasIfChanged()
             }
         }
         playerListener = listener
@@ -110,8 +166,76 @@ class AuralisPlaybackService : MediaSessionService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val sessionCallback = object : MediaSession.Callback {
+            override fun onConnect(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo
+            ): MediaSession.ConnectionResult {
+                val defaultResult = super.onConnect(session, controller)
+                if (controller.packageName != packageName) {
+                    return defaultResult
+                }
+                val availableSessionCommands = defaultResult.availableSessionCommands.buildUpon()
+                    .add(SessionCommand(AudioProcessingSessionContract.ACTION_GET_STATE, Bundle.EMPTY))
+                    .add(SessionCommand(AudioProcessingSessionContract.ACTION_UPDATE_STATE, Bundle.EMPTY))
+                    .build()
+                val snapshot = coordinator.runtimeSnapshot()
+                lastPublishedAudioProcessingSnapshot = snapshot
+                return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                    .setAvailableSessionCommands(availableSessionCommands)
+                    .setAvailablePlayerCommands(defaultResult.availablePlayerCommands)
+                    .setSessionExtras(snapshot.toSessionBundle())
+                    .build()
+            }
+
+            override fun onCustomCommand(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo,
+                customCommand: SessionCommand,
+                args: Bundle
+            ): ListenableFuture<SessionResult> {
+                val action = customCommand.customAction
+                if (!AudioProcessingSessionContract.isAllowedAction(action)) {
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+                }
+                if (controller.packageName != packageName) {
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_PERMISSION_DENIED))
+                }
+                return when (action) {
+                    AudioProcessingSessionContract.ACTION_GET_STATE -> {
+                        val snapshot = coordinator.runtimeSnapshot()
+                        publishAudioProcessingExtrasIfChanged(force = false)
+                        Futures.immediateFuture(
+                            SessionResult(SessionResult.RESULT_SUCCESS, snapshot.toSessionBundle())
+                        )
+                    }
+
+                    AudioProcessingSessionContract.ACTION_UPDATE_STATE -> {
+                        val encoded = args.getString(AudioProcessingSessionContract.KEY_ENCODED_STATE)
+                        val decoded = AudioProcessingSessionContract.decodeAndValidateStatePayload(encoded)
+                            ?: return Futures.immediateFuture(
+                                SessionResult(SessionResult.RESULT_ERROR_BAD_VALUE)
+                            )
+                        if (!coordinator.updateState(decoded)) {
+                            return Futures.immediateFuture(
+                                SessionResult(SessionResult.RESULT_ERROR_INVALID_STATE)
+                            )
+                        }
+                        val snapshot = coordinator.runtimeSnapshot()
+                        publishAudioProcessingExtrasIfChanged(force = true)
+                        Futures.immediateFuture(
+                            SessionResult(SessionResult.RESULT_SUCCESS, snapshot.toSessionBundle())
+                        )
+                    }
+
+                    else -> Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+                }
+            }
+        }
+
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivityPendingIntent)
+            .setCallback(sessionCallback)
             .build()
 
         val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
@@ -149,10 +273,32 @@ class AuralisPlaybackService : MediaSessionService() {
             playerListener?.let(player::removeListener)
             playerListener = null
             player.release()
+            audioProcessingCoordinator?.release()
+            audioProcessingCoordinator = null
+            lastPublishedAudioProcessingSnapshot = null
             release()
             mediaSession = null
         }
+        audioProcessingCoordinator?.release()
+        audioProcessingCoordinator = null
+        lastPublishedAudioProcessingSnapshot = null
         super.onDestroy()
+    }
+
+    private fun publishAudioProcessingExtrasIfChanged(force: Boolean = false) {
+        val session = mediaSession ?: return
+        val coordinator = audioProcessingCoordinator ?: return
+        val snapshot = coordinator.runtimeSnapshot()
+        if (!force && snapshot == lastPublishedAudioProcessingSnapshot) {
+            return
+        }
+        lastPublishedAudioProcessingSnapshot = snapshot
+        val bundle = snapshot.toSessionBundle()
+        for (controller in session.connectedControllers) {
+            if (controller.packageName == packageName) {
+                session.setSessionExtras(controller, bundle)
+            }
+        }
     }
 
     private fun restorePersistedPlayback(player: ExoPlayer) {
@@ -277,4 +423,227 @@ internal fun RepeatModeOption.toMedia3RepeatMode(): Int = when (this) {
     RepeatModeOption.Off -> Player.REPEAT_MODE_OFF
     RepeatModeOption.All -> Player.REPEAT_MODE_ALL
     RepeatModeOption.One -> Player.REPEAT_MODE_ONE
+}
+
+/**
+ * Snapshot of the active audio-processing settings paired with runtime status from the
+ * single [AuralisEqualizerAudioProcessor] attached to the service's ExoPlayer audio sink.
+ */
+data class AudioProcessingRuntimeSnapshot(
+    val state: AudioProcessingState = AudioProcessingState.DEFAULT,
+    val isProcessorActive: Boolean = false,
+    val sampleRateHz: Int = 0,
+    val bypassedBandMask: Int = AudioProcessingSessionContract.ALL_BANDS_MASK
+) {
+    val bypassedBandIndices: List<Int>
+        get() = buildList {
+            for (band in 0 until EqualizerSpec.BAND_COUNT) {
+                if ((bypassedBandMask and (1 shl band)) != 0) {
+                    add(band)
+                }
+            }
+        }
+
+    fun isBandBypassed(bandIndex: Int): Boolean =
+        if (EqualizerSpec.isValidBandIndex(bandIndex)) {
+            (bypassedBandMask and (1 shl bandIndex)) != 0
+        } else {
+            true
+        }
+
+    companion object {
+        val DEFAULT: AudioProcessingRuntimeSnapshot = AudioProcessingRuntimeSnapshot()
+    }
+}
+
+/**
+ * Shared MediaSession custom-command and extras contract for audio-processing communication.
+ * Pure Kotlin validation helpers stay free of Android Bundle dependencies for JVM testing.
+ */
+object AudioProcessingSessionContract {
+    const val ACTION_GET_STATE: String = "com.auralis.music.action.GET_AUDIO_PROCESSING_STATE"
+    const val ACTION_UPDATE_STATE: String = "com.auralis.music.action.UPDATE_AUDIO_PROCESSING_STATE"
+
+    const val KEY_ENCODED_STATE: String = "audio_processing_encoded_state"
+    const val KEY_PROCESSOR_ACTIVE: String = "audio_processing_processor_active"
+    const val KEY_SAMPLE_RATE_HZ: String = "audio_processing_sample_rate_hz"
+    const val KEY_BYPASSED_BAND_MASK: String = "audio_processing_bypassed_band_mask"
+
+    const val ALL_BANDS_MASK: Int = (1 shl EqualizerSpec.BAND_COUNT) - 1
+
+    fun isAllowedAction(action: String?): Boolean =
+        action == ACTION_GET_STATE || action == ACTION_UPDATE_STATE
+
+    fun encodeStatePayload(state: AudioProcessingState): String =
+        AudioProcessingCodec.encode(state)
+
+    fun decodeAndValidateStatePayload(encoded: String?): AudioProcessingState? =
+        AudioProcessingCodec.decode(encoded)
+
+    fun sanitizeSampleRateHz(raw: Int): Int =
+        if (raw > 0) raw else 0
+
+    fun sanitizeBypassedBandMask(raw: Int): Int =
+        raw and ALL_BANDS_MASK
+
+    fun validateAndDecodeSnapshot(
+        encodedState: String?,
+        isProcessorActive: Boolean,
+        sampleRateHz: Int,
+        bypassedBandMask: Int
+    ): AudioProcessingRuntimeSnapshot? {
+        val state = decodeAndValidateStatePayload(encodedState) ?: return null
+        val sanitizedSampleRate = if (isProcessorActive) sanitizeSampleRateHz(sampleRateHz) else 0
+        val sanitizedActive = isProcessorActive && sanitizedSampleRate > 0
+        val sanitizedMask = if (sanitizedActive) {
+            sanitizeBypassedBandMask(bypassedBandMask)
+        } else {
+            ALL_BANDS_MASK
+        }
+        return AudioProcessingRuntimeSnapshot(
+            state = state,
+            isProcessorActive = sanitizedActive,
+            sampleRateHz = sanitizedSampleRate,
+            bypassedBandMask = sanitizedMask
+        )
+    }
+}
+
+/**
+ * Coordinates the single [AuralisEqualizerAudioProcessor] instance, initial persisted state load,
+ * thread-safe non-blocking updates, and lifecycle release for one playback engine.
+ *
+ * Persistence ([AudioProcessingStore]) is only touched on the service/main thread and is never
+ * accessed from the audio processing thread.
+ */
+@OptIn(UnstableApi::class)
+internal class AudioProcessingCoordinator(
+    private val store: AudioProcessingStore,
+    private val processorFactory: () -> AuralisEqualizerAudioProcessor = { AuralisEqualizerAudioProcessor() }
+) {
+    private val lock = Any()
+    private var processorInstance: AuralisEqualizerAudioProcessor? = null
+    private var cachedProcessors: Array<AudioProcessor>? = null
+    private var initialized: Boolean = false
+    private var released: Boolean = false
+    private var currentState: AudioProcessingState = AudioProcessingState.DEFAULT
+
+    fun initializeAndPublishInitialState(): AudioProcessingState = synchronized(lock) {
+        check(!released) { "Cannot initialize a released AudioProcessingCoordinator." }
+        if (initialized) {
+            return currentState
+        }
+        val initial = AudioProcessingOperations.normalize(store.load())
+        currentState = initial
+        initialized = true
+        getOrCreateProcessorLocked().updateProcessingState(initial)
+        return initial
+    }
+
+    fun audioProcessors(): Array<AudioProcessor> = synchronized(lock) {
+        check(!released) { "Cannot access audio processors after release." }
+        val existing = cachedProcessors
+        if (existing != null) {
+            return existing.copyOf()
+        }
+        val processor = getOrCreateProcessorLocked()
+        val created = arrayOf<AudioProcessor>(processor)
+        cachedProcessors = created
+        return created.copyOf()
+    }
+
+    fun currentProcessor(): AuralisEqualizerAudioProcessor = synchronized(lock) {
+        check(!released) { "Cannot access processor after release." }
+        return getOrCreateProcessorLocked()
+    }
+
+    fun updateState(candidate: AudioProcessingState): Boolean = synchronized(lock) {
+        if (released) return false
+        val normalized = AudioProcessingOperations.normalize(candidate)
+        currentState = normalized
+        initialized = true
+        getOrCreateProcessorLocked().updateProcessingState(normalized)
+        store.save(normalized)
+        return true
+    }
+
+    fun currentAudioProcessingState(): AudioProcessingState = synchronized(lock) {
+        return currentState
+    }
+
+    fun runtimeSnapshot(): AudioProcessingRuntimeSnapshot = synchronized(lock) {
+        if (released) {
+            return AudioProcessingRuntimeSnapshot(
+                state = currentState,
+                isProcessorActive = false,
+                sampleRateHz = 0,
+                bypassedBandMask = AudioProcessingSessionContract.ALL_BANDS_MASK
+            )
+        }
+        val processor = processorInstance
+        val rawActive = processor?.isFormatSupportedAndActive ?: false
+        val rawSampleRate = processor?.currentSampleRateHz ?: 0
+        val sampleRate = if (rawActive) {
+            AudioProcessingSessionContract.sanitizeSampleRateHz(rawSampleRate)
+        } else {
+            0
+        }
+        val active = rawActive && sampleRate > 0
+        val bypassedMask = if (active && processor != null) {
+            AudioProcessingSessionContract.sanitizeBypassedBandMask(processor.currentBypassedBandMask)
+        } else {
+            AudioProcessingSessionContract.ALL_BANDS_MASK
+        }
+        return AudioProcessingRuntimeSnapshot(
+            state = currentState,
+            isProcessorActive = active,
+            sampleRateHz = sampleRate,
+            bypassedBandMask = bypassedMask
+        )
+    }
+
+    /**
+     * Releases the processor binding and clears delay lines.
+     * Must be invoked only after the owning [ExoPlayer] has been released.
+     */
+    fun release() = synchronized(lock) {
+        if (released) return
+        released = true
+        processorInstance?.reset()
+        processorInstance = null
+        cachedProcessors = null
+    }
+
+    private fun getOrCreateProcessorLocked(): AuralisEqualizerAudioProcessor {
+        return processorInstance ?: processorFactory().also { created ->
+            processorInstance = created
+        }
+    }
+}
+
+internal fun AudioProcessingRuntimeSnapshot.toSessionBundle(): Bundle = Bundle().apply {
+    putString(
+        AudioProcessingSessionContract.KEY_ENCODED_STATE,
+        AudioProcessingSessionContract.encodeStatePayload(state)
+    )
+    putBoolean(AudioProcessingSessionContract.KEY_PROCESSOR_ACTIVE, isProcessorActive)
+    putInt(AudioProcessingSessionContract.KEY_SAMPLE_RATE_HZ, sampleRateHz)
+    putInt(AudioProcessingSessionContract.KEY_BYPASSED_BAND_MASK, bypassedBandMask)
+}
+
+internal fun Bundle?.toAudioProcessingRuntimeSnapshot(): AudioProcessingRuntimeSnapshot? {
+    if (this == null) return null
+    val encoded = getString(AudioProcessingSessionContract.KEY_ENCODED_STATE)
+    val active = getBoolean(AudioProcessingSessionContract.KEY_PROCESSOR_ACTIVE, false)
+    val sampleRateHz = getInt(AudioProcessingSessionContract.KEY_SAMPLE_RATE_HZ, 0)
+    val bypassedMask = getInt(
+        AudioProcessingSessionContract.KEY_BYPASSED_BAND_MASK,
+        AudioProcessingSessionContract.ALL_BANDS_MASK
+    )
+    return AudioProcessingSessionContract.validateAndDecodeSnapshot(
+        encodedState = encoded,
+        isProcessorActive = active,
+        sampleRateHz = sampleRateHz,
+        bypassedBandMask = bypassedMask
+    )
 }
