@@ -125,6 +125,89 @@ fun LibraryScreen(
     var playlistToDelete by remember { mutableStateOf<UserPlaylist?>(null) }
     var trackToAdd by remember { mutableStateOf<AudioTrack?>(null) }
 
+    val contentState = libraryState as? LibraryUiState.Content
+    val resolvedSelectedPlaylist = remember(
+        selectedCategory,
+        selectedPlaylist,
+        libraryTracks
+    ) {
+        if (selectedCategory == LibraryCategory.Playlists && selectedPlaylist != null) {
+            PlaylistOperations.resolve(selectedPlaylist, libraryTracks)
+        } else {
+            null
+        }
+    }
+    val filteredPlaylists = remember(
+        selectedCategory,
+        selectedPlaylist,
+        playlists,
+        playlistSearchQuery
+    ) {
+        if (selectedCategory == LibraryCategory.Playlists && selectedPlaylist == null) {
+            PlaylistOperations.filterPlaylists(playlists, playlistSearchQuery)
+        } else {
+            emptyList()
+        }
+    }
+    val resolvedPlaylistsById = remember(
+        selectedCategory,
+        selectedPlaylist,
+        playlists,
+        libraryTracks,
+        hasLoadedLibrary
+    ) {
+        if (selectedCategory == LibraryCategory.Playlists && selectedPlaylist == null && hasLoadedLibrary) {
+            playlists.associate { playlist ->
+                playlist.id to PlaylistOperations.resolve(playlist, libraryTracks)
+            }
+        } else {
+            emptyMap()
+        }
+    }
+    val filteredTracks = remember(
+        contentState?.tracks,
+        selectedCategory,
+        inDrillDown,
+        searchQuery,
+        sortOption
+    ) {
+        val tracks = contentState?.tracks
+        if (tracks != null && selectedCategory == LibraryCategory.Songs && !inDrillDown) {
+            LibraryQuery.sortTracks(
+                LibraryQuery.filterTracks(tracks, searchQuery),
+                sortOption
+            )
+        } else {
+            emptyList()
+        }
+    }
+    val filteredAlbums = remember(
+        contentState?.albums,
+        selectedCategory,
+        inDrillDown,
+        searchQuery
+    ) {
+        val albums = contentState?.albums
+        if (albums != null && selectedCategory == LibraryCategory.Albums && !inDrillDown) {
+            LibraryQuery.filterAlbums(albums, searchQuery)
+        } else {
+            emptyList()
+        }
+    }
+    val filteredArtists = remember(
+        contentState?.artists,
+        selectedCategory,
+        inDrillDown,
+        searchQuery
+    ) {
+        val artists = contentState?.artists
+        if (artists != null && selectedCategory == LibraryCategory.Artists && !inDrillDown) {
+            LibraryQuery.filterArtists(artists, searchQuery)
+        } else {
+            emptyList()
+        }
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
@@ -191,9 +274,8 @@ fun LibraryScreen(
 
         when {
             selectedCategory == LibraryCategory.Playlists && selectedPlaylist != null -> {
-                val resolved = remember(selectedPlaylist, libraryTracks) {
-                    PlaylistOperations.resolve(selectedPlaylist, libraryTracks)
-                }
+                val resolved = resolvedSelectedPlaylist
+                    ?: PlaylistOperations.resolve(selectedPlaylist, libraryTracks)
                 val playlistArtwork = resolved.availableTracks.firstNotNullOfOrNull { it.artworkUri }
                 val totalSaved = selectedPlaylist.trackIds.size
                 val subtitle = buildString {
@@ -340,18 +422,6 @@ fun LibraryScreen(
             }
 
             selectedCategory == LibraryCategory.Playlists -> {
-                val filteredPlaylists = remember(playlists, playlistSearchQuery) {
-                    PlaylistOperations.filterPlaylists(playlists, playlistSearchQuery)
-                }
-                val resolvedPlaylistsById = remember(playlists, libraryTracks, hasLoadedLibrary) {
-                    if (!hasLoadedLibrary) {
-                        emptyMap()
-                    } else {
-                        playlists.associate { playlist ->
-                            playlist.id to PlaylistOperations.resolve(playlist, libraryTracks)
-                        }
-                    }
-                }
                 val hasActiveSearch = playlistSearchQuery.isNotBlank()
 
                 if (playlists.isNotEmpty()) {
@@ -627,18 +697,6 @@ fun LibraryScreen(
                     }
 
                     else -> {
-                        val filteredTracks = remember(libraryState.tracks, searchQuery, sortOption) {
-                            LibraryQuery.sortTracks(
-                                LibraryQuery.filterTracks(libraryState.tracks, searchQuery),
-                                sortOption
-                            )
-                        }
-                        val filteredAlbums = remember(libraryState.albums, searchQuery) {
-                            LibraryQuery.filterAlbums(libraryState.albums, searchQuery)
-                        }
-                        val filteredArtists = remember(libraryState.artists, searchQuery) {
-                            LibraryQuery.filterArtists(libraryState.artists, searchQuery)
-                        }
                         val hasActiveSearch = searchQuery.isNotBlank()
 
                         if (selectedCategory == LibraryCategory.Songs && libraryState.tracks.isNotEmpty()) {
