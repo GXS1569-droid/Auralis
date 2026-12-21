@@ -773,11 +773,14 @@ class AuralisPlaybackClient(context: Context) {
                         artist = meta.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown artist",
                         album = meta.albumTitle?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown album",
                         artworkUri = meta.artworkUri?.toString(),
-                        durationMs = if (i == currentIndex && player.duration > 0L) {
-                            player.duration
-                        } else {
-                            0L
-                        }
+                        durationMs = meta.extras
+                            ?.getLong(MEDIA_METADATA_DURATION_MS_KEY)
+                            ?.takeIf { it > 0L }
+                            ?.let { metadataDuration ->
+                                if (i == currentIndex) player.duration.takeIf { it > 0L } ?: metadataDuration
+                                else metadataDuration
+                            }
+                            ?: if (i == currentIndex) player.duration.takeIf { it > 0L } ?: 0L else 0L
                     )
                 )
             }
@@ -788,7 +791,8 @@ class AuralisPlaybackClient(context: Context) {
             Player.STATE_ENDED -> PlaybackStatus.Ended
             else -> PlaybackStatus.Idle
         }
-        val durationMs = player.duration.takeIf { it > 0L } ?: 0L
+        val metadataDurationMs = queue.getOrNull(currentIndex)?.durationMs ?: 0L
+        val durationMs = player.duration.takeIf { it > 0L } ?: metadataDurationMs
         val positionMs = player.currentPosition.coerceAtLeast(0L)
         val playerError = player.playerError
         val hasPlayerError = playerError != null
@@ -963,6 +967,9 @@ class AuralisPlaybackClient(context: Context) {
             .setArtist(track.artist)
             .setAlbumTitle(track.album)
             .setArtworkUri(track.artworkUri?.let(Uri::parse))
+            .setExtras(Bundle().apply {
+                putLong(MEDIA_METADATA_DURATION_MS_KEY, track.durationMs.coerceAtLeast(0L))
+            })
             .build()
 
         return MediaItem.Builder()
@@ -974,6 +981,7 @@ class AuralisPlaybackClient(context: Context) {
     }
 
     companion object {
+        private const val MEDIA_METADATA_DURATION_MS_KEY = "com.auralis.music.metadata.DURATION_MS"
         private const val PROGRESS_POLL_INTERVAL_MS = 500L
         private const val DUPLICATE_TAP_WINDOW_MS = 350L
     }
