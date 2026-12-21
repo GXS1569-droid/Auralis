@@ -649,29 +649,29 @@ class EqualizerDspEngine(
 
     private fun recomputeChangedCoefficients(forceAll: Boolean) {
         val sampleRate = configuredSampleRateHz.toDouble()
+        val coefficientSmoothingFrames =
+            (configuredSampleRateHz * COEFFICIENT_SMOOTHING_SECONDS).toInt().coerceAtLeast(1)
         for (band in 0 until EqualizerSpec.BAND_COUNT) {
             val isBypassed = (currentBypassedBandMask and (1 shl band)) != 0
             val gainDb = currentBandsDb[band]
             if (!forceAll && gainDb == appliedBandsDb[band]) continue
 
             val filter = filters[band]
-            if (isBypassed || abs(gainDb) < RbjPeakingBiquad.UNITY_GAIN_EPSILON_DB) {
+            if (isBypassed) {
                 filter.setUnity()
-                filter.reset()
-                appliedBandsDb[band] = gainDb
+            } else if (abs(gainDb) < RbjPeakingBiquad.UNITY_GAIN_EPSILON_DB) {
+                filter.setUnity(smoothingFrames = coefficientSmoothingFrames)
             } else {
                 val applied = filter.setPeaking(
                     sampleRateHz = sampleRate,
                     centerFrequencyHz = bandFrequenciesHz[band],
                     qFactor = bandQFactors[band],
-                    gainDb = gainDb
+                    gainDb = gainDb,
+                    smoothingFrames = coefficientSmoothingFrames
                 )
-                if (!applied) {
-                    filter.setUnity()
-                    filter.reset()
-                }
-                appliedBandsDb[band] = gainDb
+                if (!applied) filter.setUnity(smoothingFrames = coefficientSmoothingFrames)
             }
+            appliedBandsDb[band] = gainDb
         }
     }
 
@@ -719,6 +719,7 @@ class EqualizerDspEngine(
         const val MAX_SUPPORTED_CHANNELS: Int = 2
         const val DEFAULT_CONTROL_BLOCK_FRAMES: Int = 32
         const val DEFAULT_SMOOTHING_TAU_SECONDS: Double = 0.010
+        private const val COEFFICIENT_SMOOTHING_SECONDS: Double = 0.010
 
         const val GAIN_SNAP_EPSILON_DB: Double = 0.005
         const val WET_MIX_SNAP_EPSILON: Double = 0.0005

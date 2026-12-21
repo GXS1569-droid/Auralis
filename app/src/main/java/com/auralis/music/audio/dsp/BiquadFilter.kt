@@ -228,6 +228,17 @@ class BiquadFilter(
     private var b2: Double = 0.0
     private var a1: Double = 0.0
     private var a2: Double = 0.0
+    private var targetB0: Double = 1.0
+    private var targetB1: Double = 0.0
+    private var targetB2: Double = 0.0
+    private var targetA1: Double = 0.0
+    private var targetA2: Double = 0.0
+    private var stepB0: Double = 0.0
+    private var stepB1: Double = 0.0
+    private var stepB2: Double = 0.0
+    private var stepA1: Double = 0.0
+    private var stepA2: Double = 0.0
+    private var coefficientRampRemaining: Int = 0
     private var unity: Boolean = true
 
     /**
@@ -253,12 +264,7 @@ class BiquadFilter(
      */
     fun setCoefficients(coefficients: BiquadCoefficients): Boolean {
         if (!coefficients.isFiniteAndStable) return false
-        b0 = coefficients.b0
-        b1 = coefficients.b1
-        b2 = coefficients.b2
-        a1 = coefficients.a1
-        a2 = coefficients.a2
-        unity = coefficients.isUnity
+        setCoefficientsImmediately(coefficients.b0, coefficients.b1, coefficients.b2, coefficients.a1, coefficients.a2)
         return true
     }
 
@@ -276,14 +282,15 @@ class BiquadFilter(
         sampleRateHz: Double,
         centerFrequencyHz: Double,
         qFactor: Double,
-        gainDb: Double
+        gainDb: Double,
+        smoothingFrames: Int = 0
     ): Boolean {
         if (!RbjPeakingBiquad.validateParameters(sampleRateHz, centerFrequencyHz, qFactor, gainDb)) {
             return false
         }
 
         if (abs(gainDb) < RbjPeakingBiquad.UNITY_GAIN_EPSILON_DB) {
-            setUnity()
+            setUnity(smoothingFrames)
             return true
         }
 
@@ -310,25 +317,60 @@ class BiquadFilter(
             return false
         }
 
-        b0 = nextB0
-        b1 = nextB1
-        b2 = nextB2
-        a1 = nextA1
-        a2 = nextA2
-        unity = false
+        setTargetCoefficients(nextB0, nextB1, nextB2, nextA1, nextA2, smoothingFrames)
         return true
     }
 
     /**
      * Configures the filter as an exact unity pass-through (`H(z) = 1`).
      */
-    fun setUnity() {
-        b0 = 1.0
-        b1 = 0.0
-        b2 = 0.0
-        a1 = 0.0
-        a2 = 0.0
-        unity = true
+    fun setUnity(smoothingFrames: Int = 0) {
+        setTargetCoefficients(1.0, 0.0, 0.0, 0.0, 0.0, smoothingFrames)
+    }
+
+    private fun setCoefficientsImmediately(nextB0: Double, nextB1: Double, nextB2: Double, nextA1: Double, nextA2: Double) {
+        b0 = nextB0
+        b1 = nextB1
+        b2 = nextB2
+        a1 = nextA1
+        a2 = nextA2
+        targetB0 = nextB0
+        targetB1 = nextB1
+        targetB2 = nextB2
+        targetA1 = nextA1
+        targetA2 = nextA2
+        stepB0 = 0.0
+        stepB1 = 0.0
+        stepB2 = 0.0
+        stepA1 = 0.0
+        stepA2 = 0.0
+        coefficientRampRemaining = 0
+        unity = nextB0 == 1.0 && nextB1 == 0.0 && nextB2 == 0.0 && nextA1 == 0.0 && nextA2 == 0.0
+    }
+
+    private fun setTargetCoefficients(nextB0: Double, nextB1: Double, nextB2: Double, nextA1: Double, nextA2: Double, smoothingFrames: Int) {
+        if (!RbjPeakingBiquad.isFiniteAndStable(nextB0, nextB1, nextB2, nextA1, nextA2)) return
+        val frames = smoothingFrames.coerceAtLeast(0)
+        if (frames == 0) {
+            setCoefficientsImmediately(nextB0, nextB1, nextB2, nextA1, nextA2)
+            return
+        }
+        targetB0 = nextB0
+        targetB1 = nextB1
+        targetB2 = nextB2
+        targetA1 = nextA1
+        targetA2 = nextA2
+        coefficientRampRemaining = frames
+        stepB0 = (targetB0 - b0) / frames
+        stepB1 = (targetB1 - b1) / frames
+        stepB2 = (targetB2 - b2) / frames
+        stepA1 = (targetA1 - a1) / frames
+        stepA2 = (targetA2 - a2) / frames
+        unity = false
+        if (b0 == targetB0 && b1 == targetB1 && b2 == targetB2 && a1 == targetA1 && a2 == targetA2) {
+            coefficientRampRemaining = 0
+            unity = nextB0 == 1.0 && nextB1 == 0.0 && nextB2 == 0.0 && nextA1 == 0.0 && nextA2 == 0.0
+        }
     }
 
     /**
@@ -343,6 +385,7 @@ class BiquadFilter(
             return if (sample.isFinite()) sample else 0.0
         }
         val x = if (sample.isFinite()) sample else 0.0
+        if (channel == 0) advanceCoefficientRamp()
         if (unity) return x
 
         val s1 = z1[channel]
@@ -363,6 +406,30 @@ class BiquadFilter(
         z1[channel] = nextZ1
         z2[channel] = nextZ2
         return y
+    }
+
+    private fun advanceCoefficientRamp() {
+        if (coefficientRampRemaining <= 0) return
+        b0 += stepB0
+        b1 += stepB1
+        b2 += stepB2
+        a1 += stepA1
+        a2 += stepA2
+        coefficientRampRemaining--
+        if (coefficientRampRemaining == 0) {
+            b0 = targetB0
+            b1 = targetB1
+            b2 = targetB2
+            a1 = targetA1
+            a2 = targetA2
+            unity = b0 == 1.0 && b1 == 0.0 && b2 == 0.0 && a1 == 0.0 && a2 == 0.0
+            if (unity) {
+                for (stateChannel in 0 until capacity) {
+                    z1[stateChannel] = 0.0
+                    z2[stateChannel] = 0.0
+                }
+            }
+        }
     }
 
     /**

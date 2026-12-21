@@ -46,6 +46,37 @@ class EqualizerDspEngineTest {
     }
 
     @Test
+    fun biquad_smoothlyInterpolatesStableCoefficientsToPeakingAndUnity() {
+        val filter = BiquadFilter(maxChannels = 1)
+        val target = RbjPeakingBiquad.computeCoefficients(48_000.0, 1000.0, 1.41, 9.0)!!
+        assertTrue(filter.setPeaking(48_000.0, 1000.0, 1.41, 9.0, smoothingFrames = 128))
+        assertEquals(BiquadCoefficients.IDENTITY, filter.currentCoefficients())
+
+        repeat(64) {
+            filter.processSample(0, 0.1)
+            assertTrue("Interpolated coefficients must remain stable", filter.currentCoefficients().isFiniteAndStable)
+        }
+        val halfway = filter.currentCoefficients()
+        assertTrue("Coefficient ramp must make gradual progress", halfway != BiquadCoefficients.IDENTITY)
+        assertTrue("Coefficient ramp must not jump straight to its target", halfway != target)
+
+        repeat(64) {
+            filter.processSample(0, 0.1)
+            assertTrue(filter.currentCoefficients().isFiniteAndStable)
+        }
+        assertEquals(target, filter.currentCoefficients())
+
+        filter.setUnity(smoothingFrames = 128)
+        repeat(128) {
+            val output = filter.processSample(0, 0.1)
+            assertTrue(output.isFinite())
+            assertTrue("Unity transition must remain stable", filter.currentCoefficients().isFiniteAndStable)
+        }
+        assertTrue(filter.isUnity)
+        assertEquals(BiquadCoefficients.IDENTITY, filter.currentCoefficients())
+    }
+
+    @Test
     fun biquad_computesValidPeakingCoefficientsAndRejectsInvalidConfigurations() {
         val valid = RbjPeakingBiquad.computeCoefficients(
             sampleRateHz = 48_000.0,
