@@ -764,12 +764,14 @@ internal class AudioProcessingCoordinator(
      * Releases the processor binding and clears delay lines.
      * Must be invoked only after the owning [ExoPlayer] has been released.
      */
-    fun release() = synchronized(lock) {
-        if (released) return
-        released = true
-        processorInstance?.reset()
-        processorInstance = null
-        cachedProcessors = null
+    fun release() {
+        synchronized(lock) {
+            if (released) return@synchronized
+            released = true
+            processorInstance?.reset()
+            processorInstance = null
+            cachedProcessors = null
+        }
     }
 
     private fun getOrCreateProcessorLocked(): AuralisEqualizerAudioProcessor {
