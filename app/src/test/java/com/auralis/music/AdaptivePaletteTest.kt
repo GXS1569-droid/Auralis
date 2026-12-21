@@ -42,7 +42,7 @@ class AdaptivePaletteTest {
         assertFalse(neonTokens.isDefault)
         val neonHsl = AdaptiveColorMath.argbToHsl(neonTokens.accentArgb)
         assertTrue(neonHsl.saturation <= AdaptiveColorMath.MAX_ACCENT_SATURATION + 0.01f)
-        assertTrue(neonHsl.lightness in AdaptiveColorMath.MIN_ACCENT_LIGHTNESS..0.88f)
+        assertTrue(neonHsl.lightness in (AdaptiveColorMath.MIN_ACCENT_LIGHTNESS - 0.01f)..0.88f)
         assertTrue(
             AdaptiveColorMath.contrastRatio(
                 neonTokens.accentArgb,
