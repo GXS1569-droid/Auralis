@@ -1516,6 +1516,12 @@ class AuralisPlaybackClient(context: Context) {
                     }
                     val extras = result.extras
                     val queueSize = extras.getInt(PlaybackDiagnosticsSessionContract.KEY_QUEUE_SIZE, 0)
+                    // The service owns the authoritative queue. Keep the diagnostics header in
+                    // sync with that value instead of leaving it at the client-side default.
+                    diagnosticsRecorder.syncState(
+                        queueSize = queueSize,
+                        availableCommandsSummary = summarizeAvailableCommands(activeController)
+                    )
                     val errorText = extras.getString(PlaybackDiagnosticsSessionContract.KEY_ERROR)
                     val serviceTraceEntries = ServiceCommandTraceCodec.decode(
                         extras.getString(PlaybackDiagnosticsSessionContract.KEY_SERVICE_TRACE)
@@ -1706,6 +1712,9 @@ class AuralisPlaybackClient(context: Context) {
         append(" Shuf=").append(player.isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE))
         append(" Rep=").append(player.isCommandAvailable(Player.COMMAND_SET_REPEAT_MODE))
         append(" Prep=").append(player.isCommandAvailable(Player.COMMAND_PREPARE))
+        append(" Timeline=").append(player.isCommandAvailable(Player.COMMAND_GET_TIMELINE))
+        append(" CurrentItem=").append(player.isCommandAvailable(Player.COMMAND_GET_CURRENT_MEDIA_ITEM))
+        append(" Metadata=").append(player.isCommandAvailable(Player.COMMAND_GET_METADATA))
     }
 
     private fun recordDiagnostic(
