@@ -357,7 +357,13 @@ class AuralisPlaybackService : MediaSessionService() {
                 )
                 return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                     .setAvailableSessionCommands(availableSessionCommands)
-                    .setAvailablePlayerCommands(defaultResult.availablePlayerCommands)
+                    .setAvailablePlayerCommands(
+                        defaultResult.availablePlayerCommands.buildUpon()
+                            .add(Player.COMMAND_CHANGE_MEDIA_ITEMS)
+                            .add(Player.COMMAND_PREPARE)
+                            .add(Player.COMMAND_PLAY_PAUSE)
+                            .build()
+                    )
                     .setSessionExtras(snapshot.toSessionBundle())
                     .build()
             }
