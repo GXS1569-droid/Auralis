@@ -50,6 +50,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -636,7 +638,29 @@ private fun PlaybackDiagnosticsSection(
     diagnostics: PlaybackDiagnosticsSnapshot
 ) {
     val palette = AuralisPalette.current
+    val clipboardManager = LocalClipboardManager.current
     var expanded by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf(false) }
+
+    val diagnosticsText = remember(diagnostics) {
+        buildString {
+            appendLine("Playback Diagnostics")
+            appendLine("Service: ${if (diagnostics.serviceConnected) "Connected" else "Disconnected"}")
+            appendLine("Track ID: ${diagnostics.selectedTrackId ?: "None"}")
+            appendLine("Media URI: ${diagnostics.mediaUri ?: "None"}")
+            appendLine("MIME Type: ${diagnostics.mimeType ?: "None"}")
+            appendLine("Playback State: ${diagnostics.playbackState}")
+            appendLine("playWhenReady: ${diagnostics.playWhenReady}")
+            appendLine("isPlaying: ${diagnostics.isPlaying}")
+            appendLine("Suppression: ${diagnostics.suppressionReason}")
+            appendLine("Last Transition: ${diagnostics.lastSuccessfulTransition ?: "None"}")
+            appendLine("Last Error: ${diagnostics.lastError?.toDisplayString() ?: "None"}")
+            if (diagnostics.recentEvents.isNotEmpty()) {
+                appendLine("Recent Events")
+                diagnostics.recentEvents.takeLast(8).reversed().forEach { appendLine(it.toLogLine()) }
+            }
+        }.trim()
+    }
 
     AuralisGlassPanel(
         modifier = Modifier.fillMaxWidth(),
@@ -715,11 +739,29 @@ private fun PlaybackDiagnosticsSection(
                 Spacer(modifier = Modifier.height(8.dp))
                 HorizontalDivider(thickness = 1.dp, color = AuralisColors.GlassBorderSubtle)
                 Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Recent Events",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = AuralisColors.TextMuted
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Recent Events",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = AuralisColors.TextMuted
+                    )
+                    Text(
+                        text = if (copied) "Copied" else "Copy",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = palette.accent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(role = Role.Button) {
+                                clipboardManager.setText(AnnotatedString(diagnosticsText))
+                                copied = true
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
                 Spacer(modifier = Modifier.height(4.dp))
                 diagnostics.recentEvents.takeLast(8).reversed().forEach { event ->
                     Text(
