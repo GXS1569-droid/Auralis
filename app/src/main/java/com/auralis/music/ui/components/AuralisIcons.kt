@@ -286,4 +286,33 @@ object AuralisIcons {
             lineTo(20.5f, 11.5f)
         }
     }
+
+    val Search: ImageVector by lazy {
+        strokeIcon("AuralisSearch") {
+            moveTo(10.5f, 4.5f)
+            arcTo(6f, 6f, 0f, true, true, 10.49f, 4.5f)
+            close()
+            moveTo(15f, 15f)
+            lineTo(20f, 20f)
+        }
+    }
+
+    val Close: ImageVector by lazy {
+        strokeIcon("AuralisClose") {
+            moveTo(6.5f, 6.5f)
+            lineTo(17.5f, 17.5f)
+            moveTo(17.5f, 6.5f)
+            lineTo(6.5f, 17.5f)
+        }
+    }
+
+    val ArrowBack: ImageVector by lazy {
+        strokeIcon("AuralisArrowBack") {
+            moveTo(19f, 12f)
+            horizontalLineTo(5.5f)
+            moveTo(11f, 6.5f)
+            lineTo(5.5f, 12f)
+            lineTo(11f, 17.5f)
+        }
+    }
 }

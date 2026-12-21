@@ -3,10 +3,21 @@ package com.auralis.music.ui
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
@@ -30,14 +41,19 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.auralis.music.data.library.AudioPermission
 import com.auralis.music.data.library.AudioPermissionNames
+import com.auralis.music.data.library.LibrarySortOption
+import com.auralis.music.data.library.LibraryUiState
 import com.auralis.music.data.library.MediaStoreAudioRepository
 import com.auralis.music.data.library.MusicLibraryController
 import com.auralis.music.playback.AuralisPlaybackClient
 import com.auralis.music.ui.components.AuralisBackdrop
 import com.auralis.music.ui.components.AuralisBottomBar
+import com.auralis.music.ui.components.AuralisMiniPlayer
+import com.auralis.music.ui.components.AuralisNavigationRail
 import com.auralis.music.ui.navigation.AuralisBackStack
 import com.auralis.music.ui.navigation.AuralisDestination
 import com.auralis.music.ui.navigation.AuralisEqualizerSpec
+import com.auralis.music.ui.navigation.AuralisNavigationLayout
 import com.auralis.music.ui.navigation.LibraryCategory
 import com.auralis.music.ui.screens.AudioLabScreen
 import com.auralis.music.ui.screens.EqualizerScreen
@@ -45,6 +61,8 @@ import com.auralis.music.ui.screens.HomeScreen
 import com.auralis.music.ui.screens.LibraryScreen
 import com.auralis.music.ui.screens.PlayerScreen
 import com.auralis.music.ui.screens.SettingsScreen
+import com.auralis.music.ui.theme.AuralisTheme
+import com.auralis.music.ui.theme.rememberAdaptivePalette
 
 private val BackStackSaver = listSaver<List<AuralisDestination>, String>(
     save = { stack -> stack.map(AuralisDestination::route) },
@@ -119,101 +137,197 @@ fun AuralisApp() {
     var selectedEqPreset by rememberSaveable {
         mutableStateOf(AuralisEqualizerSpec.presets.first())
     }
+    var librarySearchQuery by rememberSaveable { mutableStateOf("") }
+    var librarySortName by rememberSaveable { mutableStateOf(LibrarySortOption.Title.name) }
+    var selectedAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedArtistName by rememberSaveable { mutableStateOf<String?>(null) }
 
     val currentDestination = AuralisBackStack.current(backStack)
     val selectedLibraryCategory = LibraryCategory.entries
         .firstOrNull { it.name == selectedLibraryCategoryName }
         ?: LibraryCategory.Songs
+    val selectedSortOption = LibrarySortOption.fromName(librarySortName)
     val libraryState by libraryController.uiState
     val playbackState by playbackClient.uiState
+    val adaptiveTokens = rememberAdaptivePalette(playbackState.currentTrack?.artworkUri)
+
+    val selectedAlbum = (libraryState as? LibraryUiState.Content)
+        ?.albums
+        ?.firstOrNull { "${it.albumId}_${it.title}_${it.artist}" == selectedAlbumKey }
+    val inLibraryDrillDown = currentDestination == AuralisDestination.Library &&
+        (selectedAlbum != null || selectedArtistName != null)
 
     fun navigateTo(destination: AuralisDestination) {
         backStack = AuralisBackStack.navigateTo(backStack, destination)
     }
 
-    BackHandler(enabled = AuralisBackStack.canPop(backStack)) {
-        backStack = AuralisBackStack.popBack(backStack)
+    BackHandler(enabled = inLibraryDrillDown || AuralisBackStack.canPop(backStack)) {
+        if (inLibraryDrillDown) {
+            selectedAlbumKey = null
+            selectedArtistName = null
+        } else {
+            backStack = AuralisBackStack.popBack(backStack)
+        }
     }
 
-    AuralisBackdrop {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = Color.Transparent,
-            bottomBar = {
-                AuralisBottomBar(
-                    current = currentDestination,
-                    onSelect = ::navigateTo
-                )
-            }
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .padding(bottom = innerPadding.calculateBottomPadding()),
-                contentAlignment = Alignment.TopCenter
-            ) {
-                Crossfade(
-                    targetState = currentDestination,
-                    animationSpec = tween(durationMillis = 180),
-                    label = "auralis_destination_crossfade",
-                    modifier = Modifier.widthIn(max = 760.dp)
-                ) { destination ->
-                    when (destination) {
-                        AuralisDestination.Home -> HomeScreen(
-                            onOpenLibraryCategory = { category ->
-                                selectedLibraryCategoryName = category.name
-                                navigateTo(AuralisDestination.Library)
-                            },
-                            onNavigate = ::navigateTo
+    val showMiniPlayer = AuralisNavigationLayout.shouldShowMiniPlayer(
+        currentDestination = currentDestination,
+        hasActiveTrack = playbackState.currentTrack != null
+    )
+
+    AuralisTheme(adaptiveTokens = adaptiveTokens) {
+        AuralisBackdrop {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val widthDp = maxWidth.value.toInt()
+                val useRail = AuralisNavigationLayout.useNavigationRail(widthDp)
+                val miniPlayerHorizontalPadding = if (AuralisNavigationLayout.isVeryCompact(widthDp)) 8.dp else 14.dp
+
+                val screenContent: @Composable (Modifier) -> Unit = { contentModifier ->
+                    Box(
+                        modifier = contentModifier,
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        Crossfade(
+                            targetState = currentDestination,
+                            animationSpec = tween(durationMillis = 180),
+                            label = "auralis_destination_crossfade",
+                            modifier = Modifier.widthIn(max = if (useRail) 920.dp else 760.dp)
+                        ) { destination ->
+                            when (destination) {
+                                AuralisDestination.Home -> HomeScreen(
+                                    onOpenLibraryCategory = { category ->
+                                        selectedAlbumKey = null
+                                        selectedArtistName = null
+                                        selectedLibraryCategoryName = category.name
+                                        navigateTo(AuralisDestination.Library)
+                                    },
+                                    onNavigate = ::navigateTo
+                                )
+                                AuralisDestination.Library -> LibraryScreen(
+                                    selectedCategory = selectedLibraryCategory,
+                                    onSelectCategory = { category ->
+                                        selectedLibraryCategoryName = category.name
+                                    },
+                                    libraryState = libraryState,
+                                    searchQuery = librarySearchQuery,
+                                    onSearchQueryChange = { librarySearchQuery = it },
+                                    sortOption = selectedSortOption,
+                                    onSelectSortOption = { librarySortName = it.name },
+                                    selectedAlbum = selectedAlbum,
+                                    onSelectAlbum = { album ->
+                                        selectedAlbumKey = album?.let { "${it.albumId}_${it.title}_${it.artist}" }
+                                    },
+                                    selectedArtistName = selectedArtistName,
+                                    onSelectArtist = { artist -> selectedArtistName = artist },
+                                    currentTrackId = playbackState.currentTrack?.id,
+                                    isPlaying = playbackState.isPlaying,
+                                    onTrackClick = { queueTracks, track ->
+                                        if (!notificationPromptAttempted &&
+                                            AudioPermission.shouldRequestNotificationPermission(context.applicationContext)
+                                        ) {
+                                            notificationPromptAttempted = true
+                                            notificationPermissionLauncher.launch(AudioPermissionNames.POST_NOTIFICATIONS)
+                                        }
+                                        playbackClient.playTracks(queueTracks, track.id)
+                                        navigateTo(AuralisDestination.Player)
+                                    },
+                                    onRequestPermission = {
+                                        permissionLauncher.launch(AudioPermission.requiredPermission())
+                                    },
+                                    onOpenAppSettings = {
+                                        AudioPermission.openAppSettings(context)
+                                    },
+                                    onRefresh = {
+                                        libraryController.refresh(
+                                            isPermissionGranted = AudioPermission.isGranted(context.applicationContext)
+                                        )
+                                    }
+                                )
+                                AuralisDestination.Player -> PlayerScreen(
+                                    playbackState = playbackState,
+                                    onTogglePlayPause = playbackClient::togglePlayPause,
+                                    onSkipPrevious = playbackClient::skipToPrevious,
+                                    onSkipNext = playbackClient::skipToNext,
+                                    onSeekTo = playbackClient::seekTo,
+                                    onToggleShuffle = playbackClient::toggleShuffle,
+                                    onCycleRepeat = playbackClient::cycleRepeatMode,
+                                    onSelectQueueIndex = playbackClient::skipToQueueIndex,
+                                    onDismissError = playbackClient::clearError,
+                                    onOpenLibrary = { navigateTo(AuralisDestination.Library) }
+                                )
+                                AuralisDestination.Equalizer -> EqualizerScreen(
+                                    selectedPreset = selectedEqPreset,
+                                    onSelectPreset = { preset -> selectedEqPreset = preset }
+                                )
+                                AuralisDestination.AudioLab -> AudioLabScreen()
+                                AuralisDestination.Settings -> SettingsScreen()
+                            }
+                        }
+                    }
+                }
+
+                val miniPlayerHost: @Composable (Modifier) -> Unit = { hostModifier ->
+                    AnimatedVisibility(
+                        visible = showMiniPlayer,
+                        enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 },
+                        exit = fadeOut(tween(140)) + slideOutVertically(tween(180)) { it / 2 },
+                        modifier = hostModifier
+                    ) {
+                        AuralisMiniPlayer(
+                            playbackState = playbackState,
+                            onOpenPlayer = { navigateTo(AuralisDestination.Player) },
+                            onTogglePlayPause = playbackClient::togglePlayPause,
+                            onSkipNext = playbackClient::skipToNext,
+                            modifier = Modifier.padding(
+                                horizontal = miniPlayerHorizontalPadding,
+                                vertical = 8.dp
+                            )
                         )
-                        AuralisDestination.Library -> LibraryScreen(
-                            selectedCategory = selectedLibraryCategory,
-                            onSelectCategory = { category ->
-                                selectedLibraryCategoryName = category.name
-                            },
-                            libraryState = libraryState,
-                            currentTrackId = playbackState.currentTrack?.id,
-                            onTrackClick = { queueTracks, track ->
-                                if (!notificationPromptAttempted &&
-                                    AudioPermission.shouldRequestNotificationPermission(context.applicationContext)
-                                ) {
-                                    notificationPromptAttempted = true
-                                    notificationPermissionLauncher.launch(AudioPermissionNames.POST_NOTIFICATIONS)
-                                }
-                                playbackClient.playTracks(queueTracks, track.id)
-                                navigateTo(AuralisDestination.Player)
-                            },
-                            onRequestPermission = {
-                                permissionLauncher.launch(AudioPermission.requiredPermission())
-                            },
-                            onOpenAppSettings = {
-                                AudioPermission.openAppSettings(context)
-                            },
-                            onRefresh = {
-                                libraryController.refresh(
-                                    isPermissionGranted = AudioPermission.isGranted(context.applicationContext)
+                    }
+                }
+
+                if (useRail) {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        AuralisNavigationRail(
+                            current = currentDestination,
+                            onSelect = ::navigateTo
+                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .statusBarsPadding()
+                                .navigationBarsPadding()
+                        ) {
+                            screenContent(
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                            )
+                            miniPlayerHost(Modifier.fillMaxWidth())
+                        }
+                    }
+                } else {
+                    Scaffold(
+                        modifier = Modifier.fillMaxSize(),
+                        containerColor = Color.Transparent,
+                        bottomBar = {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                miniPlayerHost(Modifier.fillMaxWidth())
+                                AuralisBottomBar(
+                                    current = currentDestination,
+                                    onSelect = ::navigateTo,
+                                    availableWidthDp = widthDp
                                 )
                             }
+                        }
+                    ) { innerPadding ->
+                        screenContent(
+                            Modifier
+                                .fillMaxSize()
+                                .statusBarsPadding()
+                                .padding(bottom = innerPadding.calculateBottomPadding())
                         )
-                        AuralisDestination.Player -> PlayerScreen(
-                            playbackState = playbackState,
-                            onTogglePlayPause = playbackClient::togglePlayPause,
-                            onSkipPrevious = playbackClient::skipToPrevious,
-                            onSkipNext = playbackClient::skipToNext,
-                            onSeekTo = playbackClient::seekTo,
-                            onToggleShuffle = playbackClient::toggleShuffle,
-                            onCycleRepeat = playbackClient::cycleRepeatMode,
-                            onSelectQueueIndex = playbackClient::skipToQueueIndex,
-                            onDismissError = playbackClient::clearError,
-                            onOpenLibrary = { navigateTo(AuralisDestination.Library) }
-                        )
-                        AuralisDestination.Equalizer -> EqualizerScreen(
-                            selectedPreset = selectedEqPreset,
-                            onSelectPreset = { preset -> selectedEqPreset = preset }
-                        )
-                        AuralisDestination.AudioLab -> AudioLabScreen()
-                        AuralisDestination.Settings -> SettingsScreen()
                     }
                 }
             }

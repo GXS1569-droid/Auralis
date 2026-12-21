@@ -18,13 +18,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.dp
 import com.auralis.music.ui.components.AuralisGlassPanel
+import com.auralis.music.ui.components.AuralisGlassTier
 import com.auralis.music.ui.components.AuralisScreenHeader
 import com.auralis.music.ui.components.AuralisSectionHeader
 import com.auralis.music.ui.theme.AuralisColors
+import com.auralis.music.ui.theme.AuralisPalette
 
 private data class LabFeatureItem(
     val title: String,
@@ -62,10 +63,12 @@ fun AudioLabScreen(
         }
 
         item {
+            val palette = AuralisPalette.current
             AuralisGlassPanel(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 22.dp,
-                borderColor = Color(0x388E5CFF),
+                tier = AuralisGlassTier.Primary,
+                borderColor = palette.secondary.copy(alpha = 0.28f),
                 contentPadding = 18.dp
             ) {
                 Text(
@@ -138,6 +141,7 @@ fun AudioLabScreen(
 
 @Composable
 private fun StaticGridPreview() {
+    val palette = AuralisPalette.current
     Column {
         Canvas(
             modifier = Modifier
@@ -156,7 +160,7 @@ private fun StaticGridPreview() {
             for (i in 1..bars) {
                 val x = spacing * i
                 drawLine(
-                    color = if (i <= bars / 2) AuralisColors.Cyan.copy(alpha = 0.45f) else AuralisColors.Violet.copy(alpha = 0.45f),
+                    color = if (i <= bars / 2) palette.accent.copy(alpha = 0.45f) else palette.secondary.copy(alpha = 0.45f),
                     start = Offset(x, midY - 6.dp.toPx()),
                     end = Offset(x, midY + 6.dp.toPx()),
                     strokeWidth = 3.dp.toPx(),

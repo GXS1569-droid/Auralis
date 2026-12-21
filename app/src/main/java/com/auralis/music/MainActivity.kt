@@ -7,7 +7,6 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.auralis.music.ui.AuralisApp
-import com.auralis.music.ui.theme.AuralisTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -18,9 +17,7 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
-            AuralisTheme {
-                AuralisApp()
-            }
+            AuralisApp()
         }
     }
 }

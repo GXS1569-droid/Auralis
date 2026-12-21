@@ -81,3 +81,42 @@ object AuralisBackStack {
     fun current(stack: List<AuralisDestination>): AuralisDestination =
         stack.lastOrNull() ?: AuralisDestination.defaultDestination
 }
+
+enum class AuralisWindowClass {
+    Compact,
+    Medium,
+    Expanded
+}
+
+/**
+ * Pure Kotlin responsive layout and mini-player visibility rules shared across
+ * phone, foldable, tablet, and landscape configurations.
+ */
+object AuralisNavigationLayout {
+    const val MEDIUM_WIDTH_DP: Int = 600
+    const val EXPANDED_WIDTH_DP: Int = 840
+    const val VERY_COMPACT_WIDTH_DP: Int = 360
+
+    fun windowClassForWidthDp(widthDp: Int): AuralisWindowClass = when {
+        widthDp >= EXPANDED_WIDTH_DP -> AuralisWindowClass.Expanded
+        widthDp >= MEDIUM_WIDTH_DP -> AuralisWindowClass.Medium
+        else -> AuralisWindowClass.Compact
+    }
+
+    fun useNavigationRail(widthDp: Int): Boolean =
+        windowClassForWidthDp(widthDp) == AuralisWindowClass.Expanded
+
+    fun isVeryCompact(widthDp: Int): Boolean =
+        widthDp in 1 until VERY_COMPACT_WIDTH_DP
+
+    fun shouldShowMiniPlayer(
+        currentDestination: AuralisDestination,
+        hasActiveTrack: Boolean
+    ): Boolean = hasActiveTrack && currentDestination != AuralisDestination.Player
+
+    fun horizontalBarPaddingDp(widthDp: Int): Int = when (windowClassForWidthDp(widthDp)) {
+        AuralisWindowClass.Compact -> if (isVeryCompact(widthDp)) 2 else 6
+        AuralisWindowClass.Medium -> 16
+        AuralisWindowClass.Expanded -> 20
+    }
+}

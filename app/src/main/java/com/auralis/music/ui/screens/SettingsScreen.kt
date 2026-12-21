@@ -18,9 +18,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.auralis.music.ui.components.AuralisGlassPanel
+import com.auralis.music.ui.components.AuralisGlassTier
 import com.auralis.music.ui.components.AuralisScreenHeader
 import com.auralis.music.ui.components.AuralisSectionHeader
 import com.auralis.music.ui.theme.AuralisColors
+import com.auralis.music.ui.theme.AuralisPalette
 
 private data class SettingItem(
     val title: String,
@@ -92,11 +94,13 @@ private fun SettingsGroup(
     title: String,
     items: List<SettingItem>
 ) {
+    val palette = AuralisPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         AuralisSectionHeader(title = title)
         AuralisGlassPanel(
             modifier = Modifier.fillMaxWidth(),
             cornerRadius = 20.dp,
+            tier = AuralisGlassTier.Secondary,
             contentPadding = 18.dp
         ) {
             items.forEachIndexed { index, item ->
@@ -125,7 +129,7 @@ private fun SettingsGroup(
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontFeatureSettings = "tnum"
                         ),
-                        color = AuralisColors.TextSecondary
+                        color = if (item.value == "Active") palette.accent else AuralisColors.TextSecondary
                     )
                 }
                 if (index < items.lastIndex) {

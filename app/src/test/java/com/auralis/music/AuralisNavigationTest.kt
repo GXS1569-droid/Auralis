@@ -3,6 +3,8 @@ package com.auralis.music
 import com.auralis.music.ui.navigation.AuralisBackStack
 import com.auralis.music.ui.navigation.AuralisDestination
 import com.auralis.music.ui.navigation.AuralisEqualizerSpec
+import com.auralis.music.ui.navigation.AuralisNavigationLayout
+import com.auralis.music.ui.navigation.AuralisWindowClass
 import com.auralis.music.ui.navigation.LibraryCategory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -96,5 +98,41 @@ class AuralisNavigationTest {
         )
         assertEquals(12, AuralisEqualizerSpec.bandFrequencies.size)
         assertTrue(AuralisEqualizerSpec.presets.contains("Flat"))
+    }
+
+    @Test
+    fun windowClassAndRail_classifyCompactMediumAndExpandedWidths() {
+        assertEquals(AuralisWindowClass.Compact, AuralisNavigationLayout.windowClassForWidthDp(320))
+        assertEquals(AuralisWindowClass.Compact, AuralisNavigationLayout.windowClassForWidthDp(412))
+        assertEquals(AuralisWindowClass.Medium, AuralisNavigationLayout.windowClassForWidthDp(600))
+        assertEquals(AuralisWindowClass.Medium, AuralisNavigationLayout.windowClassForWidthDp(839))
+        assertEquals(AuralisWindowClass.Expanded, AuralisNavigationLayout.windowClassForWidthDp(840))
+
+        assertFalse(AuralisNavigationLayout.useNavigationRail(412))
+        assertFalse(AuralisNavigationLayout.useNavigationRail(720))
+        assertTrue(AuralisNavigationLayout.useNavigationRail(840))
+        assertTrue(AuralisNavigationLayout.isVeryCompact(320))
+        assertFalse(AuralisNavigationLayout.isVeryCompact(390))
+    }
+
+    @Test
+    fun shouldShowMiniPlayer_hidesOnPlayerAndWhenNoActiveTrack() {
+        assertFalse(AuralisNavigationLayout.shouldShowMiniPlayer(AuralisDestination.Home, hasActiveTrack = false))
+        assertFalse(AuralisNavigationLayout.shouldShowMiniPlayer(AuralisDestination.Player, hasActiveTrack = false))
+        assertFalse(AuralisNavigationLayout.shouldShowMiniPlayer(AuralisDestination.Player, hasActiveTrack = true))
+
+        assertTrue(AuralisNavigationLayout.shouldShowMiniPlayer(AuralisDestination.Home, hasActiveTrack = true))
+        assertTrue(AuralisNavigationLayout.shouldShowMiniPlayer(AuralisDestination.Library, hasActiveTrack = true))
+        assertTrue(AuralisNavigationLayout.shouldShowMiniPlayer(AuralisDestination.Equalizer, hasActiveTrack = true))
+        assertTrue(AuralisNavigationLayout.shouldShowMiniPlayer(AuralisDestination.AudioLab, hasActiveTrack = true))
+        assertTrue(AuralisNavigationLayout.shouldShowMiniPlayer(AuralisDestination.Settings, hasActiveTrack = true))
+    }
+
+    @Test
+    fun horizontalBarPadding_scalesAcrossScreenSizes() {
+        assertEquals(2, AuralisNavigationLayout.horizontalBarPaddingDp(320))
+        assertEquals(6, AuralisNavigationLayout.horizontalBarPaddingDp(412))
+        assertEquals(16, AuralisNavigationLayout.horizontalBarPaddingDp(700))
+        assertEquals(20, AuralisNavigationLayout.horizontalBarPaddingDp(900))
     }
 }

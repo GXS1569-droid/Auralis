@@ -31,11 +31,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.auralis.music.ui.components.AuralisBrandMark
 import com.auralis.music.ui.components.AuralisGlassPanel
+import com.auralis.music.ui.components.AuralisGlassTier
 import com.auralis.music.ui.components.AuralisIcons
 import com.auralis.music.ui.components.AuralisSectionHeader
 import com.auralis.music.ui.navigation.AuralisDestination
 import com.auralis.music.ui.navigation.LibraryCategory
 import com.auralis.music.ui.theme.AuralisColors
+import com.auralis.music.ui.theme.AuralisPalette
 
 @Composable
 fun HomeScreen(
@@ -43,6 +45,7 @@ fun HomeScreen(
     onNavigate: (AuralisDestination) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = AuralisPalette.current
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
@@ -78,8 +81,8 @@ fun HomeScreen(
             AuralisGlassPanel(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 24.dp,
-                borderColor = Color(0x3830D5FF),
-                backgroundColor = AuralisColors.GlassSurfaceStrong,
+                tier = AuralisGlassTier.Primary,
+                accentBorder = true,
                 contentPadding = 20.dp
             ) {
                 Text(
@@ -100,13 +103,13 @@ fun HomeScreen(
                 ) {
                     QuickActionStrip(
                         label = "Open Library",
-                        accent = AuralisColors.Cyan,
+                        accent = palette.accent,
                         onClick = { onNavigate(AuralisDestination.Library) },
                         modifier = Modifier.weight(1f)
                     )
                     QuickActionStrip(
                         label = "Open Player",
-                        accent = AuralisColors.Violet,
+                        accent = palette.secondary,
                         onClick = { onNavigate(AuralisDestination.Player) },
                         modifier = Modifier.weight(1f)
                     )
@@ -123,6 +126,7 @@ fun HomeScreen(
                 AuralisGlassPanel(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 18.dp,
+                    tier = AuralisGlassTier.Secondary,
                     contentPadding = 20.dp
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -176,7 +180,7 @@ fun HomeScreen(
                             title = "Songs",
                             detail = "All indexed tracks",
                             icon = AuralisIcons.MusicNote,
-                            accent = AuralisColors.Cyan,
+                            accent = palette.accent,
                             onClick = { onOpenLibraryCategory(LibraryCategory.Songs) },
                             modifier = Modifier.weight(1f)
                         )
@@ -184,7 +188,7 @@ fun HomeScreen(
                             title = "Albums",
                             detail = "Organized releases",
                             icon = AuralisIcons.Album,
-                            accent = AuralisColors.Violet,
+                            accent = palette.secondary,
                             onClick = { onOpenLibraryCategory(LibraryCategory.Albums) },
                             modifier = Modifier.weight(1f)
                         )
@@ -197,7 +201,7 @@ fun HomeScreen(
                             title = "Artists",
                             detail = "Browse creators",
                             icon = AuralisIcons.Artist,
-                            accent = AuralisColors.Violet,
+                            accent = palette.secondary,
                             onClick = { onOpenLibraryCategory(LibraryCategory.Artists) },
                             modifier = Modifier.weight(1f)
                         )
@@ -205,7 +209,7 @@ fun HomeScreen(
                             title = "Playlists",
                             detail = "Saved collections",
                             icon = AuralisIcons.Playlist,
-                            accent = AuralisColors.Cyan,
+                            accent = palette.accent,
                             onClick = { onOpenLibraryCategory(LibraryCategory.Playlists) },
                             modifier = Modifier.weight(1f)
                         )
@@ -223,7 +227,7 @@ fun HomeScreen(
                 AuralisGlassPanel(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 20.dp,
-                    borderColor = AuralisColors.GlassBorderSubtle,
+                    tier = AuralisGlassTier.Subtle,
                     contentPadding = 0.dp
                 ) {
                     Box(
@@ -233,9 +237,9 @@ fun HomeScreen(
                             .background(
                                 Brush.linearGradient(
                                     colors = listOf(
-                                        Color(0xFF0D1B36),
-                                        Color(0xFF14112E),
-                                        Color(0xFF0A0F1F)
+                                        palette.ambientPrimary.copy(alpha = 0.16f),
+                                        palette.ambientSecondary.copy(alpha = 0.14f),
+                                        Color(0xFF090E1D)
                                     )
                                 )
                             )
@@ -301,7 +305,7 @@ private fun LibraryQuickCard(
     AuralisGlassPanel(
         modifier = modifier,
         cornerRadius = 18.dp,
-        borderColor = AuralisColors.GlassBorder,
+        tier = AuralisGlassTier.Secondary,
         onClick = onClick,
         contentPadding = 16.dp
     ) {

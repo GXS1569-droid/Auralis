@@ -57,10 +57,12 @@ import com.auralis.music.playback.PlaybackStatus
 import com.auralis.music.playback.PlaybackUiState
 import com.auralis.music.playback.RepeatModeOption
 import com.auralis.music.ui.components.AuralisGlassPanel
+import com.auralis.music.ui.components.AuralisGlassTier
 import com.auralis.music.ui.components.AuralisIcons
 import com.auralis.music.ui.components.AuralisScreenHeader
 import com.auralis.music.ui.components.AuralisSectionHeader
 import com.auralis.music.ui.theme.AuralisColors
+import com.auralis.music.ui.theme.AuralisPalette
 
 @Composable
 fun PlayerScreen(
@@ -76,6 +78,7 @@ fun PlayerScreen(
     onOpenLibrary: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = AuralisPalette.current
     val currentTrack = playbackState.currentTrack
     var isDraggingSeek by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableStateOf(0f) }
@@ -129,7 +132,15 @@ fun PlayerScreen(
                 )
                 .border(
                     width = 1.dp,
-                    color = if (playbackState.isPlaying) Color(0x5530D5FF) else AuralisColors.GlassBorder,
+                    brush = if (playbackState.isPlaying) {
+                        Brush.verticalGradient(
+                            colors = listOf(palette.borderHighlight, palette.secondary.copy(alpha = 0.28f))
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            colors = listOf(AuralisColors.GlassHighlight, AuralisColors.GlassBorder)
+                        )
+                    },
                     shape = RoundedCornerShape(28.dp)
                 ),
             contentAlignment = Alignment.Center
@@ -137,7 +148,7 @@ fun PlayerScreen(
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color(0x2830D5FF), Color.Transparent),
+                        colors = listOf(palette.accent.copy(alpha = 0.20f), Color.Transparent),
                         center = Offset(size.width * 0.3f, size.height * 0.25f),
                         radius = size.minDimension * 0.65f
                     ),
@@ -146,7 +157,7 @@ fun PlayerScreen(
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color(0x248E5CFF), Color.Transparent),
+                        colors = listOf(palette.secondary.copy(alpha = 0.18f), Color.Transparent),
                         center = Offset(size.width * 0.72f, size.height * 0.74f),
                         radius = size.minDimension * 0.65f
                     ),
@@ -160,12 +171,12 @@ fun PlayerScreen(
                         .size(72.dp)
                         .clip(CircleShape)
                         .background(AuralisColors.SurfaceElevated.copy(alpha = 0.75f))
-                        .border(1.dp, AuralisColors.GlassBorder, CircleShape),
+                        .border(0.9.dp, AuralisColors.GlassBorder, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     if (playbackState.status == PlaybackStatus.Buffering) {
                         CircularProgressIndicator(
-                            color = AuralisColors.Cyan,
+                            color = palette.accent,
                             trackColor = AuralisColors.GlassBorder,
                             strokeWidth = 2.5.dp,
                             modifier = Modifier.size(30.dp)
@@ -174,7 +185,7 @@ fun PlayerScreen(
                         Icon(
                             imageVector = AuralisIcons.MusicNote,
                             contentDescription = "Album artwork placeholder",
-                            tint = if (currentTrack != null) AuralisColors.Cyan else AuralisColors.TextMuted,
+                            tint = if (currentTrack != null) palette.accent else AuralisColors.TextMuted,
                             modifier = Modifier.size(32.dp)
                         )
                     }
@@ -235,7 +246,7 @@ fun PlayerScreen(
                     Text(
                         text = "Dismiss",
                         style = MaterialTheme.typography.labelMedium,
-                        color = AuralisColors.Cyan,
+                        color = palette.accent,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(role = Role.Button, onClick = onDismissError)
@@ -306,7 +317,7 @@ fun PlayerScreen(
                 if (activeX > 0f) {
                     drawLine(
                         brush = Brush.horizontalGradient(
-                            colors = listOf(AuralisColors.Cyan, AuralisColors.Violet)
+                            colors = listOf(palette.accent, palette.secondary)
                         ),
                         start = Offset(0f, centerY),
                         end = Offset(activeX, centerY),
@@ -347,7 +358,7 @@ fun PlayerScreen(
             TransportIconButton(
                 icon = AuralisIcons.Shuffle,
                 description = if (playbackState.shuffleEnabled) "Shuffle on" else "Shuffle off",
-                tint = if (playbackState.shuffleEnabled) AuralisColors.Cyan else AuralisColors.TextMuted,
+                tint = if (playbackState.shuffleEnabled) palette.accent else AuralisColors.TextMuted,
                 enabled = playbackState.hasQueue,
                 onClick = onToggleShuffle
             )
@@ -365,18 +376,18 @@ fun PlayerScreen(
                     .background(
                         if (playbackState.hasQueue) {
                             Brush.linearGradient(
-                                colors = listOf(AuralisColors.Cyan, AuralisColors.Violet)
+                                colors = listOf(palette.accent, palette.secondary)
                             )
                         } else {
                             Brush.linearGradient(
                                 colors = listOf(
-                                    AuralisColors.Cyan.copy(alpha = 0.25f),
-                                    AuralisColors.Violet.copy(alpha = 0.25f)
+                                    palette.accent.copy(alpha = 0.24f),
+                                    palette.secondary.copy(alpha = 0.24f)
                                 )
                             )
                         }
                     )
-                    .border(1.dp, AuralisColors.GlassBorder, CircleShape)
+                    .border(0.9.dp, AuralisColors.GlassHighlight, CircleShape)
                     .clickable(
                         enabled = playbackState.hasQueue,
                         role = Role.Button,
@@ -387,7 +398,7 @@ fun PlayerScreen(
                 Icon(
                     imageVector = if (playbackState.isPlaying) AuralisIcons.Pause else AuralisIcons.Play,
                     contentDescription = if (playbackState.isPlaying) "Pause" else "Play",
-                    tint = if (playbackState.hasQueue) Color(0xFF030712) else AuralisColors.TextSecondary,
+                    tint = if (playbackState.hasQueue) palette.onAccent else AuralisColors.TextSecondary,
                     modifier = Modifier.size(28.dp)
                 )
             }
@@ -407,8 +418,8 @@ fun PlayerScreen(
                 },
                 tint = when (playbackState.repeatMode) {
                     RepeatModeOption.Off -> AuralisColors.TextMuted
-                    RepeatModeOption.All -> AuralisColors.Cyan
-                    RepeatModeOption.One -> AuralisColors.Violet
+                    RepeatModeOption.All -> palette.accent
+                    RepeatModeOption.One -> palette.secondary
                 },
                 enabled = playbackState.hasQueue,
                 badgeText = if (playbackState.repeatMode == RepeatModeOption.One) "1" else null,
@@ -422,14 +433,14 @@ fun PlayerScreen(
             AuralisGlassPanel(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 18.dp,
-                borderColor = AuralisColors.GlassBorderSubtle,
+                tier = AuralisGlassTier.Secondary,
                 onClick = onOpenLibrary,
                 contentPadding = 16.dp
             ) {
                 Text(
                     text = "Browse Library to start playback",
                     style = MaterialTheme.typography.titleSmall,
-                    color = AuralisColors.Cyan,
+                    color = palette.accent,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -451,7 +462,7 @@ fun PlayerScreen(
             AuralisGlassPanel(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 18.dp,
-                borderColor = AuralisColors.GlassBorderSubtle,
+                tier = AuralisGlassTier.Subtle,
                 contentPadding = 12.dp
             ) {
                 val window = PlaybackQueueLogic.computeVisibleQueueWindow(
@@ -480,7 +491,7 @@ fun PlayerScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (isCurrent) AuralisColors.CyanMuted else Color.Transparent)
+                            .background(if (isCurrent) palette.accentMuted else Color.Transparent)
                             .semantics {
                                 if (isCurrent) {
                                     stateDescription = "Currently playing"
@@ -493,7 +504,7 @@ fun PlayerScreen(
                         Text(
                             text = "${queueIndex + 1}",
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = if (isCurrent) AuralisColors.Cyan else AuralisColors.TextMuted,
+                            color = if (isCurrent) palette.accent else AuralisColors.TextMuted,
                             modifier = Modifier.width(28.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {

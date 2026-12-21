@@ -35,10 +35,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.auralis.music.ui.components.AuralisGlassPanel
+import com.auralis.music.ui.components.AuralisGlassTier
 import com.auralis.music.ui.components.AuralisScreenHeader
 import com.auralis.music.ui.components.AuralisSectionHeader
 import com.auralis.music.ui.navigation.AuralisEqualizerSpec
 import com.auralis.music.ui.theme.AuralisColors
+import com.auralis.music.ui.theme.AuralisPalette
 
 @Composable
 fun EqualizerScreen(
@@ -46,6 +48,7 @@ fun EqualizerScreen(
     onSelectPreset: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = AuralisPalette.current
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
@@ -62,6 +65,7 @@ fun EqualizerScreen(
             AuralisGlassPanel(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 20.dp,
+                tier = AuralisGlassTier.Primary,
                 contentPadding = 18.dp
             ) {
                 Text(
@@ -87,6 +91,7 @@ fun EqualizerScreen(
                 AuralisGlassPanel(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 22.dp,
+                    tier = AuralisGlassTier.Secondary,
                     contentPadding = 16.dp
                 ) {
                     Row(
@@ -96,7 +101,7 @@ fun EqualizerScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         AuralisEqualizerSpec.bandFrequencies.forEachIndexed { index, freq ->
-                            val bandColor = if (index < 6) AuralisColors.Cyan else AuralisColors.Violet
+                            val bandColor = if (index < 6) palette.accent else palette.secondary
                             EqualizerBandColumn(
                                 frequencyLabel = freq,
                                 accent = bandColor
@@ -137,6 +142,7 @@ fun EqualizerScreen(
                 AuralisGlassPanel(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 20.dp,
+                    tier = AuralisGlassTier.Subtle,
                     contentPadding = 12.dp
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -157,8 +163,8 @@ fun EqualizerScreen(
                                                 if (selected) {
                                                     Brush.horizontalGradient(
                                                         colors = listOf(
-                                                            AuralisColors.CyanMuted,
-                                                            AuralisColors.VioletMuted
+                                                            palette.accentMuted,
+                                                            palette.secondaryMuted
                                                         )
                                                     )
                                                 } else {
@@ -171,8 +177,8 @@ fun EqualizerScreen(
                                                 }
                                             )
                                             .border(
-                                                width = 1.dp,
-                                                color = if (selected) Color(0x5530D5FF) else AuralisColors.GlassBorderSubtle,
+                                                width = 0.9.dp,
+                                                color = if (selected) palette.borderHighlight else AuralisColors.GlassBorderSubtle,
                                                 shape = shape
                                             )
                                             .selectable(
