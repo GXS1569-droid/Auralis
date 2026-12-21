@@ -1,0 +1,588 @@
+package com.auralis.music.audio.dsp
+
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.abs
+import kotlin.math.exp
+
+/**
+ * Deterministic, memoryless, C1-continuous quadratic soft-knee sample-peak limiter.
+ *
+ * **Scope note:** This is a **sample-peak** limiter operating on individual PCM samples.
+ * It does **not** perform oversampling or inter-sample true-peak detection/limiting.
+ *
+ * Transfer function for input sample `x` with magnitude `a = |x|`, knee threshold `T`,
+ * ceiling `C`, and upper knee boundary `U = 2C - T` (`W = U - T = 2(C - T)`):
+ * - Below knee (`a <= T`, `-3.0 dBFS`): `f(a) = a` (transparent, slope `1`).
+ * - Soft-knee region (`T < a < U`): `f(a) = a - (a - T)^2 / (4 * (C - T))`
+ *   - Value at `T+`: `T` (matches `f(T-)`).
+ *   - Slope at `T+`: `1` (matches `f'(T-) = 1`).
+ *   - Value at `U-`: `C` (matches `f(U+)`).
+ *   - Slope at `U-`: `0` (matches `f'(U+) = 0`).
+ * - Above upper knee (`a >= U`): `f(a) = C` (hard ceiling at `-0.5 dBFS`, slope `0`).
+ * - Signed output: `y = sign(x) * f(|x|)` (exact odd symmetry; non-finite inputs map to `0.0`).
+ *
+ * Zero-allocation and lock-free; safe for real-time audio-thread execution.
+ */
+object SoftKneeLimiter {
+    const val KNEE_THRESHOLD_DBFS: Double = -3.0
+    const val CEILING_DBFS: Double = -0.5
+
+    /** Linear amplitude corresponding to `-3.0 dBFS` (~`0.70794578`). */
+    val KNEE_THRESHOLD_LINEAR: Double = RbjPeakingBiquad.dbToLinear(KNEE_THRESHOLD_DBFS)
+
+    /** Linear amplitude corresponding to `-0.5 dBFS` (~`0.94406088`). */
+    val CEILING_LINEAR: Double = RbjPeakingBiquad.dbToLinear(CEILING_DBFS)
+
+    /** Upper boundary of the soft-knee region: `U = 2C - T` (~`1.18017597`, `+1.439 dBFS`). */
+    val UPPER_KNEE_LINEAR: Double = 2.0 * CEILING_LINEAR - KNEE_THRESHOLD_LINEAR
+
+    /** Precomputed quadratic coefficient `1 / (4 * (C - T))`. */
+    private val KNEE_CURVATURE: Double = 1.0 / (4.0 * (CEILING_LINEAR - KNEE_THRESHOLD_LINEAR))
+
+    /**
+     * Applies the symmetric soft-knee sample-peak limiter to a single sample.
+     * Returns `0.0` for non-finite inputs and never exceeds `±[CEILING_LINEAR]`.
+     */
+    fun processSample(sample: Double): Double {
+        if (!sample.isFinite()) return 0.0
+        val magnitude = abs(sample)
+        val limitedMagnitude = when {
+            magnitude <= KNEE_THRESHOLD_LINEAR -> magnitude
+            magnitude >= UPPER_KNEE_LINEAR -> CEILING_LINEAR
+            else -> {
+                val excess = magnitude - KNEE_THRESHOLD_LINEAR
+                val compressed = magnitude - excess * excess * KNEE_CURVATURE
+                if (compressed > CEILING_LINEAR) CEILING_LINEAR else compressed
+            }
+        }
+        return if (sample < 0.0) -limitedMagnitude else limitedMagnitude
+    }
+
+    /**
+     * Convenience overload for Float samples returning a Float guaranteed within `±[CEILING_LINEAR]`.
+     */
+    fun processSample(sample: Float): Float = processSample(sample.toDouble()).toFloat()
+
+    /**
+     * Computes the analytical derivative `df/da` of the transfer curve for magnitude `a >= 0`.
+     * Useful for verifying C1 slope continuity across both knee boundaries.
+     */
+    fun slopeAtMagnitude(magnitude: Double): Double {
+        if (!magnitude.isFinite() || magnitude < 0.0) return 0.0
+        return when {
+            magnitude <= KNEE_THRESHOLD_LINEAR -> 1.0
+            magnitude >= UPPER_KNEE_LINEAR -> 0.0
+            else -> 1.0 - (magnitude - KNEE_THRESHOLD_LINEAR) / (2.0 * (CEILING_LINEAR - KNEE_THRESHOLD_LINEAR))
+        }
+    }
+}
+
+/**
+ * Immutable DSP parameter snapshot handed off from control/UI threads to the audio thread
+ * via [AtomicReference]. Defensive internal copying ensures no mutable array is ever shared
+ * or exposed to callers.
+ */
+class DspParameterSnapshot private constructor(
+    val version: Long,
+    val eqEnabled: Boolean,
+    val limiterEnabled: Boolean,
+    val preampDb: Double,
+    private val bandsDb: DoubleArray
+) {
+    val bandCount: Int
+        get() = EqualizerSpec.BAND_COUNT
+
+    /**
+     * Returns the target gain in decibels for [bandIndex], or `0.0` if out of range.
+     */
+    fun bandGainDb(bandIndex: Int): Double =
+        if (EqualizerSpec.isValidBandIndex(bandIndex)) bandsDb[bandIndex] else 0.0
+
+    /**
+     * Returns a fresh immutable-size copy of the 12 band gains as floats.
+     */
+    fun bandsDbCopy(): List<Float> =
+        List(EqualizerSpec.BAND_COUNT) { index -> bandsDb[index].toFloat() }
+
+    companion object {
+        fun fromState(version: Long, state: AudioProcessingState): DspParameterSnapshot {
+            val normalized = AudioProcessingOperations.normalize(state)
+            val copiedBands = DoubleArray(EqualizerSpec.BAND_COUNT) { index ->
+                normalized.bandsDb[index].toDouble()
+            }
+            return DspParameterSnapshot(
+                version = version,
+                eqEnabled = normalized.eqEnabled,
+                limiterEnabled = normalized.limiterEnabled,
+                preampDb = normalized.preampDb.toDouble(),
+                bandsDb = copiedBands
+            )
+        }
+    }
+}
+
+/**
+ * Real-time pure-Kotlin 12-band cascaded graphic equalizer DSP engine for interleaved Float PCM.
+ *
+ * Architecture & Stage 3 Part 1 guarantees:
+ * - **Zero allocations / zero locks in audio path**: [processInterleavedFloat] uses only
+ *   pre-allocated primitive arrays, a wait-free [AtomicReference] snapshot read, and scalar math.
+ *   No collections, synchronized blocks, I/O, logging, coroutine, or UI operations run on the audio thread.
+ * - **Exact spec reuse**: Band center frequencies, Q factors, band count, and gain bounds come
+ *   exclusively from [EqualizerSpec].
+ * - **Channel isolation**: Supports mono (`1`) and stereo (`2`) with independent per-channel
+ *   biquad delay lines across all 12 cascaded bands.
+ * - **Smoothed block updates**: Parameter updates are picked up at block boundaries
+ *   (`controlBlockFrames`, default `32` frames) and smoothed with a one-pole exponential ramp
+ *   (`τ = 10 ms` default), avoiding abrupt gain jumps and per-sample coefficient recomputation.
+ * - **EQ bypass semantics**: When `eqEnabled == false`, the engine smoothly crossfades `wetMix`
+ *   to `0.0` and bypasses both preamp gain and the 12-band filter bank without modifying saved
+ *   settings or [isLimiterEnabled].
+ * - **Limiter independence**: [isLimiterEnabled] controls [SoftKneeLimiter] as a separate
+ *   post-EQ/post-preamp sample-peak stage (not true-peak). Bypassing EQ does not bypass the
+ *   limiter, and disabling the limiter restores unlimited EQ output (sanitizing only non-finite values).
+ * - **Thread safety contract**:
+ *   - [updateState] and [currentSnapshot] are lock-free and safe to call from any thread.
+ *   - [configure], [reset], [flush], and [processInterleavedFloat] must be invoked sequentially
+ *     on the owning audio/playback thread.
+ */
+class EqualizerDspEngine(
+    controlBlockFrames: Int = DEFAULT_CONTROL_BLOCK_FRAMES,
+    smoothingTauSeconds: Double = DEFAULT_SMOOTHING_TAU_SECONDS
+) {
+    val controlBlockFrames: Int = controlBlockFrames.coerceAtLeast(1)
+
+    private val smoothingTauSec: Double =
+        if (smoothingTauSeconds.isFinite() && smoothingTauSeconds > 0.0) {
+            smoothingTauSeconds
+        } else {
+            DEFAULT_SMOOTHING_TAU_SECONDS
+        }
+
+    private val versionCounter = AtomicLong(0L)
+    private val snapshotRef = AtomicReference(
+        DspParameterSnapshot.fromState(
+            version = 0L,
+            state = AudioProcessingState.DEFAULT
+        )
+    )
+
+    // Pre-allocated filter bank: 12 cascaded biquad filters, each holding independent L/R delay state.
+    private val filters: Array<BiquadFilter> = Array(EqualizerSpec.BAND_COUNT) {
+        BiquadFilter(maxChannels = MAX_SUPPORTED_CHANNELS)
+    }
+
+    // Pre-allocated primitive arrays mirroring EqualizerSpec (never exposed to callers).
+    private val bandFrequenciesHz: DoubleArray = DoubleArray(EqualizerSpec.BAND_COUNT) { index ->
+        EqualizerSpec.BAND_SPECS[index].centerFrequencyHz.toDouble()
+    }
+    private val bandQFactors: DoubleArray = DoubleArray(EqualizerSpec.BAND_COUNT) { index ->
+        EqualizerSpec.BAND_SPECS[index].qFactor
+    }
+
+    private val targetBandsDb: DoubleArray = DoubleArray(EqualizerSpec.BAND_COUNT)
+    private val currentBandsDb: DoubleArray = DoubleArray(EqualizerSpec.BAND_COUNT)
+    private val appliedBandsDb: DoubleArray = DoubleArray(EqualizerSpec.BAND_COUNT) { Double.NaN }
+
+    private var appliedSnapshot: DspParameterSnapshot? = null
+
+    private var configuredSampleRateHz: Int = 0
+    private var configuredChannelCount: Int = 0
+    private var configured: Boolean = false
+    private var currentBypassedBandMask: Int = ALL_BANDS_MASK
+    private var fullBlockAlpha: Double = 1.0
+
+    private var targetPreampDb: Double = 0.0
+    private var currentPreampDb: Double = 0.0
+    private var appliedPreampDb: Double = Double.NaN
+    private var currentPreampLinear: Double = 1.0
+
+    private var targetWetMix: Double = 0.0
+    private var currentWetMix: Double = 0.0
+    private var currentLimiterEnabled: Boolean = AudioProcessingState.DEFAULT.limiterEnabled
+
+    /** Current configured sample rate in Hz, or `0` when unconfigured. */
+    val sampleRateHz: Int
+        get() = configuredSampleRateHz
+
+    /** Current configured channel count (`1` or `2`), or `0` when unconfigured. */
+    val channelCount: Int
+        get() = configuredChannelCount
+
+    /** True when the engine is configured with a valid sample rate and channel count. */
+    val isConfigured: Boolean
+        get() = configured
+
+    /**
+     * Bitmask identifying bands bypassed due to the Nyquist guard or invalid configuration.
+     * Bit `i` is `1` when band `i` is bypassed.
+     */
+    val bypassedBandMask: Int
+        get() = currentBypassedBandMask
+
+    /** True if the latest published snapshot enables the EQ bank (bands + preamp). */
+    val isEqEnabled: Boolean
+        get() = snapshotRef.get().eqEnabled
+
+    /**
+     * True if the latest published snapshot enables the independent limiter stage preference.
+     * Always independent of [isEqEnabled].
+     */
+    val isLimiterEnabled: Boolean
+        get() = snapshotRef.get().limiterEnabled
+
+    /**
+     * Configures the engine for [sampleRateHz] and [channelCount] (`1` for mono, `2` for stereo).
+     *
+     * Invalid configurations reset the engine to unconfigured state and return `false` without throwing.
+     * Valid configurations reset filter delay lines, recompute the Nyquist bypass mask and smoothing
+     * constant, and snap smoothed parameters to the latest published snapshot for click-free startup.
+     */
+    fun configure(sampleRateHz: Int, channelCount: Int): Boolean {
+        if (sampleRateHz <= 0 || channelCount !in MIN_SUPPORTED_CHANNELS..MAX_SUPPORTED_CHANNELS) {
+            configuredSampleRateHz = 0
+            configuredChannelCount = 0
+            configured = false
+            currentBypassedBandMask = ALL_BANDS_MASK
+            fullBlockAlpha = 1.0
+            resetFilterBankAndStates()
+            return false
+        }
+
+        configuredSampleRateHz = sampleRateHz
+        configuredChannelCount = channelCount
+        configured = true
+        fullBlockAlpha = computeBlockAlpha(controlBlockFrames, sampleRateHz)
+        currentBypassedBandMask = computeBypassedBandMask(sampleRateHz.toDouble())
+
+        resetFilterStates()
+        pullSnapshotIfChanged()
+        snapParametersToTargets()
+        recomputeChangedCoefficients(forceAll = true)
+        return true
+    }
+
+    /**
+     * Publishes a normalized immutable snapshot of [state] for the audio thread to consume
+     * at the next block boundary. Lock-free and safe to call from any thread.
+     */
+    fun updateState(state: AudioProcessingState) {
+        val nextVersion = versionCounter.incrementAndGet()
+        val snapshot = DspParameterSnapshot.fromState(version = nextVersion, state = state)
+        snapshotRef.set(snapshot)
+    }
+
+    /**
+     * Returns the latest published immutable parameter snapshot.
+     * Never exposes internal mutable arrays.
+     */
+    fun currentSnapshot(): DspParameterSnapshot = snapshotRef.get()
+
+    /**
+     * Returns the engine's current smoothed gain in dB for [bandIndex], or `0.0` if out of range.
+     */
+    fun currentBandGainDb(bandIndex: Int): Double =
+        if (EqualizerSpec.isValidBandIndex(bandIndex)) currentBandsDb[bandIndex] else 0.0
+
+    /**
+     * Returns true when [bandIndex] is currently bypassed due to the Nyquist guard or invalid format.
+     */
+    fun isBandNyquistBypassed(bandIndex: Int): Boolean =
+        if (EqualizerSpec.isValidBandIndex(bandIndex)) {
+            (currentBypassedBandMask and (1 shl bandIndex)) != 0
+        } else {
+            true
+        }
+
+    /**
+     * Clears all per-channel filter delay lines and snaps smoothed parameters to the latest
+     * published snapshot while keeping the current sample rate and channel configuration.
+     */
+    fun reset() {
+        resetFilterStates()
+        if (!configured) {
+            appliedSnapshot = null
+            return
+        }
+        pullSnapshotIfChanged()
+        snapParametersToTargets()
+        recomputeChangedCoefficients(forceAll = true)
+    }
+
+    /**
+     * Flushes filter delay lines and settles smoothed parameters to their latest targets.
+     * Intended for stream discontinuity / seek boundaries.
+     */
+    fun flush() {
+        reset()
+    }
+
+    /**
+     * Processes [frameCount] interleaved Float PCM frames in place starting at [offset].
+     *
+     * Returns `false` (leaving [buffer] untouched) if the engine is unconfigured or if
+     * [offset]/[frameCount] are invalid or exceed [buffer].
+     *
+     * Guarantees zero allocations, zero locks, and no `NaN`/infinite output samples.
+     */
+    fun processInterleavedFloat(
+        buffer: FloatArray,
+        frameCount: Int,
+        offset: Int = 0
+    ): Boolean {
+        if (!configured || offset < 0 || frameCount < 0) return false
+        if (frameCount == 0) return true
+
+        val channels = configuredChannelCount
+        val totalSamples = frameCount.toLong() * channels.toLong()
+        if (offset.toLong() + totalSamples > buffer.size.toLong()) return false
+
+        var framesRemaining = frameCount
+        var sampleCursor = offset
+
+        while (framesRemaining > 0) {
+            val blockFrames = if (framesRemaining < controlBlockFrames) framesRemaining else controlBlockFrames
+
+            // 1. Pick up any newly published snapshot at the block boundary (wait-free).
+            pullSnapshotIfChanged()
+
+            // 2. Capture block start wet mix & preamp linear gain for click-free intra-block interpolation.
+            val wetStart = currentWetMix
+            var preampStart = currentPreampLinear
+
+            // Avoid feeding stale delay energy or ramping preamp from a stale bypassed value when re-enabling EQ.
+            if (wetStart == 0.0 && targetWetMix > 0.0) {
+                resetFilterStates()
+                snapGainsAndPreampToTargets()
+                preampStart = currentPreampLinear
+                recomputeChangedCoefficients(forceAll = true)
+            }
+
+            // 3. Advance smoothed parameters for this block boundary.
+            val isRamping = hasPendingRamp()
+            if (isRamping) {
+                val alpha = if (blockFrames == controlBlockFrames) {
+                    fullBlockAlpha
+                } else {
+                    computeBlockAlpha(blockFrames, configuredSampleRateHz)
+                }
+                advanceSmoothedParameters(alpha)
+                recomputeChangedCoefficients(forceAll = false)
+            }
+
+            val wetEnd = currentWetMix
+            val preampEnd = currentPreampLinear
+            val limiterActive = currentLimiterEnabled
+
+            val fullyBypassed = wetStart == 0.0 && wetEnd == 0.0
+            val fullyWet = wetStart == 1.0 && wetEnd == 1.0
+            val wetRamping = wetEnd != wetStart
+            val preampRamping = preampEnd != preampStart
+
+            val invBlockFrames = 1.0 / blockFrames.toDouble()
+            val wetStep = (wetEnd - wetStart) * invBlockFrames
+            val preampStep = (preampEnd - preampStart) * invBlockFrames
+
+            var wet = wetStart
+            var preamp = preampStart
+
+            // 4. Process samples in this block.
+            if (fullyBypassed) {
+                val blockSamples = blockFrames * channels
+                if (limiterActive) {
+                    for (i in 0 until blockSamples) {
+                        val idx = sampleCursor + i
+                        val raw = buffer[idx]
+                        val dry = if (raw.isFinite()) raw.toDouble() else 0.0
+                        buffer[idx] = SoftKneeLimiter.processSample(dry).toFloat()
+                    }
+                } else {
+                    for (i in 0 until blockSamples) {
+                        val idx = sampleCursor + i
+                        val raw = buffer[idx]
+                        if (!raw.isFinite()) {
+                            buffer[idx] = 0.0f
+                        }
+                    }
+                }
+                sampleCursor += blockSamples
+            } else {
+                for (frame in 0 until blockFrames) {
+                    if (wetRamping) wet = wetStart + wetStep * (frame + 1)
+                    if (preampRamping) preamp = preampStart + preampStep * (frame + 1)
+
+                    for (ch in 0 until channels) {
+                        val idx = sampleCursor + ch
+                        val raw = buffer[idx]
+                        val dry = if (raw.isFinite()) raw.toDouble() else 0.0
+
+                        var signal = dry * preamp
+                        for (band in 0 until EqualizerSpec.BAND_COUNT) {
+                            if ((currentBypassedBandMask and (1 shl band)) == 0) {
+                                val filter = filters[band]
+                                if (!filter.isUnity) {
+                                    signal = filter.processSample(ch, signal)
+                                }
+                            }
+                        }
+
+                        val eqOut = if (fullyWet) {
+                            signal
+                        } else {
+                            dry * (1.0 - wet) + signal * wet
+                        }
+                        val finalOut = if (limiterActive) {
+                            SoftKneeLimiter.processSample(eqOut)
+                        } else {
+                            eqOut
+                        }
+                        buffer[idx] = if (finalOut.isFinite()) finalOut.toFloat() else 0.0f
+                    }
+
+                    sampleCursor += channels
+                }
+            }
+
+            // Clear delay lines once a bypass crossfade settles completely to zero.
+            if (wetStart > 0.0 && wetEnd == 0.0) {
+                resetFilterStates()
+            }
+
+            framesRemaining -= blockFrames
+        }
+
+        return true
+    }
+
+    private fun pullSnapshotIfChanged() {
+        val latest = snapshotRef.get()
+        if (latest === appliedSnapshot) return
+        appliedSnapshot = latest
+        targetWetMix = if (latest.eqEnabled) 1.0 else 0.0
+        targetPreampDb = latest.preampDb
+        currentLimiterEnabled = latest.limiterEnabled
+        for (band in 0 until EqualizerSpec.BAND_COUNT) {
+            targetBandsDb[band] = latest.bandGainDb(band)
+        }
+    }
+
+    private fun hasPendingRamp(): Boolean {
+        if (currentWetMix != targetWetMix) return true
+        if (currentPreampDb != targetPreampDb) return true
+        for (band in 0 until EqualizerSpec.BAND_COUNT) {
+            if (currentBandsDb[band] != targetBandsDb[band]) return true
+        }
+        return false
+    }
+
+    private fun advanceSmoothedParameters(alpha: Double) {
+        currentWetMix = smoothValue(currentWetMix, targetWetMix, alpha, WET_MIX_SNAP_EPSILON)
+        currentPreampDb = smoothValue(currentPreampDb, targetPreampDb, alpha, GAIN_SNAP_EPSILON_DB)
+        if (currentPreampDb != appliedPreampDb) {
+            appliedPreampDb = currentPreampDb
+            currentPreampLinear = RbjPeakingBiquad.dbToLinear(currentPreampDb)
+        }
+        for (band in 0 until EqualizerSpec.BAND_COUNT) {
+            currentBandsDb[band] = smoothValue(
+                current = currentBandsDb[band],
+                target = targetBandsDb[band],
+                alpha = alpha,
+                epsilon = GAIN_SNAP_EPSILON_DB
+            )
+        }
+    }
+
+    private fun snapParametersToTargets() {
+        currentWetMix = targetWetMix
+        snapGainsAndPreampToTargets()
+    }
+
+    private fun snapGainsAndPreampToTargets() {
+        currentPreampDb = targetPreampDb
+        appliedPreampDb = currentPreampDb
+        currentPreampLinear = RbjPeakingBiquad.dbToLinear(currentPreampDb)
+        for (band in 0 until EqualizerSpec.BAND_COUNT) {
+            currentBandsDb[band] = targetBandsDb[band]
+        }
+    }
+
+    private fun recomputeChangedCoefficients(forceAll: Boolean) {
+        val sampleRate = configuredSampleRateHz.toDouble()
+        for (band in 0 until EqualizerSpec.BAND_COUNT) {
+            val isBypassed = (currentBypassedBandMask and (1 shl band)) != 0
+            val gainDb = currentBandsDb[band]
+            if (!forceAll && gainDb == appliedBandsDb[band]) continue
+
+            val filter = filters[band]
+            if (isBypassed || abs(gainDb) < RbjPeakingBiquad.UNITY_GAIN_EPSILON_DB) {
+                filter.setUnity()
+                filter.reset()
+                appliedBandsDb[band] = gainDb
+            } else {
+                val applied = filter.setPeaking(
+                    sampleRateHz = sampleRate,
+                    centerFrequencyHz = bandFrequenciesHz[band],
+                    qFactor = bandQFactors[band],
+                    gainDb = gainDb
+                )
+                if (!applied) {
+                    filter.setUnity()
+                    filter.reset()
+                }
+                appliedBandsDb[band] = gainDb
+            }
+        }
+    }
+
+    private fun resetFilterBankAndStates() {
+        for (band in 0 until EqualizerSpec.BAND_COUNT) {
+            filters[band].setUnity()
+            filters[band].reset()
+            appliedBandsDb[band] = Double.NaN
+        }
+        appliedPreampDb = Double.NaN
+        currentPreampLinear = 1.0
+    }
+
+    private fun resetFilterStates() {
+        for (band in 0 until EqualizerSpec.BAND_COUNT) {
+            filters[band].reset()
+        }
+    }
+
+    private fun computeBlockAlpha(blockFrames: Int, sampleRateHz: Int): Double {
+        if (blockFrames <= 0 || sampleRateHz <= 0) return 1.0
+        val alpha = 1.0 - exp(-blockFrames.toDouble() / (sampleRateHz.toDouble() * smoothingTauSec))
+        return if (alpha.isFinite()) alpha.coerceIn(0.0, 1.0) else 1.0
+    }
+
+    private fun computeBypassedBandMask(sampleRateHz: Double): Int {
+        var mask = 0
+        for (band in 0 until EqualizerSpec.BAND_COUNT) {
+            if (!RbjPeakingBiquad.isFrequencySupported(bandFrequenciesHz[band], sampleRateHz)) {
+                mask = mask or (1 shl band)
+            }
+        }
+        return mask
+    }
+
+    private fun smoothValue(current: Double, target: Double, alpha: Double, epsilon: Double): Double {
+        val diff = target - current
+        if (abs(diff) <= epsilon) return target
+        val next = current + diff * alpha
+        return if (next.isFinite()) next else target
+    }
+
+    companion object {
+        const val MIN_SUPPORTED_CHANNELS: Int = 1
+        const val MAX_SUPPORTED_CHANNELS: Int = 2
+        const val DEFAULT_CONTROL_BLOCK_FRAMES: Int = 32
+        const val DEFAULT_SMOOTHING_TAU_SECONDS: Double = 0.010
+
+        const val GAIN_SNAP_EPSILON_DB: Double = 0.005
+        const val WET_MIX_SNAP_EPSILON: Double = 0.0005
+
+        private const val ALL_BANDS_MASK: Int = (1 shl EqualizerSpec.BAND_COUNT) - 1
+    }
+}
