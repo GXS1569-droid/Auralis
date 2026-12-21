@@ -116,7 +116,12 @@ class AuralisPlaybackService : MediaSessionService() {
         }
         val coordinator = AudioProcessingCoordinator(
             store = audioProcessingStore,
-            processorFactory = { AuralisEqualizerAudioProcessor(visualizationTap = visPipeline) }
+            processorFactory = {
+                AuralisEqualizerAudioProcessor(
+                    visualizationTap = visPipeline,
+                    onLifecycleEvent = ::recordAudioProcessorLifecycleEvent
+                )
+            }
         )
         coordinator.initializeAndPublishInitialState()
         audioProcessingCoordinator = coordinator
@@ -557,6 +562,15 @@ class AuralisPlaybackService : MediaSessionService() {
             player = player,
             note = "media_session_ready,queueSize=${player.mediaItemCount}"
         )
+    }
+
+    /** Audio-processor callbacks may arrive on Media3 threads; marshal diagnostics off the audio thread. */
+    private fun recordAudioProcessorLifecycleEvent(event: String, detail: String) {
+        persistHandler.post {
+            if (mediaSession != null) {
+                recordServiceCommandReceipt("Audio pipeline", "$event: $detail")
+            }
+        }
     }
 
     private fun recordServiceCommandReceipt(control: String, detail: String) {
