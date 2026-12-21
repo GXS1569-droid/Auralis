@@ -38,14 +38,18 @@ data class PlaybackTrackSummary(
 
 data class PlaybackUiState(
     val isConnected: Boolean = false,
+    val isConnecting: Boolean = false,
     val queue: List<PlaybackTrackSummary> = emptyList(),
     val currentIndex: Int = -1,
     val isPlaying: Boolean = false,
+    val playWhenReady: Boolean = false,
     val status: PlaybackStatus = PlaybackStatus.Idle,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatModeOption = RepeatModeOption.Off,
+    val hasPreviousMediaItem: Boolean? = null,
+    val hasNextMediaItem: Boolean? = null,
     val errorMessage: String? = null
 ) {
     val currentTrack: PlaybackTrackSummary?
@@ -54,14 +58,58 @@ data class PlaybackUiState(
     val hasQueue: Boolean
         get() = queue.isNotEmpty()
 
+    val isBufferingForPlayback: Boolean
+        get() = status == PlaybackStatus.Buffering && playWhenReady
+
+    val showPauseIcon: Boolean
+        get() = isPlaying || isBufferingForPlayback
+
     val canSkipPrevious: Boolean
-        get() = queue.isNotEmpty() && (currentIndex > 0 || repeatMode == RepeatModeOption.All || positionMs > PlaybackQueueLogic.RESTART_THRESHOLD_MS)
+        get() = PlaybackQueueLogic.canSkipPrevious(
+            queueSize = queue.size,
+            currentIndex = currentIndex,
+            positionMs = positionMs,
+            repeatMode = repeatMode,
+            shuffleEnabled = shuffleEnabled,
+            playerHasPrevious = hasPreviousMediaItem
+        )
 
     val canSkipNext: Boolean
-        get() = queue.isNotEmpty() && (currentIndex < queue.lastIndex || repeatMode == RepeatModeOption.All)
+        get() = PlaybackQueueLogic.canSkipNext(
+            queueSize = queue.size,
+            currentIndex = currentIndex,
+            repeatMode = repeatMode,
+            shuffleEnabled = shuffleEnabled,
+            playerHasNext = hasNextMediaItem
+        )
 
     val progressFraction: Float
         get() = PlaybackQueueLogic.computeProgress(positionMs, durationMs)
+}
+
+/**
+ * Latest user transport command captured while the MediaController is disconnected so taps
+ * trigger reconnect and replay reliably instead of being silently dropped.
+ */
+sealed class PendingTransportCommand {
+    data object TogglePlayPause : PendingTransportCommand()
+    data object SkipPrevious : PendingTransportCommand()
+    data object SkipNext : PendingTransportCommand()
+    data class SkipToQueueIndex(val index: Int) : PendingTransportCommand()
+    data class SeekTo(val targetMs: Long) : PendingTransportCommand()
+    data object ToggleShuffle : PendingTransportCommand()
+    data object CycleRepeat : PendingTransportCommand()
+
+    val diagnosticName: String
+        get() = when (this) {
+            TogglePlayPause -> "togglePlayPause"
+            SkipPrevious -> "skipToPrevious"
+            SkipNext -> "skipToNext"
+            is SkipToQueueIndex -> "skipToQueueIndex($index)"
+            is SeekTo -> "seekTo($targetMs)"
+            ToggleShuffle -> "toggleShuffle"
+            CycleRepeat -> "cycleRepeatMode"
+        }
 }
 
 /**
@@ -117,6 +165,46 @@ object PlaybackQueueLogic {
         val start = (safeCurrent - maxVisible / 3).coerceIn(0, queueSize - maxVisible)
         return QueueWindow(startIndex = start, endExclusive = start + maxVisible)
     }
+
+    fun canSkipPrevious(
+        queueSize: Int,
+        currentIndex: Int,
+        positionMs: Long,
+        repeatMode: RepeatModeOption,
+        shuffleEnabled: Boolean,
+        playerHasPrevious: Boolean? = null
+    ): Boolean {
+        if (queueSize <= 0) return false
+        if (positionMs > RESTART_THRESHOLD_MS) return true
+        if (playerHasPrevious != null) return playerHasPrevious
+        return currentIndex > 0 ||
+            repeatMode == RepeatModeOption.All ||
+            (shuffleEnabled && queueSize > 1)
+    }
+
+    fun canSkipNext(
+        queueSize: Int,
+        currentIndex: Int,
+        repeatMode: RepeatModeOption,
+        shuffleEnabled: Boolean,
+        playerHasNext: Boolean? = null
+    ): Boolean {
+        if (queueSize <= 0) return false
+        if (playerHasNext != null) return playerHasNext
+        return currentIndex < queueSize - 1 ||
+            repeatMode == RepeatModeOption.All ||
+            (shuffleEnabled && queueSize > 1)
+    }
+
+    /**
+     * When the player is actively playing OR buffering with playWhenReady=true, toggling
+     * Play/Pause should pause rather than issuing a redundant play().
+     */
+    fun shouldPauseOnToggle(
+        isPlaying: Boolean,
+        playWhenReady: Boolean,
+        isBuffering: Boolean
+    ): Boolean = isPlaying || (isBuffering && playWhenReady)
 
     fun nextIndex(
         currentIndex: Int,
@@ -178,5 +266,31 @@ object PlaybackQueueLogic {
             "This audio format could not be decoded on this device."
         else ->
             "Playback error ($errorCodeName). Try another track."
+    }
+}
+
+/**
+ * Pure Kotlin math helpers for Player seek bar gesture hit testing and thumb rendering,
+ * guarding against zero/narrow canvas widths and non-finite coordinates.
+ */
+object PlayerSeekMath {
+    fun fractionFromX(x: Float, widthPx: Float): Float? {
+        if (!x.isFinite() || !widthPx.isFinite() || widthPx <= 0f) return null
+        return (x / widthPx).coerceIn(0f, 1f)
+    }
+
+    fun positionMsFromFraction(fraction: Float, durationMs: Long): Long {
+        if (!fraction.isFinite() || durationMs <= 0L) return 0L
+        val clamped = fraction.coerceIn(0f, 1f)
+        return (clamped.toDouble() * durationMs.toDouble()).toLong().coerceIn(0L, durationMs)
+    }
+
+    fun thumbCenterX(fraction: Float, widthPx: Float, thumbRadiusPx: Float): Float {
+        if (!widthPx.isFinite() || widthPx <= 0f) return 0f
+        val safeFraction = if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else 0f
+        val safeRadius = if (thumbRadiusPx.isFinite() && thumbRadiusPx > 0f) thumbRadiusPx else 0f
+        val minX = minOf(safeRadius, widthPx / 2f)
+        val maxX = maxOf(minX, widthPx - safeRadius)
+        return (safeFraction * widthPx).coerceIn(minX, maxX)
     }
 }

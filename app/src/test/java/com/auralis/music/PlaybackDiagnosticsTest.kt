@@ -184,4 +184,36 @@ class PlaybackDiagnosticsTest {
         assertTrue(causeText.contains("boom"))
         assertNull(PlaybackDiagnosticFormatter.formatCause(null))
     }
+
+    @Test
+    fun recorder_distinguishesUiTapBoundaryFromClientOutcome() {
+        val recorder = PlaybackDiagnosticsRecorder(maxEvents = 10)
+        recorder.record(
+            timestampEpochMs = 5_000L,
+            source = "UI",
+            event = "uiTap:togglePlayPause",
+            trackId = "10",
+            controllerConnected = false,
+            note = "hasQueue=true,status=Idle,isPlaying=false,playWhenReady=false"
+        )
+        recorder.record(
+            timestampEpochMs = 5_002L,
+            source = "Client",
+            event = "queueTransportCommand",
+            trackId = "10",
+            controllerConnected = false,
+            note = "togglePlayPause"
+        )
+
+        val events = recorder.currentSnapshot.recentEvents
+        assertEquals(2, events.size)
+        assertEquals("UI", events[0].source)
+        assertEquals("uiTap:togglePlayPause", events[0].event)
+        assertEquals("Client", events[1].source)
+        assertEquals("queueTransportCommand", events[1].event)
+        assertTrue(events[0].toLogLine().contains("source=UI"))
+        assertTrue(events[0].toLogLine().contains("event=uiTap:togglePlayPause"))
+        assertTrue(events[1].toLogLine().contains("source=Client"))
+        assertTrue(events[1].toLogLine().contains("event=queueTransportCommand"))
+    }
 }

@@ -294,7 +294,8 @@ fun AuralisApp() {
                                     onSelectQueueIndex = playbackClient::skipToQueueIndex,
                                     onDismissError = playbackClient::clearError,
                                     onOpenLibrary = { navigateTo(AuralisDestination.Library) },
-                                    diagnostics = playbackDiagnostics
+                                    diagnostics = playbackDiagnostics,
+                                    onReconnect = playbackClient::reconnect
                                 )
                                 AuralisDestination.Equalizer -> EqualizerScreen(
                                     snapshot = audioProcessingSnapshot,

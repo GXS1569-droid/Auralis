@@ -677,6 +677,15 @@ class AuralisPlaybackService : MediaSessionService() {
                 val meta = item.mediaMetadata
                 val uri = item.localConfiguration?.uri?.toString().orEmpty()
                 if (uri.isBlank()) continue
+                val metadataDurationMs = meta.extras
+                    ?.getLong(AuralisPlaybackClient.MEDIA_METADATA_DURATION_MS_KEY)
+                    ?.takeIf { it > 0L }
+                    ?: 0L
+                val resolvedDurationMs = if (i == currentIndex && player.duration > 0L) {
+                    player.duration
+                } else {
+                    metadataDurationMs
+                }
                 add(
                     PersistedQueueItem(
                         id = item.mediaId,
@@ -686,7 +695,7 @@ class AuralisPlaybackService : MediaSessionService() {
                         album = meta.albumTitle?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown album",
                         artworkUri = meta.artworkUri?.toString(),
                         mimeType = item.localConfiguration?.mimeType,
-                        durationMs = if (i == currentIndex && player.duration > 0L) player.duration else 0L
+                        durationMs = resolvedDurationMs
                     )
                 )
             }
@@ -712,6 +721,11 @@ class AuralisPlaybackService : MediaSessionService() {
             .setArtist(item.artist)
             .setAlbumTitle(item.album)
             .setArtworkUri(item.artworkUri?.let(Uri::parse))
+            .setExtras(Bundle().apply {
+                if (item.durationMs > 0L) {
+                    putLong(AuralisPlaybackClient.MEDIA_METADATA_DURATION_MS_KEY, item.durationMs)
+                }
+            })
             .build()
 
         return MediaItem.Builder()

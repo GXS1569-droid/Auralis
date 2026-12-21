@@ -2,9 +2,12 @@ package com.auralis.music
 
 import com.auralis.music.data.library.AudioMetadataMapper
 import com.auralis.music.data.library.RawAudioRow
+import com.auralis.music.playback.PendingTransportCommand
 import com.auralis.music.playback.PlaybackQueueLogic
+import com.auralis.music.playback.PlaybackStatus
 import com.auralis.music.playback.PlaybackTrackSummary
 import com.auralis.music.playback.PlaybackUiState
+import com.auralis.music.playback.PlayerSeekMath
 import com.auralis.music.playback.RepeatModeOption
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -144,5 +147,115 @@ class PlaybackQueueLogicTest {
         assertTrue(sigOriginal != PlaybackQueueLogic.dispatchSignature(original, 20L))
         assertTrue(sigOriginal != PlaybackQueueLogic.dispatchSignature(reordered, 10L))
         assertTrue(sigOriginal != PlaybackQueueLogic.dispatchSignature(replaced, 10L))
+    }
+
+    @Test
+    fun canSkip_respectsShuffleAndMedia3AvailabilityOverrides() {
+        val queue = sampleTracks.map(PlaybackTrackSummary::fromAudioTrack)
+
+        // Boundary tracks with shuffle off and repeat off cannot skip.
+        val firstOff = PlaybackUiState(queue = queue, currentIndex = 0, positionMs = 0L)
+        assertFalse(firstOff.canSkipPrevious)
+        assertTrue(firstOff.canSkipNext)
+
+        val lastOff = PlaybackUiState(queue = queue, currentIndex = 2, positionMs = 0L)
+        assertTrue(lastOff.canSkipPrevious)
+        assertFalse(lastOff.canSkipNext)
+
+        // Shuffle enabled with multiple tracks enables skip in both directions.
+        val firstShuffled = firstOff.copy(shuffleEnabled = true)
+        assertTrue(firstShuffled.canSkipPrevious)
+        assertTrue(firstShuffled.canSkipNext)
+
+        val lastShuffled = lastOff.copy(shuffleEnabled = true)
+        assertTrue(lastShuffled.canSkipPrevious)
+        assertTrue(lastShuffled.canSkipNext)
+
+        // Single-track queue with shuffle enabled still cannot skip with repeat off.
+        val singleShuffled = PlaybackUiState(
+            queue = listOf(queue.first()),
+            currentIndex = 0,
+            positionMs = 0L,
+            shuffleEnabled = true,
+            repeatMode = RepeatModeOption.Off
+        )
+        assertFalse(singleShuffled.canSkipPrevious)
+        assertFalse(singleShuffled.canSkipNext)
+
+        // Media3 authoritative availability overrides index heuristic (except restart threshold).
+        val media3Override = firstOff.copy(hasPreviousMediaItem = true, hasNextMediaItem = false)
+        assertTrue(media3Override.canSkipPrevious)
+        assertFalse(media3Override.canSkipNext)
+
+        // Past restart threshold, Previous restarts current track even if Media3 reports no previous item.
+        val pastThreshold = middleWithOverride(queue, positionMs = 5_000L, hasPrevious = false)
+        assertTrue(pastThreshold.canSkipPrevious)
+    }
+
+    private fun middleWithOverride(
+        queue: List<PlaybackTrackSummary>,
+        positionMs: Long,
+        hasPrevious: Boolean
+    ): PlaybackUiState = PlaybackUiState(
+        queue = queue,
+        currentIndex = 0,
+        positionMs = positionMs,
+        hasPreviousMediaItem = hasPrevious
+    )
+
+    @Test
+    fun bufferingAndToggleState_pauseWhenBufferingWithPlayWhenReady() {
+        assertTrue(PlaybackQueueLogic.shouldPauseOnToggle(isPlaying = true, playWhenReady = false, isBuffering = false))
+        assertTrue(PlaybackQueueLogic.shouldPauseOnToggle(isPlaying = false, playWhenReady = true, isBuffering = true))
+        assertFalse(PlaybackQueueLogic.shouldPauseOnToggle(isPlaying = false, playWhenReady = false, isBuffering = true))
+        assertFalse(PlaybackQueueLogic.shouldPauseOnToggle(isPlaying = false, playWhenReady = true, isBuffering = false))
+
+        val bufferingActive = PlaybackUiState(
+            queue = sampleTracks.map(PlaybackTrackSummary::fromAudioTrack),
+            currentIndex = 0,
+            status = PlaybackStatus.Buffering,
+            playWhenReady = true,
+            isPlaying = false
+        )
+        assertTrue(bufferingActive.isBufferingForPlayback)
+        assertTrue(bufferingActive.showPauseIcon)
+
+        val bufferingPaused = bufferingActive.copy(playWhenReady = false)
+        assertFalse(bufferingPaused.isBufferingForPlayback)
+        assertFalse(bufferingPaused.showPauseIcon)
+    }
+
+    @Test
+    fun pendingTransportCommand_exposesReadableDiagnosticNames() {
+        assertEquals("togglePlayPause", PendingTransportCommand.TogglePlayPause.diagnosticName)
+        assertEquals("skipToPrevious", PendingTransportCommand.SkipPrevious.diagnosticName)
+        assertEquals("skipToNext", PendingTransportCommand.SkipNext.diagnosticName)
+        assertEquals("skipToQueueIndex(2)", PendingTransportCommand.SkipToQueueIndex(2).diagnosticName)
+        assertEquals("seekTo(45000)", PendingTransportCommand.SeekTo(45_000L).diagnosticName)
+        assertEquals("toggleShuffle", PendingTransportCommand.ToggleShuffle.diagnosticName)
+        assertEquals("cycleRepeatMode", PendingTransportCommand.CycleRepeat.diagnosticName)
+    }
+
+    @Test
+    fun playerSeekMath_guardsInvalidWidthsNonFiniteInputsAndNarrowThumbBounds() {
+        assertNull(PlayerSeekMath.fractionFromX(50f, 0f))
+        assertNull(PlayerSeekMath.fractionFromX(50f, -10f))
+        assertNull(PlayerSeekMath.fractionFromX(Float.NaN, 100f))
+        assertNull(PlayerSeekMath.fractionFromX(50f, Float.POSITIVE_INFINITY))
+        assertEquals(0f, PlayerSeekMath.fractionFromX(-25f, 100f)!!, 0.0001f)
+        assertEquals(0.5f, PlayerSeekMath.fractionFromX(50f, 100f)!!, 0.0001f)
+        assertEquals(1f, PlayerSeekMath.fractionFromX(250f, 100f)!!, 0.0001f)
+
+        assertEquals(0L, PlayerSeekMath.positionMsFromFraction(0.5f, 0L))
+        assertEquals(0L, PlayerSeekMath.positionMsFromFraction(Float.NaN, 120_000L))
+        assertEquals(60_000L, PlayerSeekMath.positionMsFromFraction(0.5f, 120_000L))
+        assertEquals(120_000L, PlayerSeekMath.positionMsFromFraction(2.0f, 120_000L))
+
+        // Narrow canvas (width < 2 * thumbRadius) must center without throwing IllegalArgumentException.
+        assertEquals(4f, PlayerSeekMath.thumbCenterX(0f, widthPx = 8f, thumbRadiusPx = 6f), 0.0001f)
+        assertEquals(4f, PlayerSeekMath.thumbCenterX(1f, widthPx = 8f, thumbRadiusPx = 6f), 0.0001f)
+        assertEquals(0f, PlayerSeekMath.thumbCenterX(0.5f, widthPx = 0f, thumbRadiusPx = 6f), 0.0001f)
+        assertEquals(6f, PlayerSeekMath.thumbCenterX(0f, widthPx = 100f, thumbRadiusPx = 6f), 0.0001f)
+        assertEquals(94f, PlayerSeekMath.thumbCenterX(1f, widthPx = 100f, thumbRadiusPx = 6f), 0.0001f)
     }
 }

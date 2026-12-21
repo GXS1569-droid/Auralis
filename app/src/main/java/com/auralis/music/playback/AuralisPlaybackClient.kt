@@ -47,9 +47,13 @@ class AuralisPlaybackClient(context: Context) {
     private var controller: MediaController? = null
     private var progressJob: Job? = null
     private var pendingPlaybackRequest: Pair<List<AudioTrack>, Long>? = null
+    private var pendingTransportCommand: PendingTransportCommand? = null
     private val audioProcessingSync = AudioProcessingSyncStateMachine()
     private var isConnecting: Boolean = false
     private var isDisposed: Boolean = false
+    private var isInForeground: Boolean = true
+    private var autoReconnectAttempts: Int = 0
+    private var autoReconnectRunnable: Runnable? = null
     private var lastDispatchedSignature: Long? = null
     private var lastDispatchedAtMs: Long = 0L
 
@@ -211,15 +215,23 @@ class AuralisPlaybackClient(context: Context) {
                 recordDiagnostic(
                     event = "controllerDisconnected",
                     controllerConnected = false,
+                    playWhenReady = false,
                     isPlaying = false,
+                    playbackState = PlaybackDiagnosticFormatter.STATE_IDLE_LABEL,
                     note = "media_controller_disconnected"
                 )
                 _uiState.value = _uiState.value.copy(
                     isConnected = false,
-                    isPlaying = false
+                    isConnecting = false,
+                    isPlaying = false,
+                    playWhenReady = false,
+                    status = PlaybackStatus.Idle,
+                    hasPreviousMediaItem = null,
+                    hasNextMediaItem = null
                 )
                 audioProcessingSync.onUnexpectedDisconnect()
                 _audioProcessingState.value = audioProcessingSync.currentSnapshot
+                scheduleAutoReconnectIfEligible()
             }
         }
 
@@ -233,10 +245,12 @@ class AuralisPlaybackClient(context: Context) {
 
     fun connect() {
         isDisposed = false
+        cancelScheduledReconnect()
         ensureScope()
         if (controller != null || isConnecting || controllerFuture != null) return
 
         isConnecting = true
+        _uiState.value = _uiState.value.copy(isConnecting = true)
         recordDiagnostic(
             event = "connect",
             controllerConnected = false,
@@ -259,6 +273,7 @@ class AuralisPlaybackClient(context: Context) {
                 isConnecting = false
                 try {
                     val activeController = future.get()
+                    autoReconnectAttempts = 0
                     controller = activeController
                     activeController.addListener(playerListener)
                     val initialItem = activeController.currentMediaItem
@@ -284,9 +299,17 @@ class AuralisPlaybackClient(context: Context) {
                     )
                     _audioProcessingState.value = audioProcessingSync.currentSnapshot
 
-                    pendingPlaybackRequest?.let { (tracks, trackId) ->
-                        pendingPlaybackRequest = null
-                        applyPlayTracks(activeController, tracks, trackId)
+                    val queuedTracksRequest = pendingPlaybackRequest
+                    pendingPlaybackRequest = null
+                    if (queuedTracksRequest != null) {
+                        pendingTransportCommand = null
+                        applyPlayTracks(activeController, queuedTracksRequest.first, queuedTracksRequest.second)
+                    } else {
+                        val queuedTransport = pendingTransportCommand
+                        pendingTransportCommand = null
+                        if (queuedTransport != null) {
+                            dispatchPendingTransportCommand(queuedTransport)
+                        }
                     }
 
                     val pendingProcessing = audioProcessingSync.consumePendingUpdateForReconnect()
@@ -299,19 +322,33 @@ class AuralisPlaybackClient(context: Context) {
                     if (controllerFuture === future) {
                         controllerFuture = null
                     }
+                    val hadPendingPlayback = pendingPlaybackRequest != null
+                    val hadPendingCommand = pendingTransportCommand != null
+                    pendingPlaybackRequest = null
+                    pendingTransportCommand = null
                     val detail = PlaybackErrorDetail(
                         errorCodeName = exception.javaClass.simpleName,
                         message = exception.message,
                         cause = PlaybackDiagnosticFormatter.formatCause(exception.cause)
                     )
+                    val droppedNote = when {
+                        hadPendingPlayback -> "dropped_pending_playTracks"
+                        hadPendingCommand -> "dropped_pending_transport_command"
+                        else -> "no_pending_command"
+                    }
                     recordDiagnostic(
                         event = "controllerConnectFailed",
                         controllerConnected = false,
+                        playWhenReady = false,
                         isPlaying = false,
-                        error = detail
+                        error = detail,
+                        note = droppedNote
                     )
                     _uiState.value = _uiState.value.copy(
                         isConnected = false,
+                        isConnecting = false,
+                        isPlaying = false,
+                        playWhenReady = false,
                         errorMessage = exception.localizedMessage?.takeIf { it.isNotBlank() }
                             ?: "Unable to connect to playback service."
                     )
@@ -321,7 +358,15 @@ class AuralisPlaybackClient(context: Context) {
         )
     }
 
+    fun reconnect() {
+        recordUiControlTap("reconnect", "manual_reconnect_requested")
+        autoReconnectAttempts = 0
+        connect()
+    }
+
     fun onForeground() {
+        isInForeground = true
+        autoReconnectAttempts = 0
         connect()
         controller?.let { activeController ->
             syncFromPlayer(activeController)
@@ -334,6 +379,8 @@ class AuralisPlaybackClient(context: Context) {
     }
 
     fun onBackground() {
+        isInForeground = false
+        cancelScheduledReconnect()
         // Pause UI position polling while app is invisible; foreground service keeps playing.
         stopProgressPolling()
     }
@@ -341,14 +388,23 @@ class AuralisPlaybackClient(context: Context) {
     fun disconnect() {
         isDisposed = true
         isConnecting = false
+        autoReconnectAttempts = 0
+        cancelScheduledReconnect()
         stopProgressPolling()
         controller?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         controller = null
         pendingPlaybackRequest = null
+        pendingTransportCommand = null
         audioProcessingSync.onExplicitDisconnect()
         _audioProcessingState.value = audioProcessingSync.currentSnapshot
+        _uiState.value = _uiState.value.copy(
+            isConnected = false,
+            isConnecting = false,
+            isPlaying = false,
+            playWhenReady = false
+        )
         scope?.cancel()
         scope = null
     }
@@ -396,14 +452,36 @@ class AuralisPlaybackClient(context: Context) {
         applyPlayTracks(activeController, tracks, selectedTrackId)
     }
 
+    /**
+     * Records a UI-boundary control interaction before command validation or IPC dispatch,
+     * allowing diagnostics to distinguish missed taps from rejected or failed commands.
+     */
+    fun recordUiControlTap(control: String, note: String? = null) {
+        val entry = diagnosticsRecorder.record(
+            timestampEpochMs = System.currentTimeMillis(),
+            source = "UI",
+            event = "uiTap:$control",
+            controllerConnected = controller != null,
+            note = note
+        )
+        _diagnosticsState.value = diagnosticsRecorder.currentSnapshot
+        Log.d(PlaybackDiagnosticFormatter.LOG_TAG, entry.toLogLine())
+    }
+
     fun togglePlayPause() {
+        recordUiControlTap("togglePlayPause")
         val activeController = controller ?: run {
-            recordDiagnostic(event = "controlPlayPause", controllerConnected = false, note = "controller_unavailable")
-            connect()
+            queueTransportCommandAndReconnect(PendingTransportCommand.TogglePlayPause)
             return
         }
         val canPlayPause = activeController.isCommandAvailable(Player.COMMAND_PLAY_PAUSE)
         val canPrepare = activeController.isCommandAvailable(Player.COMMAND_PREPARE)
+        val isBuffering = activeController.playbackState == Player.STATE_BUFFERING
+        val shouldPause = PlaybackQueueLogic.shouldPauseOnToggle(
+            isPlaying = activeController.isPlaying,
+            playWhenReady = activeController.playWhenReady,
+            isBuffering = isBuffering
+        )
         recordDiagnostic(
             event = "controlPlayPause",
             trackId = activeController.currentMediaItem?.mediaId,
@@ -411,11 +489,11 @@ class AuralisPlaybackClient(context: Context) {
             playbackState = PlaybackDiagnosticFormatter.playbackStateLabel(activeController.playbackState),
             playWhenReady = activeController.playWhenReady,
             isPlaying = activeController.isPlaying,
-            note = "commandPlayPause=$canPlayPause,commandPrepare=$canPrepare"
+            note = "commandPlayPause=$canPlayPause,commandPrepare=$canPrepare,shouldPause=$shouldPause,queueSize=${activeController.mediaItemCount}"
         )
         if (activeController.mediaItemCount == 0 || !canPlayPause) return
         try {
-            if (activeController.isPlaying) {
+            if (shouldPause) {
                 activeController.pause()
             } else {
                 if (activeController.playbackState == Player.STATE_IDLE ||
@@ -440,7 +518,11 @@ class AuralisPlaybackClient(context: Context) {
     }
 
     fun skipToPrevious() {
-        val activeController = controller ?: return
+        recordUiControlTap("skipToPrevious")
+        val activeController = controller ?: run {
+            queueTransportCommandAndReconnect(PendingTransportCommand.SkipPrevious)
+            return
+        }
         val canSeekCurrent = activeController.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
         val canSkipPrevious = activeController.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
         recordDiagnostic(
@@ -469,7 +551,11 @@ class AuralisPlaybackClient(context: Context) {
     }
 
     fun skipToNext() {
-        val activeController = controller ?: return
+        recordUiControlTap("skipToNext")
+        val activeController = controller ?: run {
+            queueTransportCommandAndReconnect(PendingTransportCommand.SkipNext)
+            return
+        }
         val canSkipNext = activeController.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
         recordDiagnostic(
             event = "controlNext",
@@ -493,20 +579,48 @@ class AuralisPlaybackClient(context: Context) {
     }
 
     fun skipToQueueIndex(index: Int) {
-        val activeController = controller ?: return
-        if (index !in 0 until activeController.mediaItemCount) return
-        activeController.seekTo(index, 0L)
-        if (activeController.playbackState == Player.STATE_IDLE ||
-            activeController.playbackState == Player.STATE_ENDED
-        ) {
-            activeController.prepare()
+        recordUiControlTap("skipToQueueIndex", "index=$index")
+        val activeController = controller ?: run {
+            queueTransportCommandAndReconnect(PendingTransportCommand.SkipToQueueIndex(index))
+            return
         }
-        activeController.play()
-        syncFromPlayer(activeController)
+        val canSeekItem = activeController.isCommandAvailable(Player.COMMAND_SEEK_TO_MEDIA_ITEM)
+        val canPrepare = activeController.isCommandAvailable(Player.COMMAND_PREPARE)
+        val canPlay = activeController.isCommandAvailable(Player.COMMAND_PLAY_PAUSE)
+        recordDiagnostic(
+            event = "controlQueueSelect",
+            trackId = activeController.currentMediaItem?.mediaId,
+            controllerConnected = true,
+            playbackState = PlaybackDiagnosticFormatter.playbackStateLabel(activeController.playbackState),
+            note = "index=$index,queueSize=${activeController.mediaItemCount},commandSeekItem=$canSeekItem,commandPrepare=$canPrepare,commandPlay=$canPlay"
+        )
+        if (index !in 0 until activeController.mediaItemCount || !canSeekItem) return
+        try {
+            activeController.seekTo(index, 0L)
+            if ((activeController.playbackState == Player.STATE_IDLE ||
+                    activeController.playbackState == Player.STATE_ENDED) && canPrepare
+            ) {
+                activeController.prepare()
+            }
+            if (canPlay) {
+                activeController.play()
+            }
+            syncFromPlayer(activeController)
+        } catch (exception: Exception) {
+            recordDiagnostic(
+                event = "controlQueueSelectFailed",
+                controllerConnected = true,
+                error = PlaybackErrorDetail(exception.javaClass.simpleName, exception.message, null)
+            )
+        }
     }
 
     fun seekTo(targetMs: Long) {
-        val activeController = controller ?: return
+        recordUiControlTap("seekTo", "targetMs=$targetMs")
+        val activeController = controller ?: run {
+            queueTransportCommandAndReconnect(PendingTransportCommand.SeekTo(targetMs))
+            return
+        }
         val canSeek = activeController.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
         recordDiagnostic(
             event = "controlSeek",
@@ -529,7 +643,11 @@ class AuralisPlaybackClient(context: Context) {
     }
 
     fun toggleShuffle() {
-        val activeController = controller ?: return
+        recordUiControlTap("toggleShuffle")
+        val activeController = controller ?: run {
+            queueTransportCommandAndReconnect(PendingTransportCommand.ToggleShuffle)
+            return
+        }
         val canSetShuffle = activeController.isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE)
         recordDiagnostic(
             event = "controlShuffle",
@@ -549,10 +667,82 @@ class AuralisPlaybackClient(context: Context) {
     }
 
     fun cycleRepeatMode() {
-        val activeController = controller ?: return
-        val next = PlaybackQueueLogic.nextRepeatMode(activeController.repeatMode.toRepeatOption())
-        activeController.repeatMode = next.toMedia3RepeatMode()
-        syncFromPlayer(activeController)
+        recordUiControlTap("cycleRepeatMode")
+        val activeController = controller ?: run {
+            queueTransportCommandAndReconnect(PendingTransportCommand.CycleRepeat)
+            return
+        }
+        val canSetRepeat = activeController.isCommandAvailable(Player.COMMAND_SET_REPEAT_MODE)
+        val currentRepeat = activeController.repeatMode.toRepeatOption()
+        val next = PlaybackQueueLogic.nextRepeatMode(currentRepeat)
+        recordDiagnostic(
+            event = "controlRepeat",
+            trackId = activeController.currentMediaItem?.mediaId,
+            controllerConnected = true,
+            playbackState = PlaybackDiagnosticFormatter.playbackStateLabel(activeController.playbackState),
+            note = "commandSetRepeat=$canSetRepeat,from=$currentRepeat,to=$next"
+        )
+        if (!canSetRepeat) return
+        try {
+            activeController.repeatMode = next.toMedia3RepeatMode()
+            syncFromPlayer(activeController)
+        } catch (exception: Exception) {
+            recordDiagnostic(
+                event = "controlRepeatFailed",
+                controllerConnected = true,
+                error = PlaybackErrorDetail(exception.javaClass.simpleName, exception.message, null)
+            )
+        }
+    }
+
+    private fun queueTransportCommandAndReconnect(command: PendingTransportCommand) {
+        pendingTransportCommand = command
+        recordDiagnostic(
+            event = "transportCommandQueued",
+            controllerConnected = false,
+            note = "queued_pending_connect:${command.diagnosticName}"
+        )
+        connect()
+    }
+
+    private fun dispatchPendingTransportCommand(command: PendingTransportCommand) {
+        when (command) {
+            PendingTransportCommand.TogglePlayPause -> togglePlayPause()
+            PendingTransportCommand.SkipPrevious -> skipToPrevious()
+            PendingTransportCommand.SkipNext -> skipToNext()
+            is PendingTransportCommand.SkipToQueueIndex -> skipToQueueIndex(command.index)
+            is PendingTransportCommand.SeekTo -> seekTo(command.targetMs)
+            PendingTransportCommand.ToggleShuffle -> toggleShuffle()
+            PendingTransportCommand.CycleRepeat -> cycleRepeatMode()
+        }
+    }
+
+    private fun scheduleAutoReconnectIfEligible() {
+        if (isDisposed || !isInForeground || controller != null || isConnecting || controllerFuture != null) {
+            return
+        }
+        if (autoReconnectAttempts >= MAX_AUTO_RECONNECT_ATTEMPTS) return
+        autoReconnectAttempts++
+        cancelScheduledReconnect()
+        val delayMs = AUTO_RECONNECT_BASE_DELAY_MS * autoReconnectAttempts
+        val runnable = Runnable {
+            autoReconnectRunnable = null
+            if (!isDisposed && isInForeground && controller == null && !isConnecting && controllerFuture == null) {
+                recordDiagnostic(
+                    event = "autoReconnect",
+                    controllerConnected = false,
+                    note = "attempt=$autoReconnectAttempts"
+                )
+                connect()
+            }
+        }
+        autoReconnectRunnable = runnable
+        mainHandler.postDelayed(runnable, delayMs)
+    }
+
+    private fun cancelScheduledReconnect() {
+        autoReconnectRunnable?.let(mainHandler::removeCallbacks)
+        autoReconnectRunnable = null
     }
 
     fun clearError() {
@@ -758,10 +948,16 @@ class AuralisPlaybackClient(context: Context) {
         activeController: MediaController,
         requestReason: String
     ) {
-        val future = activeController.sendCustomCommand(
-            SessionCommand(PlaybackDiagnosticsSessionContract.ACTION_GET_STATE, Bundle.EMPTY),
-            Bundle.EMPTY
-        )
+        val command = SessionCommand(PlaybackDiagnosticsSessionContract.ACTION_GET_STATE, Bundle.EMPTY)
+        if (!activeController.availableSessionCommands.contains(command)) {
+            recordDiagnostic(
+                event = "serviceDiagnosticsUnavailable",
+                controllerConnected = true,
+                note = "request=$requestReason"
+            )
+            return
+        }
+        val future = activeController.sendCustomCommand(command, Bundle.EMPTY)
         future.addListener(
             {
                 try {
@@ -929,14 +1125,18 @@ class AuralisPlaybackClient(context: Context) {
 
         _uiState.value = PlaybackUiState(
             isConnected = true,
+            isConnecting = false,
             queue = queue,
             currentIndex = currentIndex,
             isPlaying = player.isPlaying,
+            playWhenReady = player.playWhenReady,
             status = status,
             positionMs = positionMs,
             durationMs = durationMs,
             shuffleEnabled = player.shuffleModeEnabled,
             repeatMode = player.repeatMode.toRepeatOption(),
+            hasPreviousMediaItem = player.hasPreviousMediaItem(),
+            hasNextMediaItem = player.hasNextMediaItem(),
             errorMessage = existingError
         )
 
@@ -1044,10 +1244,12 @@ class AuralisPlaybackClient(context: Context) {
     }
 
     companion object {
-        private const val MEDIA_METADATA_DURATION_MS_KEY = "com.auralis.music.metadata.DURATION_MS"
+        internal const val MEDIA_METADATA_DURATION_MS_KEY = "com.auralis.music.metadata.DURATION_MS"
         private const val PROGRESS_POLL_INTERVAL_MS = 500L
         private const val PREVIOUS_RESTART_THRESHOLD_MS = 3_000L
         private const val DUPLICATE_TAP_WINDOW_MS = 350L
+        private const val MAX_AUTO_RECONNECT_ATTEMPTS = 2
+        private const val AUTO_RECONNECT_BASE_DELAY_MS = 400L
     }
 }
 

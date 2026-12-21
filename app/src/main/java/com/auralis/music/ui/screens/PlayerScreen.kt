@@ -6,8 +6,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,9 +55,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -65,6 +73,7 @@ import com.auralis.music.playback.PlaybackDiagnosticsSnapshot
 import com.auralis.music.playback.PlaybackQueueLogic
 import com.auralis.music.playback.PlaybackStatus
 import com.auralis.music.playback.PlaybackUiState
+import com.auralis.music.playback.PlayerSeekMath
 import com.auralis.music.playback.RepeatModeOption
 import com.auralis.music.ui.components.AuralisGlassPanel
 import com.auralis.music.ui.components.AuralisGlassTier
@@ -77,6 +86,18 @@ import com.auralis.music.ui.theme.AuralisPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+
+object PlayerTestTags {
+    const val SeekBar = "player_seek_bar"
+    const val ShuffleButton = "player_shuffle_button"
+    const val PreviousButton = "player_previous_button"
+    const val PlayPauseButton = "player_play_pause_button"
+    const val NextButton = "player_next_button"
+    const val RepeatButton = "player_repeat_button"
+    const val ReconnectButton = "player_reconnect_button"
+    const val StatusBanner = "player_status_banner"
+    const val EmptyQueueCta = "player_empty_queue_cta"
+}
 
 @Composable
 fun PlayerScreen(
@@ -91,7 +112,8 @@ fun PlayerScreen(
     onDismissError: () -> Unit,
     onOpenLibrary: () -> Unit,
     modifier: Modifier = Modifier,
-    diagnostics: PlaybackDiagnosticsSnapshot = PlaybackDiagnosticsSnapshot()
+    diagnostics: PlaybackDiagnosticsSnapshot = PlaybackDiagnosticsSnapshot(),
+    onReconnect: () -> Unit = {}
 ) {
     val palette = AuralisPalette.current
     val currentTrack = playbackState.currentTrack
@@ -104,7 +126,7 @@ fun PlayerScreen(
 
     val displayedFraction = if (isDraggingSeek) dragFraction else playbackState.progressFraction
     val displayedPositionMs = if (isDraggingSeek) {
-        (dragFraction * playbackState.durationMs).toLong()
+        PlayerSeekMath.positionMsFromFraction(dragFraction, playbackState.durationMs)
     } else {
         playbackState.positionMs
     }
@@ -299,6 +321,58 @@ fun PlayerScreen(
             textAlign = TextAlign.Center
         )
 
+        if (playbackState.isBufferingForPlayback) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Buffering…",
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.accent,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        if (!playbackState.isConnected && playbackState.hasQueue) {
+            Spacer(modifier = Modifier.height(14.dp))
+            AuralisGlassPanel(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(PlayerTestTags.StatusBanner),
+                cornerRadius = 14.dp,
+                borderColor = palette.borderHighlight,
+                backgroundColor = AuralisColors.SurfaceElevated.copy(alpha = 0.72f),
+                contentPadding = 12.dp
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = if (playbackState.isConnecting) {
+                            "Reconnecting to playback service…"
+                        } else {
+                            "Playback service disconnected"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AuralisColors.TextPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (!playbackState.isConnecting) {
+                        Text(
+                            text = "Reconnect",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = palette.accent,
+                            modifier = Modifier
+                                .testTag(PlayerTestTags.ReconnectButton)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(role = Role.Button, onClick = onReconnect)
+                                .padding(horizontal = 8.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         if (playbackState.errorMessage != null) {
             Spacer(modifier = Modifier.height(16.dp))
             AuralisGlassPanel(
@@ -336,6 +410,8 @@ fun PlayerScreen(
 
         Column(modifier = Modifier.fillMaxWidth()) {
             val seekEnabled = currentTrack != null && playbackState.durationMs > 0L
+            val latestDurationMs by rememberUpdatedState(playbackState.durationMs)
+            val latestOnSeekTo by rememberUpdatedState(onSeekTo)
             val seekStateText = "${AudioMetadataMapper.formatDuration(displayedPositionMs)} of ${
                 PlaybackQueueLogic.formatDurationOrPlaceholder(playbackState.durationMs)
             }"
@@ -343,46 +419,94 @@ fun PlayerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
+                    .testTag(PlayerTestTags.SeekBar)
                     .semantics {
                         contentDescription = "Playback seek bar"
                         stateDescription = seekStateText
+                        progressBarRangeInfo = ProgressBarRangeInfo(
+                            current = displayedFraction.coerceIn(0f, 1f),
+                            range = 0f..1f
+                        )
+                        if (seekEnabled) {
+                            setProgress { targetValue ->
+                                val targetMs = PlayerSeekMath.positionMsFromFraction(
+                                    fraction = targetValue,
+                                    durationMs = latestDurationMs
+                                )
+                                latestOnSeekTo(targetMs)
+                                true
+                            }
+                        } else {
+                            disabled()
+                        }
                     }
                     .let { base ->
                         if (!seekEnabled) {
                             base
                         } else {
-                            base
-                                .pointerInput(playbackState.durationMs) {
-                                    detectTapGestures { offset ->
-                                        val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                        onSeekTo((fraction * playbackState.durationMs).toLong())
+                            base.pointerInput(currentTrack?.id, seekEnabled) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val widthPx = size.width.toFloat()
+                                    if (widthPx <= 0f || latestDurationMs <= 0L) return@awaitEachGesture
+
+                                    val dragStart = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
+                                        change.consume()
+                                    }
+
+                                    if (dragStart == null) {
+                                        val releaseChange = currentEvent.changes.firstOrNull { it.id == down.id }
+                                        if (releaseChange != null && !releaseChange.pressed && !releaseChange.isConsumed) {
+                                            releaseChange.consume()
+                                            val tapFraction = PlayerSeekMath.fractionFromX(
+                                                x = releaseChange.position.x,
+                                                widthPx = size.width.toFloat()
+                                            ) ?: return@awaitEachGesture
+                                            latestOnSeekTo(
+                                                PlayerSeekMath.positionMsFromFraction(
+                                                    fraction = tapFraction,
+                                                    durationMs = latestDurationMs
+                                                )
+                                            )
+                                        }
+                                        return@awaitEachGesture
+                                    }
+
+                                    val initialFraction = PlayerSeekMath.fractionFromX(
+                                        x = dragStart.position.x,
+                                        widthPx = size.width.toFloat()
+                                    ) ?: return@awaitEachGesture
+                                    isDraggingSeek = true
+                                    dragFraction = initialFraction
+                                    var completed = false
+                                    try {
+                                        completed = horizontalDrag(dragStart.id) { change ->
+                                            change.consume()
+                                            PlayerSeekMath.fractionFromX(
+                                                x = change.position.x,
+                                                widthPx = size.width.toFloat()
+                                            )?.let { dragFraction = it }
+                                        }
+                                    } finally {
+                                        val targetMs = PlayerSeekMath.positionMsFromFraction(
+                                            fraction = dragFraction,
+                                            durationMs = latestDurationMs
+                                        )
+                                        isDraggingSeek = false
+                                        if (completed && latestDurationMs > 0L) {
+                                            latestOnSeekTo(targetMs)
+                                        }
                                     }
                                 }
-                                .pointerInput(playbackState.durationMs) {
-                                    detectHorizontalDragGestures(
-                                        onDragStart = { offset ->
-                                            isDraggingSeek = true
-                                            dragFraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                        },
-                                        onDragEnd = {
-                                            val target = (dragFraction * playbackState.durationMs).toLong()
-                                            isDraggingSeek = false
-                                            onSeekTo(target)
-                                        },
-                                        onDragCancel = {
-                                            isDraggingSeek = false
-                                        },
-                                        onHorizontalDrag = { change, _ ->
-                                            change.consume()
-                                            dragFraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                        }
-                                    )
-                                }
+                            }
                         }
                     }
             ) {
+                if (size.width <= 0f || size.height <= 0f) return@Canvas
                 val centerY = size.height / 2f
-                val activeX = (displayedFraction * size.width).coerceIn(0f, size.width)
+                val thumbRadiusPx = if (isDraggingSeek) 8.dp.toPx() else 6.dp.toPx()
+                val safeFraction = if (displayedFraction.isFinite()) displayedFraction.coerceIn(0f, 1f) else 0f
+                val activeX = (safeFraction * size.width).coerceIn(0f, size.width)
                 drawLine(
                     color = AuralisColors.GlassBorder,
                     start = Offset(0f, centerY),
@@ -403,8 +527,15 @@ fun PlayerScreen(
                 }
                 drawCircle(
                     color = if (seekEnabled) AuralisColors.TextPrimary else AuralisColors.TextMuted,
-                    radius = if (isDraggingSeek) 8.dp.toPx() else 6.dp.toPx(),
-                    center = Offset(activeX.coerceIn(6.dp.toPx(), size.width - 6.dp.toPx()), centerY)
+                    radius = thumbRadiusPx,
+                    center = Offset(
+                        PlayerSeekMath.thumbCenterX(
+                            fraction = safeFraction,
+                            widthPx = size.width,
+                            thumbRadiusPx = thumbRadiusPx
+                        ),
+                        centerY
+                    )
                 )
             }
             Row(
@@ -436,6 +567,7 @@ fun PlayerScreen(
                 description = if (playbackState.shuffleEnabled) "Shuffle on" else "Shuffle off",
                 tint = if (playbackState.shuffleEnabled) palette.accent else AuralisColors.TextMuted,
                 enabled = playbackState.hasQueue,
+                testTag = PlayerTestTags.ShuffleButton,
                 onClick = onToggleShuffle
             )
             TransportIconButton(
@@ -443,11 +575,20 @@ fun PlayerScreen(
                 description = "Previous track",
                 tint = if (playbackState.canSkipPrevious) AuralisColors.TextPrimary else AuralisColors.TextMuted,
                 enabled = playbackState.canSkipPrevious,
+                testTag = PlayerTestTags.PreviousButton,
                 onClick = onSkipPrevious
             )
+            val playPauseStateDescription = when {
+                !playbackState.hasQueue -> "Disabled: no track queued"
+                playbackState.isBufferingForPlayback -> "Buffering"
+                playbackState.isPlaying -> "Playing"
+                else -> "Paused"
+            }
             Box(
                 modifier = Modifier
                     .size(68.dp)
+                    .testTag(PlayerTestTags.PlayPauseButton)
+                    .semantics { stateDescription = playPauseStateDescription }
                     .clip(CircleShape)
                     .background(
                         if (playbackState.hasQueue) {
@@ -472,8 +613,8 @@ fun PlayerScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = if (playbackState.isPlaying) AuralisIcons.Pause else AuralisIcons.Play,
-                    contentDescription = if (playbackState.isPlaying) "Pause" else "Play",
+                    imageVector = if (playbackState.showPauseIcon) AuralisIcons.Pause else AuralisIcons.Play,
+                    contentDescription = if (playbackState.showPauseIcon) "Pause" else "Play",
                     tint = if (playbackState.hasQueue) palette.onAccent else AuralisColors.TextSecondary,
                     modifier = Modifier.size(28.dp)
                 )
@@ -483,6 +624,7 @@ fun PlayerScreen(
                 description = "Next track",
                 tint = if (playbackState.canSkipNext) AuralisColors.TextPrimary else AuralisColors.TextMuted,
                 enabled = playbackState.canSkipNext,
+                testTag = PlayerTestTags.NextButton,
                 onClick = onSkipNext
             )
             TransportIconButton(
@@ -499,7 +641,24 @@ fun PlayerScreen(
                 },
                 enabled = playbackState.hasQueue,
                 badgeText = if (playbackState.repeatMode == RepeatModeOption.One) "1" else null,
+                testTag = PlayerTestTags.RepeatButton,
                 onClick = onCycleRepeat
+            )
+        }
+
+        val controlHintText = when {
+            !playbackState.hasQueue -> "Load a track from Library to enable playback controls"
+            currentTrack != null && playbackState.durationMs <= 0L -> "Track duration unavailable — seeking disabled"
+            else -> null
+        }
+        if (controlHintText != null) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = controlHintText,
+                style = MaterialTheme.typography.bodySmall,
+                color = AuralisColors.TextMuted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
             )
         }
 
@@ -507,7 +666,9 @@ fun PlayerScreen(
 
         if (!playbackState.hasQueue) {
             AuralisGlassPanel(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(PlayerTestTags.EmptyQueueCta),
                 cornerRadius = 18.dp,
                 tier = AuralisGlassTier.Secondary,
                 onClick = onOpenLibrary,
@@ -813,11 +974,13 @@ private fun TransportIconButton(
     tint: Color,
     enabled: Boolean,
     badgeText: String? = null,
+    testTag: String? = null,
     onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
             .size(48.dp)
+            .let { base -> if (testTag != null) base.testTag(testTag) else base }
             .clip(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
