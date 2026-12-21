@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.auralis.music.playback.AudioProcessingRuntimeSnapshot
 import com.auralis.music.ui.components.AuralisGlassPanel
 import com.auralis.music.ui.components.AuralisGlassTier
 import com.auralis.music.ui.components.AuralisScreenHeader
@@ -27,13 +28,37 @@ import com.auralis.music.ui.theme.AuralisPalette
 private data class SettingItem(
     val title: String,
     val description: String,
-    val value: String
+    val value: String,
+    val highlight: Boolean = false
 )
 
 @Composable
 fun SettingsScreen(
+    snapshot: AudioProcessingRuntimeSnapshot? = null,
+    isConnected: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val audioEngineItem = if (isConnected) {
+        SettingItem(
+            title = "Audio engine",
+            description = "Media3 playback service connected",
+            value = "Connected",
+            highlight = true
+        )
+    } else {
+        SettingItem(
+            title = "Audio engine",
+            description = "Playback service not connected",
+            value = "Disconnected",
+            highlight = false
+        )
+    }
+
+    val equalizerItem = resolveEqualizerProcessingItem(
+        snapshot = snapshot,
+        isConnected = isConnected
+    )
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
@@ -61,7 +86,7 @@ fun SettingsScreen(
                 title = "Playback",
                 items = listOf(
                     SettingItem("Gapless playback", "Continuous transitions between album tracks", "Planned"),
-                    SettingItem("Resume position", "Remember last track and playback timestamp", "Active")
+                    SettingItem("Resume position", "Remember last track and playback timestamp", "Active", highlight = true)
                 )
             )
         }
@@ -70,8 +95,8 @@ fun SettingsScreen(
             SettingsGroup(
                 title = "Audio",
                 items = listOf(
-                    SettingItem("Audio engine", "Media3 playback pipeline integration", "Active"),
-                    SettingItem("Equalizer processing", "12-band DSP attachment", "Inactive")
+                    audioEngineItem,
+                    equalizerItem
                 )
             )
         }
@@ -87,6 +112,78 @@ fun SettingsScreen(
             )
         }
     }
+}
+
+private fun resolveEqualizerProcessingItem(
+    snapshot: AudioProcessingRuntimeSnapshot?,
+    isConnected: Boolean
+): SettingItem {
+    if (snapshot == null) {
+        return SettingItem(
+            title = "Equalizer processing",
+            description = "12-band DSP status unavailable",
+            value = "Unavailable",
+            highlight = false
+        )
+    }
+    if (!isConnected) {
+        return SettingItem(
+            title = "Equalizer processing",
+            description = "Playback service disconnected · saved settings preserved",
+            value = "Disconnected",
+            highlight = false
+        )
+    }
+
+    val state = snapshot.state
+    if (snapshot.isProcessorActive && snapshot.sampleRateHz > 0) {
+        val sampleRateLabel = EqualizerUiMath.formatSampleRateLabel(snapshot.sampleRateHz)
+        val bypassedCount = snapshot.bypassedBandIndices.size
+        val bypassSuffix = when (bypassedCount) {
+            0 -> ""
+            1 -> " · 1 band bypassed"
+            else -> " · $bypassedCount bands bypassed"
+        }
+        return when {
+            state.eqEnabled && state.limiterEnabled -> SettingItem(
+                title = "Equalizer processing",
+                description = "$sampleRateLabel PCM · ${state.displayPresetLabel} · Limiter on$bypassSuffix",
+                value = "Active",
+                highlight = true
+            )
+            state.eqEnabled -> SettingItem(
+                title = "Equalizer processing",
+                description = "$sampleRateLabel PCM · ${state.displayPresetLabel} · Limiter off$bypassSuffix",
+                value = "Active",
+                highlight = true
+            )
+            state.limiterEnabled -> SettingItem(
+                title = "Equalizer processing",
+                description = "$sampleRateLabel PCM · EQ bypassed · Limiter on",
+                value = "Bypassed",
+                highlight = false
+            )
+            else -> SettingItem(
+                title = "Equalizer processing",
+                description = "$sampleRateLabel PCM · EQ and limiter off",
+                value = "Bypassed",
+                highlight = false
+            )
+        }
+    }
+
+    val standbyDetail = when {
+        state.eqEnabled && state.limiterEnabled -> "Connected · EQ and limiter ready · awaits supported PCM"
+        state.eqEnabled -> "Connected · EQ ready · awaits supported PCM"
+        state.limiterEnabled -> "Connected · Limiter ready · awaits supported PCM"
+        else -> "Connected · awaits supported PCM playback"
+    }
+    return SettingItem(
+        title = "Equalizer processing",
+        description = standbyDetail,
+        value = "Standby",
+        highlight = false
+    )
 }
 
 @Composable
@@ -129,7 +226,7 @@ private fun SettingsGroup(
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontFeatureSettings = "tnum"
                         ),
-                        color = if (item.value == "Active") palette.accent else AuralisColors.TextSecondary
+                        color = if (item.highlight) palette.accent else AuralisColors.TextSecondary
                     )
                 }
                 if (index < items.lastIndex) {

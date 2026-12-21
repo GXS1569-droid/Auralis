@@ -35,10 +35,13 @@ data class CustomEqualizerSettings(
  * - **EQ bypass (`eqEnabled == false`)**: The 12-band EQ filter bank and EQ preamp gain
  *   are not applied to audio output. Bypassing EQ MUST NOT silently modify, reset, or
  *   discard [bandsDb], [preampDb], [activePresetName], [savedCustomSettings], or [limiterEnabled].
- * - **Limiter independence (`limiterEnabled`)**: Models the protective soft-knee output
- *   limiter as a separate processing stage from the EQ bank. Toggling [eqEnabled] MUST NOT
- *   silently disable or alter [limiterEnabled], and toggling [limiterEnabled] MUST NOT alter
- *   EQ settings. (The limiter DSP itself is implemented in a later Stage 3 task.)
+ * - **Limiter independence (`limiterEnabled`)**: Controls the independent [SoftKneeLimiter]
+ *   stage implemented in `EqualizerDspEngine.kt` (C1-continuous quadratic soft-knee,
+ *   `-3.0 dBFS` threshold, `-0.5 dBFS` ceiling), running post-EQ/post-preamp and remaining
+ *   active when [eqEnabled] is `false`. Toggling [eqEnabled] MUST NOT silently disable or alter
+ *   [limiterEnabled], and toggling [limiterEnabled] MUST NOT alter EQ settings.
+ *   **Limitation:** [SoftKneeLimiter] is a memoryless **sample-peak** limiter operating on
+ *   individual PCM samples; it does not perform oversampling or inter-sample true-peak limiting.
  * - **Custom state (`activePresetName == null`)**: A `null` preset name indicates the user's
  *   active curve is `Custom`. [savedCustomSettings] remains `null` until a custom curve is
  *   established, after which it preserves the latest custom curve across preset switches and
