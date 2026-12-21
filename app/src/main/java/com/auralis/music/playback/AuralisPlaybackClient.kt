@@ -398,25 +398,45 @@ class AuralisPlaybackClient(context: Context) {
 
     fun togglePlayPause() {
         val activeController = controller ?: run {
+            recordDiagnostic(event = "controlPlayPause", controllerConnected = false, note = "controller_unavailable")
             connect()
             return
         }
-        if (activeController.mediaItemCount == 0) return
-
-        if (activeController.isPlaying) {
-            activeController.pause()
-        } else {
-            if (activeController.playbackState == Player.STATE_IDLE ||
-                activeController.playbackState == Player.STATE_ENDED
-            ) {
-                if (activeController.playbackState == Player.STATE_ENDED) {
-                    activeController.seekTo(0, 0L)
+        val canPlayPause = activeController.isCommandAvailable(Player.COMMAND_PLAY_PAUSE)
+        val canPrepare = activeController.isCommandAvailable(Player.COMMAND_PREPARE)
+        recordDiagnostic(
+            event = "controlPlayPause",
+            trackId = activeController.currentMediaItem?.mediaId,
+            controllerConnected = true,
+            playbackState = PlaybackDiagnosticFormatter.playbackStateLabel(activeController.playbackState),
+            playWhenReady = activeController.playWhenReady,
+            isPlaying = activeController.isPlaying,
+            note = "commandPlayPause=$canPlayPause,commandPrepare=$canPrepare"
+        )
+        if (activeController.mediaItemCount == 0 || !canPlayPause) return
+        try {
+            if (activeController.isPlaying) {
+                activeController.pause()
+            } else {
+                if (activeController.playbackState == Player.STATE_IDLE ||
+                    activeController.playbackState == Player.STATE_ENDED
+                ) {
+                    if (!canPrepare) return
+                    if (activeController.playbackState == Player.STATE_ENDED) {
+                        activeController.seekTo(0, 0L)
+                    }
+                    activeController.prepare()
                 }
-                activeController.prepare()
+                activeController.play()
             }
-            activeController.play()
+            syncFromPlayer(activeController)
+        } catch (exception: Exception) {
+            recordDiagnostic(
+                event = "controlPlayPauseFailed",
+                controllerConnected = true,
+                error = PlaybackErrorDetail(exception.javaClass.simpleName, exception.message, null)
+            )
         }
-        syncFromPlayer(activeController)
     }
 
     fun skipToPrevious() {
