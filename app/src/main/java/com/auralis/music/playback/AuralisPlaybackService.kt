@@ -1054,11 +1054,13 @@ class AuralisPlaybackService : MediaSessionService() {
         val pipeline = visualizationPipeline ?: return
         val hasConsumer = AudioVisualizationHub.activeConsumerCount > 0
         if (!hasConsumer) {
+            pipeline.setCaptureActive(false)
             synchronized(visLock) {
                 visHandler?.removeCallbacks(visualizationTickRunnable)
             }
             return
         }
+        pipeline.setCaptureActive(pipeline.currentConfig.enabled)
         synchronized(visLock) {
             if (visDestroyed) return
             val handler = visHandler ?: run {

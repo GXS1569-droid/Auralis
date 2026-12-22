@@ -313,6 +313,9 @@ class EqualizerDspEngine(
             currentBypassedBandMask = ALL_BANDS_MASK
             fullBlockAlpha = 1.0
             resetFilterBankAndStates()
+            spatialStereoProcessor.configure(sampleRateHz = 0, channelCount = 0)
+            compressorProcessor.configure(sampleRateHz = 0, channelCount = 0)
+            roomReverbProcessor.configure(sampleRateHz = 0, channelCount = 0)
             return false
         }
 
@@ -454,7 +457,11 @@ class EqualizerDspEngine(
             }
 
             // 3. Advance smoothed parameters for this block boundary.
-            val isRamping = hasPendingRamp()
+            // While EQ stays completely bypassed, skip exp()/pow()/sin()/cos() ramps whose
+            // outputs are discarded and would leave filters stuck in isRamping=true; re-enabling
+            // snaps cleanly to the latest targets above before fading wetMix in.
+            val stayingBypassed = wetStart == 0.0 && targetWetMix == 0.0
+            val isRamping = !stayingBypassed && hasPendingRamp()
             if (isRamping) {
                 val alpha = if (blockFrames == controlBlockFrames) {
                     fullBlockAlpha
@@ -464,7 +471,7 @@ class EqualizerDspEngine(
                 advanceSmoothedParameters(alpha)
                 recomputeChangedCoefficients(forceAll = false, smoothingFrames = blockFrames)
             }
-            val anyBandRamping = hasPendingFilterRamp()
+            val anyBandRamping = !stayingBypassed && hasPendingFilterRamp()
 
             val wetEnd = currentWetMix
             val preampEnd = currentPreampLinear
@@ -522,12 +529,14 @@ class EqualizerDspEngine(
                 }
                 sampleCursor += blockSamples
             } else {
+                val activeBandMask = computeActiveBandMask()
+                val anyBandActive = activeBandMask != 0
                 for (frame in 0 until blockFrames) {
                     if (wetRamping) wet = wetStart + wetStep * (frame + 1)
                     if (preampRamping) preamp = preampStart + preampStep * (frame + 1)
                     if (anyBandRamping) {
                         for (band in 0 until EqualizerSpec.BAND_COUNT) {
-                            if ((currentBypassedBandMask and (1 shl band)) == 0) {
+                            if ((activeBandMask and (1 shl band)) != 0) {
                                 val filter = filters[band]
                                 if (filter.isRamping) {
                                     filter.advanceFrame()
@@ -542,11 +551,13 @@ class EqualizerDspEngine(
                         val dry = if (raw.isFinite()) raw.toDouble() else 0.0
 
                         var signal = dry * preamp
-                        for (band in 0 until EqualizerSpec.BAND_COUNT) {
-                            if ((currentBypassedBandMask and (1 shl band)) == 0) {
-                                val filter = filters[band]
-                                if (!filter.isUnity) {
-                                    signal = filter.processSampleAtCurrentCoefficients(ch, signal)
+                        if (anyBandActive) {
+                            for (band in 0 until EqualizerSpec.BAND_COUNT) {
+                                if ((activeBandMask and (1 shl band)) != 0) {
+                                    val filter = filters[band]
+                                    if (!filter.isUnity) {
+                                        signal = filter.processSampleAtCurrentCoefficients(ch, signal)
+                                    }
                                 }
                             }
                         }
@@ -646,6 +657,17 @@ class EqualizerDspEngine(
             }
         }
         return false
+    }
+
+    private fun computeActiveBandMask(): Int {
+        var mask = 0
+        for (band in 0 until EqualizerSpec.BAND_COUNT) {
+            val bit = 1 shl band
+            if ((currentBypassedBandMask and bit) == 0 && !filters[band].isUnity) {
+                mask = mask or bit
+            }
+        }
+        return mask
     }
 
     private fun advanceSmoothedParameters(alpha: Double) {

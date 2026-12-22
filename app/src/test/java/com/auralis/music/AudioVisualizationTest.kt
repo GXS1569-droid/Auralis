@@ -395,4 +395,30 @@ class AudioVisualizationTest {
             VisualizationUiMath.statusLine(isConnected = true, configEnabled = true, frame = activeFrame)
         )
     }
+
+    @Test
+    fun pipeline_captureActiveGatesRingBufferWritesWithoutDroppingOrStalingFrames() {
+        val pipeline = AudioVisualizationPipeline()
+        pipeline.onFormatConfigured(sampleRateHz = 48_000, channelCount = 2)
+
+        val frames = 128
+        val inactiveChunk = FloatArray(frames * 2) { 0.4f }
+        pipeline.setCaptureActive(false)
+        pipeline.onSamplesProcessed(inactiveChunk, frameCount = frames, offset = 0, channelCount = 2)
+
+        val drainL = FloatArray(256)
+        val drainR = FloatArray(256)
+        assertEquals(0L, pipeline.ringBuffer.droppedFrameCount)
+        assertEquals(0, pipeline.ringBuffer.drainInto(drainL, drainR))
+
+        val activeChunk = FloatArray(frames * 2) { idx -> if (idx % 2 == 0) 0.5f else -0.5f }
+        pipeline.setCaptureActive(true)
+        pipeline.onSamplesProcessed(activeChunk, frameCount = frames, offset = 0, channelCount = 2)
+
+        assertEquals(0L, pipeline.ringBuffer.droppedFrameCount)
+        assertEquals(frames, pipeline.ringBuffer.drainInto(drainL, drainR))
+        assertEquals(0.5f, drainL[0], 0.0f)
+        assertEquals(-0.5f, drainR[0], 0.0f)
+        pipeline.release()
+    }
 }

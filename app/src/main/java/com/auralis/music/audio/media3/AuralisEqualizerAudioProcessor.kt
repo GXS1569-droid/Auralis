@@ -221,10 +221,13 @@ class AuralisEqualizerAudioProcessor(
      * [inputBuffer] contents, limit, or byte order.
      */
     override fun queueInput(inputBuffer: ByteBuffer) {
+        if (!processorConfigured) {
+            return
+        }
         val bytesPerFrame = activeBytesPerFrame
         val channels = activeChannelCount
         val encoding = activeEncoding
-        if (!processorConfigured || bytesPerFrame <= 0 || channels <= 0) {
+        if (bytesPerFrame <= 0 || channels <= 0) {
             return
         }
 

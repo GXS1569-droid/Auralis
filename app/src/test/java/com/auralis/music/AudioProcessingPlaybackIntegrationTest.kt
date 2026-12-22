@@ -442,6 +442,167 @@ class AudioProcessingPlaybackIntegrationTest {
         )
     }
 
+    @Test
+    fun processor_pcm16RoundingBoundsAndPartialFramesPreserveBufferContracts() {
+        val processor = AuralisEqualizerAudioProcessor()
+        val format = AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT)
+        assertEquals(format, processor.configure(format))
+        processor.updateProcessingState(
+            AudioProcessingState.DEFAULT.copy(
+                eqEnabled = true,
+                limiterEnabled = false,
+                preampDb = 6.0f
+            )
+        )
+        processor.flush(StreamMetadata.DEFAULT)
+
+        // Two complete stereo frames (8 bytes) plus 3 trailing partial-frame bytes.
+        val input = ByteBuffer.allocateDirect(11).order(ByteOrder.nativeOrder())
+        input.putShort(-32_768)
+        input.putShort(32_767)
+        input.putShort(1)
+        input.putShort(-1)
+        input.put(0x11)
+        input.put(0x22)
+        input.put(0x33)
+        input.flip()
+        val originalLimit = input.limit()
+        val originalOrder = input.order()
+
+        processor.queueInput(input)
+
+        // Only whole frames (8 bytes) are consumed; trailing partial frame remains intact.
+        assertEquals(8, input.position())
+        assertEquals(3, input.remaining())
+        assertEquals(originalLimit, input.limit())
+        assertEquals(originalOrder, input.order())
+
+        val output = processor.output.order(ByteOrder.nativeOrder())
+        assertEquals(8, output.remaining())
+        // +6 dB preamp clips full-scale extremes safely to Short.MIN_VALUE / Short.MAX_VALUE.
+        assertEquals(Short.MIN_VALUE, output.getShort())
+        assertEquals(Short.MAX_VALUE, output.getShort())
+        // Small values (+1 / -1) scale accurately (~2x) and keep exact opposite symmetry.
+        val posSmall = output.getShort().toInt()
+        val negSmall = output.getShort().toInt()
+        assertEquals(2, posSmall)
+        assertEquals(-2, negSmall)
+
+        // Trailing partial frame alone produces no output and leaves position untouched.
+        processor.queueInput(input)
+        assertEquals(8, input.position())
+        assertEquals(3, input.remaining())
+        processor.reset()
+    }
+
+    @Test
+    fun processor_chunkBoundarySplittingMatchesContinuousProcessingWithBufferReuse() {
+        val state = AudioProcessingOperations.applyPreset(
+            AudioProcessingState.DEFAULT.copy(eqEnabled = true, limiterEnabled = false),
+            EqualizerPresets.BASS_BOOST_NAME
+        )
+        val chunkedProcessor = AuralisEqualizerAudioProcessor(scratchCapacityFrames = 64)
+        val singleChunkProcessor = AuralisEqualizerAudioProcessor(scratchCapacityFrames = 512)
+        val format = AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT)
+
+        assertEquals(format, chunkedProcessor.configure(format))
+        assertEquals(format, singleChunkProcessor.configure(format))
+        chunkedProcessor.updateProcessingState(state)
+        singleChunkProcessor.updateProcessingState(state)
+        chunkedProcessor.flush(StreamMetadata.DEFAULT)
+        singleChunkProcessor.flush(StreamMetadata.DEFAULT)
+
+        val frames = 256
+        val samples = FloatArray(frames * 2) { idx ->
+            val frame = idx / 2
+            val freq = if (idx % 2 == 0) 62.0 else 1000.0
+            (0.25 * sin(2.0 * PI * freq * frame / 48_000.0)).toFloat()
+        }
+
+        // Process repeatedly to exercise Media3 reusable output buffer and scratch buffer reuse.
+        repeat(3) {
+            val chunkedIn = floatBufferOf(*samples)
+            val singleIn = floatBufferOf(*samples)
+            chunkedProcessor.queueInput(chunkedIn)
+            singleChunkProcessor.queueInput(singleIn)
+            val chunkedOut = chunkedProcessor.output.order(ByteOrder.nativeOrder())
+            val singleOut = singleChunkProcessor.output.order(ByteOrder.nativeOrder())
+            assertEquals(samples.size * 4, chunkedOut.remaining())
+            assertEquals(singleOut.remaining(), chunkedOut.remaining())
+            for (i in samples.indices) {
+                assertEquals(
+                    "Chunk boundary mismatch at sample $i",
+                    singleOut.getFloat(),
+                    chunkedOut.getFloat(),
+                    0.0f
+                )
+            }
+        }
+        chunkedProcessor.reset()
+        singleChunkProcessor.reset()
+    }
+
+    @Test
+    fun processor_dualDeckMirrorStateProducesConsistentOutputForCrossfade() {
+        val state = AudioProcessingOperations.applyPreset(
+            AudioProcessingState.DEFAULT.copy(
+                eqEnabled = true,
+                limiterEnabled = true,
+                preampDb = -2.0f
+            ),
+            EqualizerPresets.BASS_BOOST_NAME
+        )
+        val primaryDeck = AuralisEqualizerAudioProcessor()
+        val outgoingDeck = AuralisEqualizerAudioProcessor()
+
+        // Mirror CrossfadePlaybackCoordinator behavior: identical immutable state on separate engines.
+        primaryDeck.updateProcessingState(state)
+        outgoingDeck.updateProcessingState(state)
+
+        val floatFormat = AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT)
+        assertEquals(floatFormat, primaryDeck.configure(floatFormat))
+        assertEquals(floatFormat, outgoingDeck.configure(floatFormat))
+        primaryDeck.flush(StreamMetadata.DEFAULT)
+        outgoingDeck.flush(StreamMetadata.DEFAULT)
+
+        val frames = 192
+        val floatSamples = FloatArray(frames * 2) { idx ->
+            val frame = idx / 2
+            (0.3 * sin(2.0 * PI * 125.0 * frame / 48_000.0)).toFloat()
+        }
+        primaryDeck.queueInput(floatBufferOf(*floatSamples))
+        outgoingDeck.queueInput(floatBufferOf(*floatSamples))
+        val primaryOut = primaryDeck.output.order(ByteOrder.nativeOrder())
+        val outgoingOut = outgoingDeck.output.order(ByteOrder.nativeOrder())
+        assertEquals(primaryOut.remaining(), outgoingOut.remaining())
+        for (i in floatSamples.indices) {
+            assertEquals("Float deck mismatch at $i", primaryOut.getFloat(), outgoingOut.getFloat(), 0.0f)
+        }
+
+        // Verify PCM16 parity as well.
+        val pcm16Format = AudioFormat(44_100, 2, C.ENCODING_PCM_16BIT)
+        assertEquals(pcm16Format, primaryDeck.configure(pcm16Format))
+        assertEquals(pcm16Format, outgoingDeck.configure(pcm16Format))
+        primaryDeck.flush(StreamMetadata.DEFAULT)
+        outgoingDeck.flush(StreamMetadata.DEFAULT)
+
+        val pcm16Samples = ShortArray(frames * 2) { idx ->
+            val frame = idx / 2
+            (10_000.0 * sin(2.0 * PI * 250.0 * frame / 44_100.0)).toInt().toShort()
+        }
+        primaryDeck.queueInput(pcm16BufferOf(*pcm16Samples))
+        outgoingDeck.queueInput(pcm16BufferOf(*pcm16Samples))
+        val primaryPcm = primaryDeck.output.order(ByteOrder.nativeOrder())
+        val outgoingPcm = outgoingDeck.output.order(ByteOrder.nativeOrder())
+        assertEquals(primaryPcm.remaining(), outgoingPcm.remaining())
+        for (i in pcm16Samples.indices) {
+            assertEquals("PCM16 deck mismatch at $i", primaryPcm.getShort(), outgoingPcm.getShort())
+        }
+
+        primaryDeck.reset()
+        outgoingDeck.reset()
+    }
+
     private fun floatBufferOf(vararg samples: Float): ByteBuffer {
         val buffer = ByteBuffer.allocateDirect(samples.size * 4).order(ByteOrder.nativeOrder())
         for (sample in samples) {

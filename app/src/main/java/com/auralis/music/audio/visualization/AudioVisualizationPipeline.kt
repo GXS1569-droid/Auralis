@@ -43,6 +43,9 @@ class AudioVisualizationPipeline(
     @Volatile
     private var released: Boolean = false
 
+    @Volatile
+    private var captureActive: Boolean = true
+
     val currentConfig: VisualizationConfig
         get() = configRef.get()
 
@@ -61,13 +64,18 @@ class AudioVisualizationPipeline(
         ringBuffer.onFormatConfigured(sampleRateHz, channelCount)
     }
 
+    fun setCaptureActive(active: Boolean) {
+        if (released) return
+        captureActive = active
+    }
+
     override fun onSamplesProcessed(
         interleavedFloat: FloatArray,
         frameCount: Int,
         offset: Int,
         channelCount: Int
     ) {
-        if (released || !configRef.get().enabled) return
+        if (released || !captureActive || !configRef.get().enabled) return
         ringBuffer.writeInterleavedFloat(
             buffer = interleavedFloat,
             frameCount = frameCount,

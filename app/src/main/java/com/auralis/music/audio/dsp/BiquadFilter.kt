@@ -356,6 +356,9 @@ class BiquadFilter(
         coefficientRampStep = 0
         coefficientRampRemaining = 0
         unity = nextB0 == 1.0 && nextB1 == 0.0 && nextB2 == 0.0 && nextA1 == 0.0 && nextA2 == 0.0
+        if (unity) {
+            clearDelayLines()
+        }
     }
 
     private fun setTargetCoefficients(nextB0: Double, nextB1: Double, nextB2: Double, nextA1: Double, nextA2: Double, smoothingFrames: Int) {
