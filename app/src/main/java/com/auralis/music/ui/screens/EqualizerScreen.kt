@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import com.auralis.music.audio.dsp.AudioProcessingOperations
 import com.auralis.music.audio.dsp.AudioProcessingState
 import com.auralis.music.audio.dsp.EqualizerPresets
+import com.auralis.music.audio.dsp.EqualizerResponseStatus
 import com.auralis.music.audio.dsp.EqualizerSpec
 import com.auralis.music.playback.AudioProcessingRuntimeSnapshot
 import com.auralis.music.ui.components.AuralisGlassPanel
@@ -118,6 +119,20 @@ fun EqualizerScreen(
 
     val isAtExactFlat = remember(currentState) { EqualizerUiMath.isAtExactFlat(currentState) }
     val canRestoreCustom = remember(currentState) { EqualizerUiMath.canRestoreCustom(currentState) }
+    val eqResponseEstimate = remember(
+        currentState.eqEnabled,
+        currentState.preampDb,
+        currentState.bandsDb,
+        snapshot.isProcessorActive,
+        snapshot.sampleRateHz,
+        snapshot.bypassedBandMask
+    ) {
+        currentState.estimateEqResponse(
+            sampleRateHz = snapshot.sampleRateHz,
+            isProcessorActive = snapshot.isProcessorActive,
+            bypassedBandMask = snapshot.bypassedBandMask
+        )
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -152,18 +167,49 @@ fun EqualizerScreen(
                     color = if (snapshot.isProcessorActive) palette.accent else AuralisColors.TextSecondary
                 )
 
-                if (currentState.hasHeadroomWarning) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    val protectionNote = if (currentState.limiterEnabled) {
-                        "Output limiter active"
-                    } else {
-                        "Output limiter is off"
+                val responsePeakDb = eqResponseEstimate.peakGainDb
+                val responsePeakFreqHz = eqResponseEstimate.peakFrequencyHz
+                when {
+                    !currentState.eqEnabled -> Unit
+                    eqResponseEstimate.status == EqualizerResponseStatus.UNAVAILABLE_SAMPLE_RATE -> {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Estimated EQ peak unavailable · awaiting active playback sample rate",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AuralisColors.TextSecondary
+                        )
                     }
-                    Text(
-                        text = "Peak estimate ${EqualizerUiMath.formatDbGain(currentState.peakEstimatedGainDb)} dB · $protectionNote",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                        color = if (currentState.limiterEnabled) AuralisColors.TextSecondary else palette.secondary
-                    )
+                    eqResponseEstimate.status != EqualizerResponseStatus.VALID ||
+                        responsePeakDb == null ||
+                        responsePeakFreqHz == null -> {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Estimated EQ peak unavailable · invalid filter configuration",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.secondary
+                        )
+                    }
+                    eqResponseEstimate.hasHeadroomWarning -> {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        val protectionNote = if (currentState.limiterEnabled) {
+                            "Output limiter enabled"
+                        } else {
+                            "Output limiter is off"
+                        }
+                        val peakLabel = EqualizerUiMath.formatDbGain(responsePeakDb.toFloat())
+                        val freqLabel = EqualizerUiMath.formatResponseFrequencyLabel(responsePeakFreqHz)
+                        Text(
+                            text = "Headroom warning · Estimated EQ peak $peakLabel dB at $freqLabel · $protectionNote",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            color = if (currentState.limiterEnabled) AuralisColors.TextSecondary else palette.secondary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Static EQ + preamp response · not measured output or limiter gain reduction",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AuralisColors.TextSecondary
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -842,6 +888,15 @@ internal object EqualizerUiMath {
         sampleRateHz <= 0 -> "—"
         sampleRateHz % 1000 == 0 -> "${sampleRateHz / 1000} kHz"
         else -> String.format(Locale.US, "%.1f kHz", sampleRateHz / 1000.0)
+    }
+
+    fun formatResponseFrequencyLabel(frequencyHz: Double): String {
+        if (!frequencyHz.isFinite() || frequencyHz <= 0.0) return "—"
+        return if (frequencyHz >= 1000.0) {
+            String.format(Locale.US, "%.1f kHz", frequencyHz / 1000.0)
+        } else {
+            "${frequencyHz.roundToInt()} Hz"
+        }
     }
 
     fun isAtExactFlat(state: AudioProcessingState): Boolean =

@@ -82,11 +82,37 @@ data class AudioProcessingState(
     val displayPresetLabel: String
         get() = activePresetName ?: EqualizerPresets.CUSTOM_LABEL
 
-    val peakEstimatedGainDb: Float
-        get() = preampDb + (bandsDb.maxOrNull() ?: 0.0f)
+    /**
+     * Sample-rate-less peak gain accessor. Returns `0.0f` when EQ is bypassed (matching
+     * `EqualizerDspEngine`) and `null` when EQ is active because combined EQ headroom
+     * depends on the active playback sample rate and Nyquist-bypassed bands.
+     *
+     * Use [estimateEqResponse] with the runtime sample rate for the combined response estimate.
+     */
+    val peakEstimatedGainDb: Float?
+        get() = if (eqEnabled) null else 0.0f
 
+    /**
+     * Sample-rate-less headroom warning flag. Always `false` without an active sample rate;
+     * use [estimateEqResponse]`.hasHeadroomWarning` for combined EQ headroom warnings.
+     */
     val hasHeadroomWarning: Boolean
-        get() = eqEnabled && peakEstimatedGainDb > 0.0f
+        get() = false
+
+    /**
+     * Computes the static combined EQ-plus-preamp frequency-response estimate using
+     * AURALIS's actual RBJ peaking coefficients for [sampleRateHz] and [bypassedBandMask].
+     */
+    fun estimateEqResponse(
+        sampleRateHz: Int,
+        isProcessorActive: Boolean = sampleRateHz > 0,
+        bypassedBandMask: Int = 0
+    ): EqualizerResponseEstimate = EqualizerResponseCalculator.estimateForRuntime(
+        state = this,
+        isProcessorActive = isProcessorActive,
+        sampleRateHz = sampleRateHz,
+        bypassedBandMask = bypassedBandMask
+    )
 
     val statusLabel: String
         get() = when {
