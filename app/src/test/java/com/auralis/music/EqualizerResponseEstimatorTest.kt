@@ -3,8 +3,10 @@ package com.auralis.music
 import com.auralis.music.audio.dsp.AudioProcessingOperations
 import com.auralis.music.audio.dsp.AudioProcessingState
 import com.auralis.music.audio.dsp.BiquadCoefficients
+import com.auralis.music.audio.dsp.EqualizerBandSpec
 import com.auralis.music.audio.dsp.EqualizerPresets
 import com.auralis.music.audio.dsp.EqualizerResponseCalculator
+import com.auralis.music.audio.dsp.EqualizerResponseEstimate
 import com.auralis.music.audio.dsp.EqualizerResponseStatus
 import com.auralis.music.audio.dsp.EqualizerSpec
 import com.auralis.music.audio.dsp.RbjPeakingBiquad
@@ -342,6 +344,209 @@ class EqualizerResponseEstimatorTest {
         assertEquals("62 Hz", EqualizerUiMath.formatResponseFrequencyLabel(61.98))
         assertEquals("1.4 kHz", EqualizerUiMath.formatResponseFrequencyLabel(1414.2))
         assertEquals("—", EqualizerUiMath.formatResponseFrequencyLabel(Double.NaN))
+    }
+
+    @Test
+    fun k_headroomWarningThresholdBoundaryHandlesFloatingPointRoundOffAndRealBoosts() {
+        val eps = EqualizerResponseCalculator.HEADROOM_WARNING_EPSILON_DB
+        fun validEstimate(peakDb: Double?) = EqualizerResponseEstimate(
+            status = EqualizerResponseStatus.VALID,
+            peakGainDb = peakDb,
+            peakFrequencyHz = if (peakDb != null) 1000.0 else null,
+            preampGainDb = 0.0,
+            sampleRateHz = 48_000,
+            activeBandCount = 1,
+            bypassedBandMask = 0
+        )
+
+        // Exact zero, negative, IEEE-754 noise (~1.24e-14 dB), and values <= epsilon must not warn.
+        assertFalse(validEstimate(-1e-6).hasHeadroomWarning)
+        assertFalse(validEstimate(0.0).hasHeadroomWarning)
+        assertFalse(validEstimate(1.2434497875801753e-14).hasHeadroomWarning)
+        assertFalse(validEstimate(eps * 0.5).hasHeadroomWarning)
+        assertFalse(validEstimate(eps).hasHeadroomWarning)
+        assertFalse(validEstimate(null).hasHeadroomWarning)
+
+        // Values strictly above epsilon must trigger the warning.
+        assertTrue(validEstimate(eps * 2.0).hasHeadroomWarning)
+        assertTrue(validEstimate(0.01).hasHeadroomWarning)
+        assertTrue(validEstimate(0.1).hasHeadroomWarning)
+
+        // End-to-end check on the exact +6.0 dB / -6.0 dB case that failed CI.
+        val balanced = AudioProcessingOperations.setBandGain(
+            AudioProcessingState.DEFAULT.copy(eqEnabled = true, preampDb = -6.0f),
+            bandIndex = 5,
+            gainDb = 6.0f
+        )
+        val balancedEstimate = EqualizerResponseCalculator.estimate(balanced, sampleRateHz = 48_000)
+        assertEquals(EqualizerResponseStatus.VALID, balancedEstimate.status)
+        assertEquals(0.0, balancedEstimate.peakGainDb!!, 1e-12)
+        assertFalse(balancedEstimate.hasHeadroomWarning)
+    }
+
+    @Test
+    fun l_invalidFrequencyInvalidQAndFailedCoefficientsReturnExplicitInvalidEstimate() {
+        val singleBoost = AudioProcessingState.DEFAULT.copy(
+            eqEnabled = true,
+            activePresetName = null,
+            preampDb = 0.0f,
+            bandsDb = listOf(6.0f)
+        )
+
+        val invalidSpecs = listOf(
+            EqualizerBandSpec(index = 0, centerFrequencyHz = 0, label = "0", qFactor = 1.41),
+            EqualizerBandSpec(index = 0, centerFrequencyHz = -100, label = "-100", qFactor = 1.41),
+            EqualizerBandSpec(index = 0, centerFrequencyHz = 1000, label = "1k", qFactor = 0.0),
+            EqualizerBandSpec(index = 0, centerFrequencyHz = 1000, label = "1k", qFactor = -1.41),
+            EqualizerBandSpec(index = 0, centerFrequencyHz = 1000, label = "1k", qFactor = Double.NaN),
+            EqualizerBandSpec(index = 0, centerFrequencyHz = 1000, label = "1k", qFactor = Double.POSITIVE_INFINITY)
+        )
+
+        for (badSpec in invalidSpecs) {
+            val res = EqualizerResponseCalculator.estimateWithSpecs(
+                bandSpecs = listOf(badSpec),
+                state = singleBoost,
+                sampleRateHz = 48_000
+            )
+            assertEquals("Expected INVALID_CONFIGURATION for $badSpec", EqualizerResponseStatus.INVALID_CONFIGURATION, res.status)
+            assertNull(res.peakGainDb)
+            assertNull(res.peakFrequencyHz)
+            assertFalse(res.isValid)
+            assertFalse(res.hasHeadroomWarning)
+            assertNotNull(res.diagnosticDetail)
+        }
+
+        // Empty band specification must also return INVALID_CONFIGURATION.
+        val emptySpec = EqualizerResponseCalculator.estimateWithSpecs(
+            bandSpecs = emptyList(),
+            state = singleBoost,
+            sampleRateHz = 48_000
+        )
+        assertEquals(EqualizerResponseStatus.INVALID_CONFIGURATION, emptySpec.status)
+        assertNotNull(emptySpec.diagnosticDetail)
+
+        // Non-finite coefficient entries must fail explicitly with diagnostic detail.
+        val nanCoeff = EqualizerResponseCalculator.estimateForCoefficients(
+            listOf(BiquadCoefficients(Double.NaN, 0.0, 0.0, 0.0, 0.0)),
+            sampleRateHz = 48_000
+        )
+        assertEquals(EqualizerResponseStatus.INVALID_CONFIGURATION, nanCoeff.status)
+        assertNull(nanCoeff.peakGainDb)
+        assertNotNull(nanCoeff.diagnosticDetail)
+    }
+
+    @Test
+    fun m_incompleteBandConfigurationReturnsInvalidInsteadOfPaddingDefaults() {
+        val sampleRate = 48_000
+
+        for (size in intArrayOf(0, 4, 11, 13)) {
+            val incomplete = AudioProcessingState.DEFAULT.copy(
+                eqEnabled = true,
+                activePresetName = null,
+                bandsDb = List(size) { 3.0f }
+            )
+            val result = EqualizerResponseCalculator.estimate(incomplete, sampleRate)
+            assertEquals(
+                "Expected INVALID_CONFIGURATION for band count $size",
+                EqualizerResponseStatus.INVALID_CONFIGURATION,
+                result.status
+            )
+            assertNull(result.peakGainDb)
+            assertFalse(result.isValid)
+            assertFalse(result.hasHeadroomWarning)
+            assertNotNull(result.diagnosticDetail)
+        }
+
+        // Legitimate default 12-band configuration remains valid.
+        val defaultEnabled = AudioProcessingState.DEFAULT.copy(eqEnabled = true)
+        val defaultRes = EqualizerResponseCalculator.estimate(defaultEnabled, sampleRate)
+        assertEquals(EqualizerResponseStatus.VALID, defaultRes.status)
+        assertEquals(0.0, defaultRes.peakGainDb!!, 1e-12)
+
+        // Explicitly bypassed band inside a complete 12-band config remains valid.
+        val validWithBypass = AudioProcessingOperations.setBandGain(defaultEnabled, 11, 12.0f)
+        val bypassedRes = EqualizerResponseCalculator.estimate(validWithBypass, sampleRate, bypassedBandMask = 1 shl 11)
+        assertEquals(EqualizerResponseStatus.VALID, bypassedRes.status)
+        assertEquals(0, bypassedRes.activeBandCount)
+        assertEquals(0.0, bypassedRes.peakGainDb!!, 0.0)
+
+        // Disabled EQ matches DSP engine bypass even with truncated band list.
+        val disabledIncomplete = AudioProcessingState.DEFAULT.copy(
+            eqEnabled = false,
+            activePresetName = null,
+            bandsDb = listOf(12.0f)
+        )
+        val disabledRes = EqualizerResponseCalculator.estimate(disabledIncomplete, sampleRate)
+        assertEquals(EqualizerResponseStatus.VALID, disabledRes.status)
+        assertEquals(0.0, disabledRes.peakGainDb!!, 0.0)
+        assertFalse(disabledRes.hasHeadroomWarning)
+    }
+
+    @Test
+    fun n_uiHeadroomBannerStateDistinguishesAllStatusesAndLimiterEnabledWording() {
+        val validBoost = EqualizerResponseEstimate(
+            status = EqualizerResponseStatus.VALID,
+            peakGainDb = 15.29,
+            peakFrequencyHz = 62.04,
+            preampGainDb = 0.0,
+            sampleRateHz = 48_000,
+            activeBandCount = 4,
+            bypassedBandMask = 0
+        )
+        val validFlat = validBoost.copy(peakGainDb = 0.0, activeBandCount = 0)
+        val unavailable = validBoost.copy(
+            status = EqualizerResponseStatus.UNAVAILABLE_SAMPLE_RATE,
+            peakGainDb = null,
+            peakFrequencyHz = null,
+            sampleRateHz = null
+        )
+        val invalid = validBoost.copy(
+            status = EqualizerResponseStatus.INVALID_CONFIGURATION,
+            peakGainDb = null,
+            peakFrequencyHz = null
+        )
+        val numericalFailure = validBoost.copy(
+            status = EqualizerResponseStatus.NUMERICAL_FAILURE,
+            peakGainDb = null,
+            peakFrequencyHz = null
+        )
+
+        // Disabled EQ or valid flat response hides banner.
+        assertFalse(EqualizerUiMath.headroomBannerState(eqEnabled = false, limiterEnabled = true, validBoost).visible)
+        assertFalse(EqualizerUiMath.headroomBannerState(eqEnabled = true, limiterEnabled = true, validFlat).visible)
+
+        // Valid boost with limiter enabled distinguishes static estimate from measured gain reduction.
+        val limiterOn = EqualizerUiMath.headroomBannerState(eqEnabled = true, limiterEnabled = true, validBoost)
+        assertTrue(limiterOn.visible)
+        assertFalse(limiterOn.isWarning)
+        assertTrue(limiterOn.primaryText!!.contains("+15.3 dB"))
+        assertTrue(limiterOn.primaryText!!.contains("62 Hz"))
+        assertTrue(limiterOn.primaryText!!.contains("Output limiter enabled"))
+        assertFalse(limiterOn.primaryText!!.contains("limiter active", ignoreCase = true))
+        assertTrue(limiterOn.secondaryText!!.contains("not measured"))
+
+        // Valid boost with limiter off flags warning.
+        val limiterOff = EqualizerUiMath.headroomBannerState(eqEnabled = true, limiterEnabled = false, validBoost)
+        assertTrue(limiterOff.visible)
+        assertTrue(limiterOff.isWarning)
+        assertTrue(limiterOff.primaryText!!.contains("Output limiter is off"))
+
+        // Unavailable, invalid, and numerical failure states never show numeric peaks.
+        val unavailableUi = EqualizerUiMath.headroomBannerState(eqEnabled = true, limiterEnabled = true, unavailable)
+        assertTrue(unavailableUi.visible)
+        assertFalse(unavailableUi.isWarning)
+        assertTrue(unavailableUi.primaryText!!.contains("unavailable"))
+        assertFalse(unavailableUi.primaryText!!.contains("dB"))
+
+        val invalidUi = EqualizerUiMath.headroomBannerState(eqEnabled = true, limiterEnabled = true, invalid)
+        assertTrue(invalidUi.visible)
+        assertTrue(invalidUi.isWarning)
+        assertTrue(invalidUi.primaryText!!.contains("invalid filter configuration"))
+
+        val numericalUi = EqualizerUiMath.headroomBannerState(eqEnabled = true, limiterEnabled = true, numericalFailure)
+        assertTrue(numericalUi.visible)
+        assertTrue(numericalUi.isWarning)
+        assertTrue(numericalUi.primaryText!!.contains("numerical evaluation failed"))
     }
 
     private data class ReferencePeak(val peakDb: Double, val peakFreqHz: Double)

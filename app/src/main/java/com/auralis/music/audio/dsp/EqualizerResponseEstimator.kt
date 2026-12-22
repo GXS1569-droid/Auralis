@@ -37,7 +37,8 @@ data class EqualizerResponseEstimate(
     val preampGainDb: Double,
     val sampleRateHz: Int?,
     val activeBandCount: Int,
-    val bypassedBandMask: Int
+    val bypassedBandMask: Int,
+    val diagnosticDetail: String? = null
 ) {
     /** True only when the calculation succeeded with finite peak gain and frequency. */
     val isValid: Boolean
@@ -47,9 +48,12 @@ data class EqualizerResponseEstimate(
             peakFrequencyHz != null &&
             peakFrequencyHz.isFinite()
 
-    /** True when a valid static EQ-plus-preamp response estimate exceeds `0.0 dB`. */
+    /**
+     * True when a valid static EQ-plus-preamp response estimate exceeds `0.0 dB` by more than
+     * [EqualizerResponseCalculator.HEADROOM_WARNING_EPSILON_DB].
+     */
     val hasHeadroomWarning: Boolean
-        get() = isValid && peakGainDb!! > 0.0
+        get() = isValid && peakGainDb!! > EqualizerResponseCalculator.HEADROOM_WARNING_EPSILON_DB
 }
 
 /**
@@ -73,6 +77,13 @@ object EqualizerResponseCalculator {
     const val MAX_NYQUIST_EVAL_RATIO: Double = 0.499
     const val COARSE_STEP_COUNT: Int = 512
     const val REFINEMENT_ITERATIONS: Int = 24
+
+    /**
+     * Positive floating-point tolerance above `0.0 dB` required to trigger a static headroom
+     * warning. Prevents IEEE-754 round-off (e.g., `~1e-14 dB` when a `+6.0 dB` peaking filter
+     * is offset by `-6.0 dB` preamp) from producing a false warning on a net-zero peak.
+     */
+    const val HEADROOM_WARNING_EPSILON_DB: Double = 1e-6
 
     private const val ALL_BANDS_MASK: Int = (1 shl EqualizerSpec.BAND_COUNT) - 1
     private val INV_PHI: Double = (sqrt(5.0) - 1.0) * 0.5
@@ -140,9 +151,30 @@ object EqualizerResponseCalculator {
         state: AudioProcessingState,
         sampleRateHz: Int,
         bypassedBandMask: Int = 0
+    ): EqualizerResponseEstimate = estimateWithSpecs(
+        bandSpecs = EqualizerSpec.BAND_SPECS,
+        state = state,
+        sampleRateHz = sampleRateHz,
+        bypassedBandMask = bypassedBandMask
+    )
+
+    /**
+     * Shared implementation parameterized by [bandSpecs] so production uses
+     * [EqualizerSpec.BAND_SPECS] exclusively while unit tests can verify explicit rejection
+     * of invalid frequencies, Q factors, incomplete band lists, and failed coefficients.
+     */
+    internal fun estimateWithSpecs(
+        bandSpecs: List<EqualizerBandSpec>,
+        state: AudioProcessingState,
+        sampleRateHz: Int,
+        bypassedBandMask: Int = 0
     ): EqualizerResponseEstimate {
         if (!state.preampDb.isFinite()) {
-            return invalidResult(preampGainDb = 0.0, sampleRateHz = sampleRateHz.takeIf { it > 0 })
+            return invalidResult(
+                preampGainDb = 0.0,
+                sampleRateHz = sampleRateHz.takeIf { it > 0 },
+                diagnosticDetail = "Non-finite preamp gain"
+            )
         }
         val preampDb = EqualizerSpec.normalizePreampDb(state.preampDb).toDouble()
 
@@ -168,27 +200,70 @@ object EqualizerResponseCalculator {
                 preampGainDb = preampDb,
                 sampleRateHz = null,
                 activeBandCount = 0,
-                bypassedBandMask = ALL_BANDS_MASK
+                bypassedBandMask = ALL_BANDS_MASK,
+                diagnosticDetail = "Sample rate unavailable ($sampleRateHz)"
+            )
+        }
+
+        if (bandSpecs.isEmpty()) {
+            return invalidResult(
+                preampGainDb = preampDb,
+                sampleRateHz = sampleRateHz,
+                diagnosticDetail = "Empty band specification"
+            )
+        }
+
+        val bandCount = bandSpecs.size
+        if (state.bandsDb.size != bandCount) {
+            return invalidResult(
+                preampGainDb = preampDb,
+                sampleRateHz = sampleRateHz,
+                diagnosticDetail = "Incomplete EQ band configuration: expected $bandCount, got ${state.bandsDb.size}"
             )
         }
 
         val fs = sampleRateHz.toDouble()
-        val activeCoeffs = ArrayList<BiquadCoefficients>(EqualizerSpec.BAND_COUNT)
-        val activeCenterFreqs = DoubleArray(EqualizerSpec.BAND_COUNT)
+        val maskLimit = if (bandCount >= 31) -1 else (1 shl bandCount) - 1
+        val activeCoeffs = ArrayList<BiquadCoefficients>(bandCount)
+        val activeCenterFreqs = DoubleArray(bandCount)
         var activeCenterCount = 0
-        var effectiveBypassedMask = bypassedBandMask and ALL_BANDS_MASK
+        var effectiveBypassedMask = bypassedBandMask and maskLimit
 
-        for (band in 0 until EqualizerSpec.BAND_COUNT) {
-            val spec = EqualizerSpec.BAND_SPECS[band]
-            val bit = 1 shl band
+        for (band in 0 until bandCount) {
+            val spec = bandSpecs[band]
+            val bit = if (band < 31) 1 shl band else 0
             val fc = spec.centerFrequencyHz.toDouble()
-            val rawGain = state.bandsDb.getOrNull(band) ?: EqualizerSpec.DEFAULT_BAND_GAIN_DB
+            val q = spec.qFactor
+
+            if (!fc.isFinite() || fc <= 0.0) {
+                return invalidResult(
+                    preampGainDb = preampDb,
+                    sampleRateHz = sampleRateHz,
+                    bypassedBandMask = effectiveBypassedMask,
+                    diagnosticDetail = "Invalid center frequency for band $band: ${spec.centerFrequencyHz}"
+                )
+            }
+            if (!q.isFinite() || q <= 0.0) {
+                return invalidResult(
+                    preampGainDb = preampDb,
+                    sampleRateHz = sampleRateHz,
+                    bypassedBandMask = effectiveBypassedMask,
+                    diagnosticDetail = "Invalid Q factor for band $band: $q"
+                )
+            }
+
+            val rawGain = state.bandsDb[band]
             if (!rawGain.isFinite()) {
-                return invalidResult(preampGainDb = preampDb, sampleRateHz = sampleRateHz)
+                return invalidResult(
+                    preampGainDb = preampDb,
+                    sampleRateHz = sampleRateHz,
+                    bypassedBandMask = effectiveBypassedMask,
+                    diagnosticDetail = "Non-finite gain for band $band: $rawGain"
+                )
             }
             val gainDb = EqualizerSpec.normalizeBandGain(rawGain).toDouble()
 
-            if (!RbjPeakingBiquad.isFrequencySupported(fc, fs) || (effectiveBypassedMask and bit) != 0) {
+            if (!RbjPeakingBiquad.isFrequencySupported(fc, fs) || (bit != 0 && (effectiveBypassedMask and bit) != 0)) {
                 effectiveBypassedMask = effectiveBypassedMask or bit
                 continue
             }
@@ -199,12 +274,16 @@ object EqualizerResponseCalculator {
             val coeffs = RbjPeakingBiquad.computeCoefficients(
                 sampleRateHz = fs,
                 centerFrequencyHz = fc,
-                qFactor = spec.qFactor,
+                qFactor = q,
                 gainDb = gainDb
             )
             if (coeffs == null || !coeffs.isFiniteAndStable) {
-                effectiveBypassedMask = effectiveBypassedMask or bit
-                continue
+                return invalidResult(
+                    preampGainDb = preampDb,
+                    sampleRateHz = sampleRateHz,
+                    bypassedBandMask = effectiveBypassedMask,
+                    diagnosticDetail = "Failed to compute stable coefficients for band $band (${spec.centerFrequencyHz} Hz)"
+                )
             }
             if (!coeffs.isUnity) {
                 activeCoeffs.add(coeffs)
@@ -246,14 +325,20 @@ object EqualizerResponseCalculator {
         if (!preampDb.isFinite() || coefficients.isEmpty()) {
             return invalidResult(
                 preampGainDb = if (preampDb.isFinite()) preampDb else 0.0,
-                sampleRateHz = sampleRateHz
+                sampleRateHz = sampleRateHz,
+                diagnosticDetail = if (coefficients.isEmpty()) "Empty coefficient list" else "Non-finite preamp gain"
             )
         }
 
         val activeCoeffs = ArrayList<BiquadCoefficients>(coefficients.size)
-        for (coeff in coefficients) {
+        for (index in coefficients.indices) {
+            val coeff = coefficients[index]
             if (!coeff.isFiniteAndStable) {
-                return invalidResult(preampGainDb = preampDb, sampleRateHz = sampleRateHz)
+                return invalidResult(
+                    preampGainDb = preampDb,
+                    sampleRateHz = sampleRateHz,
+                    diagnosticDetail = "Invalid or unstable coefficients at index $index"
+                )
             }
             if (!coeff.isUnity) {
                 activeCoeffs.add(coeff)
@@ -440,7 +525,12 @@ object EqualizerResponseCalculator {
         return minOf(MIN_EVALUATION_FREQUENCY_HZ, maxFreq * 0.1)
     }
 
-    private fun invalidResult(preampGainDb: Double, sampleRateHz: Int?): EqualizerResponseEstimate =
+    private fun invalidResult(
+        preampGainDb: Double,
+        sampleRateHz: Int?,
+        bypassedBandMask: Int = ALL_BANDS_MASK,
+        diagnosticDetail: String? = null
+    ): EqualizerResponseEstimate =
         EqualizerResponseEstimate(
             status = EqualizerResponseStatus.INVALID_CONFIGURATION,
             peakGainDb = null,
@@ -448,14 +538,16 @@ object EqualizerResponseCalculator {
             preampGainDb = preampGainDb,
             sampleRateHz = sampleRateHz,
             activeBandCount = 0,
-            bypassedBandMask = ALL_BANDS_MASK
+            bypassedBandMask = bypassedBandMask,
+            diagnosticDetail = diagnosticDetail
         )
 
     private fun numericalFailureResult(
         preampGainDb: Double,
         sampleRateHz: Int,
         activeBandCount: Int,
-        bypassedBandMask: Int
+        bypassedBandMask: Int,
+        diagnosticDetail: String = "Non-finite or degenerate frequency response evaluation"
     ): EqualizerResponseEstimate = EqualizerResponseEstimate(
         status = EqualizerResponseStatus.NUMERICAL_FAILURE,
         peakGainDb = null,
@@ -463,7 +555,8 @@ object EqualizerResponseCalculator {
         preampGainDb = preampGainDb,
         sampleRateHz = sampleRateHz,
         activeBandCount = activeBandCount,
-        bypassedBandMask = bypassedBandMask
+        bypassedBandMask = bypassedBandMask,
+        diagnosticDetail = diagnosticDetail
     )
 
     private val EMPTY_DOUBLE_ARRAY: DoubleArray = DoubleArray(0)

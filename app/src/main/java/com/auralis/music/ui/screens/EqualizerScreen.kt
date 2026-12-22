@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import com.auralis.music.audio.dsp.AudioProcessingOperations
 import com.auralis.music.audio.dsp.AudioProcessingState
 import com.auralis.music.audio.dsp.EqualizerPresets
+import com.auralis.music.audio.dsp.EqualizerResponseEstimate
 import com.auralis.music.audio.dsp.EqualizerResponseStatus
 import com.auralis.music.audio.dsp.EqualizerSpec
 import com.auralis.music.playback.AudioProcessingRuntimeSnapshot
@@ -167,45 +168,22 @@ fun EqualizerScreen(
                     color = if (snapshot.isProcessorActive) palette.accent else AuralisColors.TextSecondary
                 )
 
-                val responsePeakDb = eqResponseEstimate.peakGainDb
-                val responsePeakFreqHz = eqResponseEstimate.peakFrequencyHz
-                when {
-                    !currentState.eqEnabled -> Unit
-                    eqResponseEstimate.status == EqualizerResponseStatus.UNAVAILABLE_SAMPLE_RATE -> {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Estimated EQ peak unavailable · awaiting active playback sample rate",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AuralisColors.TextSecondary
-                        )
-                    }
-                    eqResponseEstimate.status != EqualizerResponseStatus.VALID ||
-                        responsePeakDb == null ||
-                        responsePeakFreqHz == null -> {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Estimated EQ peak unavailable · invalid filter configuration",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.secondary
-                        )
-                    }
-                    eqResponseEstimate.hasHeadroomWarning -> {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        val protectionNote = if (currentState.limiterEnabled) {
-                            "Output limiter enabled"
-                        } else {
-                            "Output limiter is off"
-                        }
-                        val peakLabel = EqualizerUiMath.formatDbGain(responsePeakDb.toFloat())
-                        val freqLabel = EqualizerUiMath.formatResponseFrequencyLabel(responsePeakFreqHz)
-                        Text(
-                            text = "Headroom warning · Estimated EQ peak $peakLabel dB at $freqLabel · $protectionNote",
-                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                            color = if (currentState.limiterEnabled) AuralisColors.TextSecondary else palette.secondary
-                        )
+                val headroomBanner = EqualizerUiMath.headroomBannerState(
+                    eqEnabled = currentState.eqEnabled,
+                    limiterEnabled = currentState.limiterEnabled,
+                    estimate = eqResponseEstimate
+                )
+                if (headroomBanner.visible && headroomBanner.primaryText != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = headroomBanner.primaryText,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = if (headroomBanner.isWarning) palette.secondary else AuralisColors.TextSecondary
+                    )
+                    if (headroomBanner.secondaryText != null) {
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Static EQ + preamp response · not measured output or limiter gain reduction",
+                            text = headroomBanner.secondaryText,
                             style = MaterialTheme.typography.labelSmall,
                             color = AuralisColors.TextSecondary
                         )
@@ -906,4 +884,58 @@ internal object EqualizerUiMath {
 
     fun canRestoreCustom(state: AudioProcessingState): Boolean =
         state.hasSavedCustom && !state.isCustom
+
+    internal data class HeadroomBannerUiState(
+        val visible: Boolean,
+        val primaryText: String? = null,
+        val secondaryText: String? = null,
+        val isWarning: Boolean = false
+    )
+
+    internal fun headroomBannerState(
+        eqEnabled: Boolean,
+        limiterEnabled: Boolean,
+        estimate: EqualizerResponseEstimate
+    ): HeadroomBannerUiState {
+        if (!eqEnabled) return HeadroomBannerUiState(visible = false)
+
+        return when {
+            estimate.status == EqualizerResponseStatus.UNAVAILABLE_SAMPLE_RATE ->
+                HeadroomBannerUiState(
+                    visible = true,
+                    primaryText = "Estimated EQ peak unavailable · awaiting active playback sample rate",
+                    isWarning = false
+                )
+            estimate.status == EqualizerResponseStatus.NUMERICAL_FAILURE ->
+                HeadroomBannerUiState(
+                    visible = true,
+                    primaryText = "Estimated EQ peak unavailable · numerical evaluation failed",
+                    isWarning = true
+                )
+            estimate.status != EqualizerResponseStatus.VALID ||
+                estimate.peakGainDb == null ||
+                estimate.peakFrequencyHz == null ->
+                HeadroomBannerUiState(
+                    visible = true,
+                    primaryText = "Estimated EQ peak unavailable · invalid filter configuration",
+                    isWarning = true
+                )
+            estimate.hasHeadroomWarning -> {
+                val protectionNote = if (limiterEnabled) {
+                    "Output limiter enabled"
+                } else {
+                    "Output limiter is off"
+                }
+                val peakLabel = formatDbGain(estimate.peakGainDb.toFloat())
+                val freqLabel = formatResponseFrequencyLabel(estimate.peakFrequencyHz)
+                HeadroomBannerUiState(
+                    visible = true,
+                    primaryText = "Headroom warning · Estimated EQ peak $peakLabel dB at $freqLabel · $protectionNote",
+                    secondaryText = "Static EQ + preamp response · not measured output or limiter gain reduction",
+                    isWarning = !limiterEnabled
+                )
+            }
+            else -> HeadroomBannerUiState(visible = false)
+        }
+    }
 }
