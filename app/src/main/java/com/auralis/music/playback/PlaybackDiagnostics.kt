@@ -1,5 +1,9 @@
 package com.auralis.music.playback
 
+import com.auralis.music.audio.media3.AudioPipelineTimingEvent
+import com.auralis.music.audio.media3.AudioPipelineTimingRingBuffer
+import com.auralis.music.audio.media3.AudioProcessorTimingSnapshot
+
 /**
  * Structured representation of a playback failure captured from Media3/ExoPlayer
  * or controller connection errors without losing diagnostic detail.
@@ -145,7 +149,9 @@ data class PlaybackDiagnosticsSnapshot(
     val queueSize: Int = 0,
     val availableCommandsSummary: String = "Unknown",
     val commandTraceEvents: List<PlaybackCommandTraceEvent> = emptyList(),
-    val latestControlFeedback: PlaybackControlFeedback? = null
+    val latestControlFeedback: PlaybackControlFeedback? = null,
+    val processorTiming: AudioProcessorTimingSnapshot = AudioProcessorTimingSnapshot(),
+    val screenTimingSnapshots: List<AudioPipelineTimingEvent> = emptyList()
 )
 
 /**
@@ -412,9 +418,16 @@ object PlaybackDiagnosticFormatter {
         processorSequence: Long,
         event: String,
         detail: String,
-        audioSessionId: Int?
-    ): String =
-        "procSeq=$processorSequence $event: $detail session=${audioSessionIdLabel(audioSessionId)}"
+        audioSessionId: Int?,
+        monotonicNs: Long? = null
+    ): String = buildString {
+        append("procSeq=").append(processorSequence)
+        if (monotonicNs != null) {
+            append(" monoNs=").append(monotonicNs)
+        }
+        append(' ').append(event).append(": ").append(detail)
+        append(" session=").append(audioSessionIdLabel(audioSessionId))
+    }
 
     fun formatPlaybackLifecycleDetail(
         event: String,
@@ -830,6 +843,20 @@ class PlaybackDiagnosticsRecorder(
         updated
     }
 
+    fun updatePipelineTiming(
+        processorTiming: AudioProcessorTimingSnapshot? = null,
+        screenTimingSnapshots: List<AudioPipelineTimingEvent>? = null
+    ): PlaybackDiagnosticsSnapshot = synchronized(lock) {
+        val updated = snapshot.copy(
+            processorTiming = processorTiming ?: snapshot.processorTiming,
+            screenTimingSnapshots = screenTimingSnapshots?.takeLast(
+                AudioPipelineTimingRingBuffer.DEFAULT_MAX_ENTRIES
+            ) ?: snapshot.screenTimingSnapshots
+        )
+        snapshot = updated
+        updated
+    }
+
     /**
      * Explicit reset of the last recorded error (e.g., user dismissing the error banner).
      */
@@ -877,4 +904,6 @@ object PlaybackDiagnosticsSessionContract {
     const val KEY_AUDIO_SESSION_ID: String = "playback_diagnostics_audio_session_id"
     const val KEY_ERROR: String = "playback_diagnostics_error"
     const val KEY_SERVICE_TRACE: String = "playback_diagnostics_service_trace"
+    const val KEY_PROCESSOR_TIMING: String = "playback_diagnostics_processor_timing"
+    const val KEY_SCREEN_TIMING_SNAPSHOTS: String = "playback_diagnostics_screen_timing"
 }

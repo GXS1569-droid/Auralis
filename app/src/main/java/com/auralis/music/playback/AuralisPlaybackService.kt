@@ -46,6 +46,9 @@ import com.auralis.music.audio.dsp.AudioProcessingState
 import com.auralis.music.audio.dsp.AudioProcessingStore
 import com.auralis.music.audio.dsp.EqualizerSpec
 import com.auralis.music.audio.media3.AuralisEqualizerAudioProcessor
+import com.auralis.music.audio.media3.AudioPipelineTimingCodec
+import com.auralis.music.audio.media3.AudioPipelineTimingRingBuffer
+import com.auralis.music.audio.media3.AudioProcessorTimingSnapshot
 import com.auralis.music.audio.visualization.AudioVisualizationHub
 import com.auralis.music.audio.visualization.AudioVisualizationPipeline
 import com.google.common.util.concurrent.Futures
@@ -76,6 +79,8 @@ class AuralisPlaybackService : MediaSessionService() {
     private lateinit var stateStore: PlaybackStateStore
     private val persistHandler = Handler(Looper.getMainLooper())
     private val commandTraceBuffer = ServiceCommandTraceBuffer()
+    private val screenTimingBuffer = AudioPipelineTimingRingBuffer()
+    private val pendingTimingSnapshotRunnables = mutableListOf<Runnable>()
     private val audioSessionIdTracker = AudioSessionIdTracker()
     private val audioProcessorEventSeq = AtomicLong(0L)
     private val screenReceiverGuard = LifecycleRegistrationGuard()
@@ -496,6 +501,14 @@ class AuralisPlaybackService : MediaSessionService() {
                                 PlaybackDiagnosticsSessionContract.KEY_AUDIO_SESSION_ID,
                                 PlaybackDiagnosticFormatter.audioSessionIdLabel(activeSessionId)
                             )
+                            putString(
+                                PlaybackDiagnosticsSessionContract.KEY_PROCESSOR_TIMING,
+                                AudioPipelineTimingCodec.encodeSnapshot(coordinator.processorTimingSnapshot())
+                            )
+                            putString(
+                                PlaybackDiagnosticsSessionContract.KEY_SCREEN_TIMING_SNAPSHOTS,
+                                AudioPipelineTimingCodec.encodeEvents(screenTimingBuffer.snapshot())
+                            )
                             putString(PlaybackDiagnosticsSessionContract.KEY_ERROR, error)
                             putString(
                                 PlaybackDiagnosticsSessionContract.KEY_SERVICE_TRACE,
@@ -709,6 +722,8 @@ class AuralisPlaybackService : MediaSessionService() {
                         player = player,
                         note = detail
                     )
+                    captureScreenTimingSnapshot(trigger = eventLabel)
+                    scheduleFollowUpScreenTimingSnapshots(baseTrigger = eventLabel)
                 }
             }
             val filter = IntentFilter().apply {
@@ -849,12 +864,71 @@ class AuralisPlaybackService : MediaSessionService() {
     }
 
     /**
+     * Captures a service-side processor timing snapshot correlated with screen state, session ID,
+     * playback state, suppression reason, and active DSP enable flags (no sensitive data).
+     */
+    private fun captureScreenTimingSnapshot(trigger: String) {
+        val player = primaryExoPlayer
+        val coordinator = audioProcessingCoordinator ?: return
+        val sessionId = observeAudioSessionIdChange(player, "timing:$trigger")
+        val playbackState = player?.let {
+            PlaybackDiagnosticFormatter.playbackStateLabel(it.playbackState)
+        } ?: "UNKNOWN"
+        val playWhenReady = player?.playWhenReady ?: false
+        val isPlaying = player?.isPlaying ?: false
+        val suppression = player?.let {
+            PlaybackDiagnosticFormatter.suppressionReasonLabel(it.playbackSuppressionReason)
+        } ?: PlaybackDiagnosticFormatter.SUPPRESSION_NONE_LABEL
+        val dspConfig = describeActiveDspConfig(coordinator.currentAudioProcessingState())
+        val snapshot = coordinator.processorTimingSnapshot()
+        val entry = screenTimingBuffer.record(
+            trigger = trigger,
+            timestampEpochMs = System.currentTimeMillis(),
+            monotonicNs = snapshot.capturedAtMonoNs.takeIf { it > 0L } ?: System.nanoTime(),
+            audioSessionId = PlaybackDiagnosticFormatter.audioSessionIdLabel(sessionId),
+            playbackState = playbackState,
+            playWhenReady = playWhenReady,
+            isPlaying = isPlaying,
+            suppressionReason = suppression,
+            dspConfigSummary = dspConfig,
+            timing = snapshot
+        )
+        Log.d(
+            PlaybackDiagnosticFormatter.LOG_TAG,
+            "timingSnapshot ${entry.toLogLine()}"
+        )
+    }
+
+    private fun scheduleFollowUpScreenTimingSnapshots(baseTrigger: String) {
+        cancelPendingTimingSnapshots()
+        for (delayMs in SCREEN_TIMING_FOLLOW_UP_DELAYS_MS) {
+            lateinit var runnable: Runnable
+            runnable = Runnable {
+                pendingTimingSnapshotRunnables.remove(runnable)
+                if (mediaSession != null) {
+                    captureScreenTimingSnapshot(trigger = "${baseTrigger}+${delayMs}ms")
+                }
+            }
+            pendingTimingSnapshotRunnables.add(runnable)
+            persistHandler.postDelayed(runnable, delayMs)
+        }
+    }
+
+    private fun cancelPendingTimingSnapshots() {
+        for (runnable in pendingTimingSnapshotRunnables) {
+            persistHandler.removeCallbacks(runnable)
+        }
+        pendingTimingSnapshotRunnables.clear()
+    }
+
+    /**
      * Audio-processor callbacks (configure/flush/reset — never queueInput) may arrive on Media3
-     * threads; capture timestamp and monotonic processor sequence immediately, then marshal off
-     * the audio thread for bounded trace recording.
+     * threads; capture wall-clock timestamp, monotonic timestamp, and monotonic processor sequence
+     * immediately, then marshal off the audio thread for bounded trace recording.
      */
     private fun recordAudioProcessorLifecycleEvent(event: String, detail: String) {
         val eventTimestampMs = System.currentTimeMillis()
+        val eventMonoNs = System.nanoTime()
         val procSeq = audioProcessorEventSeq.incrementAndGet()
         persistHandler.post {
             if (mediaSession != null) {
@@ -865,7 +939,8 @@ class AuralisPlaybackService : MediaSessionService() {
                         processorSequence = procSeq,
                         event = event,
                         detail = detail,
-                        audioSessionId = sessionId
+                        audioSessionId = sessionId,
+                        monotonicNs = eventMonoNs
                     ),
                     timestampEpochMs = eventTimestampMs
                 )
@@ -950,6 +1025,7 @@ class AuralisPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         unregisterLifecycleDiagnostics()
+        cancelPendingTimingSnapshots()
         stopPeriodicPersist()
         persistHandler.removeCallbacksAndMessages(null)
         shutdownVisualizationWorker()
@@ -1154,7 +1230,15 @@ class AuralisPlaybackService : MediaSessionService() {
         private const val NOTIFICATION_ID = 1001
         private const val CHANNEL_ID = "auralis_media_playback"
         private const val PERIODIC_PERSIST_INTERVAL_MS = 5_000L
+        private val SCREEN_TIMING_FOLLOW_UP_DELAYS_MS: LongArray = longArrayOf(250L, 1_000L)
     }
+}
+
+internal fun describeActiveDspConfig(state: AudioProcessingState): String {
+    fun flag(enabled: Boolean): String = if (enabled) "on" else "off"
+    return "eq=${flag(state.eqEnabled)},lim=${flag(state.limiterEnabled)}," +
+        "sp=${flag(state.spatialStereoEnabled)},comp=${flag(state.compressorEnabled)}," +
+        "rev=${flag(state.reverbEnabled)},cf=${flag(state.crossfadeEnabled)}"
 }
 
 internal fun Int.toRepeatOption(): RepeatModeOption = when (this) {
@@ -1350,6 +1434,14 @@ internal class AudioProcessingCoordinator(
             sampleRateHz = sampleRate,
             bypassedBandMask = bypassedMask
         )
+    }
+
+    fun processorTimingSnapshot(): AudioProcessorTimingSnapshot = synchronized(lock) {
+        if (released) {
+            return AudioProcessorTimingSnapshot(capturedAtMonoNs = System.nanoTime())
+        }
+        return processorInstance?.timingSnapshot()
+            ?: AudioProcessorTimingSnapshot(capturedAtMonoNs = System.nanoTime())
     }
 
     /**

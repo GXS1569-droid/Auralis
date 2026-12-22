@@ -20,6 +20,7 @@ import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import com.auralis.music.audio.dsp.AudioProcessingOperations
 import com.auralis.music.audio.dsp.AudioProcessingState
+import com.auralis.music.audio.media3.AudioPipelineTimingCodec
 import com.auralis.music.data.library.AudioTrack
 import com.google.common.util.concurrent.ListenableFuture
 import java.util.concurrent.Executor
@@ -1532,6 +1533,16 @@ class AuralisPlaybackClient(context: Context) {
                         extras.getString(PlaybackDiagnosticsSessionContract.KEY_SERVICE_TRACE)
                     )
                     diagnosticsRecorder.mergeServiceTraceEntries(serviceTraceEntries)
+                    val processorTiming = AudioPipelineTimingCodec.decodeSnapshot(
+                        extras.getString(PlaybackDiagnosticsSessionContract.KEY_PROCESSOR_TIMING)
+                    )
+                    val screenTimingSnapshots = AudioPipelineTimingCodec.decodeEvents(
+                        extras.getString(PlaybackDiagnosticsSessionContract.KEY_SCREEN_TIMING_SNAPSHOTS)
+                    )
+                    diagnosticsRecorder.updatePipelineTiming(
+                        processorTiming = processorTiming,
+                        screenTimingSnapshots = screenTimingSnapshots
+                    )
                     val error = errorText?.takeIf { it.isNotBlank() }?.let {
                         PlaybackErrorDetail(
                             errorCodeName = "SERVICE_PLAYER_ERROR",

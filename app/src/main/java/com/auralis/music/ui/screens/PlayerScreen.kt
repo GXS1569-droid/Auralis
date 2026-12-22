@@ -69,6 +69,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.auralis.music.data.library.AudioMetadataMapper
+import com.auralis.music.audio.media3.AudioProcessorTimingSnapshot
+import com.auralis.music.audio.media3.AudioProcessorTimingThresholds
 import com.auralis.music.playback.AudioLifecycleEventKind
 import com.auralis.music.playback.CommandTraceStage
 import com.auralis.music.playback.PlaybackBuildInfo
@@ -921,6 +923,35 @@ private fun PlaybackDiagnosticsSection(
             appendLine("Lifecycle Summary: $lifecycleSummary")
             appendLine("Last Transition: ${diagnostics.lastSuccessfulTransition ?: "None"}")
             appendLine("Last Error: ${diagnostics.lastError?.toDisplayString() ?: "None"}")
+            val timing = diagnostics.processorTiming
+            val procThreshMs = AudioProcessorTimingSnapshot.formatNsAsMs(
+                AudioProcessorTimingThresholds.LONG_PROCESSING_THRESHOLD_NS
+            )
+            val gapThreshMs = AudioProcessorTimingSnapshot.formatNsAsMs(
+                AudioProcessorTimingThresholds.LONG_INTERVAL_THRESHOLD_NS
+            )
+            appendLine("Audio Pipeline Timing")
+            appendLine("Format: ${timing.formatSummary}")
+            appendLine("Processed Buffers: ${timing.intervalProcessedBuffers} (lifetime ${timing.totalProcessedBuffers})")
+            appendLine("Processed Frames: ${timing.intervalProcessedFrames} (lifetime ${timing.totalProcessedFrames})")
+            appendLine(
+                "Max Proc Duration: ${AudioProcessorTimingSnapshot.formatNsAsMs(timing.maxProcessingDurationNs)} ms " +
+                    "(lifetime ${AudioProcessorTimingSnapshot.formatNsAsMs(timing.lifetimeMaxProcessingDurationNs)} ms)"
+            )
+            appendLine(
+                "Long Proc Calls (>=$procThreshMs ms): ${timing.longProcessingCalls} " +
+                    "(lifetime ${timing.lifetimeLongProcessingCalls})"
+            )
+            appendLine(
+                "Max Inter-Call Gap: ${AudioProcessorTimingSnapshot.formatNsAsMs(timing.maxInterCallIntervalNs)} ms " +
+                    "(>=$gapThreshMs ms: ${timing.longIntervalCalls}; not proof of underrun)"
+            )
+            if (diagnostics.screenTimingSnapshots.isNotEmpty()) {
+                appendLine("Screen-Transition Timing Snapshots (${diagnostics.screenTimingSnapshots.size})")
+                diagnostics.screenTimingSnapshots.takeLast(12).reversed().forEach {
+                    appendLine(it.toLogLine())
+                }
+            }
             diagnostics.latestControlFeedback?.let {
                 appendLine("Latest Feedback: [${it.control}] ${it.message}")
             }
@@ -1042,6 +1073,59 @@ private fun PlaybackDiagnosticsSection(
                         AuralisColors.TextSecondary
                     }
                 )
+
+                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider(thickness = 1.dp, color = AuralisColors.GlassBorderSubtle)
+                Spacer(modifier = Modifier.height(8.dp))
+
+                val timing = diagnostics.processorTiming
+                val procThreshMs = AudioProcessorTimingSnapshot.formatNsAsMs(
+                    AudioProcessorTimingThresholds.LONG_PROCESSING_THRESHOLD_NS
+                )
+                Text(
+                    text = "Audio Pipeline Timing",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = AuralisColors.TextMuted
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                DiagnosticRow("PCM Format", timing.formatSummary)
+                DiagnosticRow(
+                    "Buffers",
+                    "${timing.intervalProcessedBuffers} (tot ${timing.totalProcessedBuffers})"
+                )
+                DiagnosticRow(
+                    "Max Proc",
+                    "${AudioProcessorTimingSnapshot.formatNsAsMs(timing.maxProcessingDurationNs)} ms " +
+                        "(tot ${AudioProcessorTimingSnapshot.formatNsAsMs(timing.lifetimeMaxProcessingDurationNs)} ms)"
+                )
+                DiagnosticRow(
+                    "Long Calls",
+                    "${timing.longProcessingCalls} (tot ${timing.lifetimeLongProcessingCalls}, >=$procThreshMs ms)"
+                )
+                DiagnosticRow(
+                    "Max Gap",
+                    "${AudioProcessorTimingSnapshot.formatNsAsMs(timing.maxInterCallIntervalNs)} ms " +
+                        "(advisory; long=${timing.longIntervalCalls})"
+                )
+                if (diagnostics.screenTimingSnapshots.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Screen-Transition Snapshots (${diagnostics.screenTimingSnapshots.size})",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = AuralisColors.TextMuted
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    diagnostics.screenTimingSnapshots.takeLast(6).reversed().forEach { snap ->
+                        Text(
+                            text = snap.toLogLine(),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            color = AuralisColors.TextSecondary,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp)
+                        )
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(8.dp))
                 HorizontalDivider(thickness = 1.dp, color = AuralisColors.GlassBorderSubtle)

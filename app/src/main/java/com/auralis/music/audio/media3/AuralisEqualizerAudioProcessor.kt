@@ -56,8 +56,12 @@ class AuralisEqualizerAudioProcessor(
 
     private val chunkCapacityFrames: Int = scratchCapacityFrames.coerceAtLeast(MIN_SCRATCH_FRAMES)
     private var scratchSamples: FloatArray = EMPTY_FLOAT_ARRAY
+    private val timingTracker = AudioProcessorTimingTracker()
 
+    @Volatile
     private var activeEncoding: Int = C.ENCODING_INVALID
+
+    @Volatile
     private var activeChannelCount: Int = 0
     private var activeBytesPerFrame: Int = 0
 
@@ -112,6 +116,36 @@ class AuralisEqualizerAudioProcessor(
      */
     fun updateProcessingState(state: AudioProcessingState) {
         dspEngine.updateState(state)
+    }
+
+    /**
+     * Returns a thread-safe, immutable timing and format snapshot without blocking the audio thread.
+     */
+    fun timingSnapshot(): AudioProcessorTimingSnapshot {
+        val configured = processorConfigured
+        val sampleRate = activeSampleRateHz
+        val channels = activeChannelCount
+        val encodingCode = when {
+            !configured -> AudioProcessorTimingSnapshot.ENCODING_INVALID
+            activeEncoding == C.ENCODING_PCM_FLOAT -> AudioProcessorTimingSnapshot.ENCODING_PCM_FLOAT
+            activeEncoding == C.ENCODING_PCM_16BIT -> AudioProcessorTimingSnapshot.ENCODING_PCM_16BIT
+            else -> activeEncoding
+        }
+        return timingTracker.snapshot(
+            isConfigured = configured,
+            sampleRateHz = sampleRate,
+            channelCount = channels,
+            encodingCode = encodingCode,
+            capturedAtMonoNs = System.nanoTime()
+        )
+    }
+
+    /**
+     * Resets interval timing statistics safely from the control/service thread.
+     * Lifetime buffer/frame counters and lifetime max/long-call counters are preserved.
+     */
+    fun resetTimingIntervalStats() {
+        timingTracker.resetIntervalStats()
     }
 
     /**
@@ -202,6 +236,7 @@ class AuralisEqualizerAudioProcessor(
         val totalFrames = remainingBytes / bytesPerFrame
         val bytesToProcess = totalFrames * bytesPerFrame
         val startPosition = inputBuffer.position()
+        val entryNanoTime = System.nanoTime()
 
         val outputBuffer = replaceOutputBuffer(bytesToProcess)
         outputBuffer.order(ByteOrder.nativeOrder())
@@ -280,6 +315,11 @@ class AuralisEqualizerAudioProcessor(
 
         inputBuffer.position(startPosition + bytesToProcess)
         outputBuffer.flip()
+        timingTracker.recordBufferProcessed(
+            entryNanoTime = entryNanoTime,
+            exitNanoTime = System.nanoTime(),
+            frameCount = totalFrames
+        )
     }
 
     /**
@@ -287,6 +327,7 @@ class AuralisEqualizerAudioProcessor(
      * preserving the user's published EQ and limiter settings.
      */
     override fun onFlush(streamMetadata: StreamMetadata) {
+        timingTracker.clearIntervalAnchor()
         onLifecycleEvent?.invoke(
             "flush",
             "sampleRate=${activeSampleRateHz},channels=${activeChannelCount},encoding=${activeEncoding}"
@@ -300,6 +341,7 @@ class AuralisEqualizerAudioProcessor(
      * the user's published EQ and limiter settings snapshot.
      */
     override fun onReset() {
+        timingTracker.clearIntervalAnchor()
         onLifecycleEvent?.invoke(
             "reset",
             "sampleRate=${activeSampleRateHz},channels=${activeChannelCount},encoding=${activeEncoding}"
