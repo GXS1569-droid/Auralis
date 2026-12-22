@@ -460,6 +460,7 @@ class AuralisPlaybackClient(context: Context) {
             )
             _audioProcessingState.value = audioProcessingSync.currentSnapshot
             requestAudioProcessingRefresh(activeController)
+            requestServiceDiagnostics(activeController, "on_foreground")
         }
     }
 
@@ -1516,11 +1517,15 @@ class AuralisPlaybackClient(context: Context) {
                     }
                     val extras = result.extras
                     val queueSize = extras.getInt(PlaybackDiagnosticsSessionContract.KEY_QUEUE_SIZE, 0)
+                    val audioSessionId = extras.getString(
+                        PlaybackDiagnosticsSessionContract.KEY_AUDIO_SESSION_ID
+                    ) ?: PlaybackDiagnosticFormatter.AUDIO_SESSION_UNSET_LABEL
                     // The service owns the authoritative queue. Keep the diagnostics header in
                     // sync with that value instead of leaving it at the client-side default.
                     diagnosticsRecorder.syncState(
                         queueSize = queueSize,
-                        availableCommandsSummary = summarizeAvailableCommands(activeController)
+                        availableCommandsSummary = summarizeAvailableCommands(activeController),
+                        audioSessionId = audioSessionId
                     )
                     val errorText = extras.getString(PlaybackDiagnosticsSessionContract.KEY_ERROR)
                     val serviceTraceEntries = ServiceCommandTraceCodec.decode(

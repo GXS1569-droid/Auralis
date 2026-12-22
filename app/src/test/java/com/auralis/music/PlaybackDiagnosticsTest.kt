@@ -1,6 +1,9 @@
 package com.auralis.music
 
+import com.auralis.music.playback.AudioLifecycleEventKind
+import com.auralis.music.playback.AudioSessionIdTracker
 import com.auralis.music.playback.CommandTraceStage
+import com.auralis.music.playback.LifecycleRegistrationGuard
 import com.auralis.music.playback.PlaybackBuildInfo
 import com.auralis.music.playback.PlaybackDiagnosticFormatter
 import com.auralis.music.playback.PlaybackDiagnosticsRecorder
@@ -400,5 +403,296 @@ class PlaybackDiagnosticsTest {
         val duplicateAdded = recorder.mergeServiceTraceEntries(buffered)
         assertTrue(duplicateAdded.isEmpty())
         assertEquals(2, recorder.currentSnapshot.commandTraceEvents.size)
+    }
+
+    @Test
+    fun lifecycleFormatters_classifyAndFormatScreenDeviceSessionProcessorAndPlaybackEvents() {
+        assertEquals(
+            AudioLifecycleEventKind.SCREEN,
+            PlaybackDiagnosticFormatter.classifyLifecycleControl(PlaybackDiagnosticFormatter.CONTROL_SCREEN)
+        )
+        assertEquals(
+            AudioLifecycleEventKind.AUDIO_DEVICE,
+            PlaybackDiagnosticFormatter.classifyLifecycleControl(PlaybackDiagnosticFormatter.CONTROL_AUDIO_DEVICE)
+        )
+        assertEquals(
+            AudioLifecycleEventKind.AUDIO_SESSION,
+            PlaybackDiagnosticFormatter.classifyLifecycleControl(PlaybackDiagnosticFormatter.CONTROL_AUDIO_SESSION)
+        )
+        assertEquals(
+            AudioLifecycleEventKind.AUDIO_PIPELINE,
+            PlaybackDiagnosticFormatter.classifyLifecycleControl(PlaybackDiagnosticFormatter.CONTROL_AUDIO_PIPELINE)
+        )
+        assertEquals(
+            AudioLifecycleEventKind.PLAYBACK_STATE,
+            PlaybackDiagnosticFormatter.classifyLifecycleControl(PlaybackDiagnosticFormatter.CONTROL_PLAYBACK_LIFECYCLE)
+        )
+        assertEquals(
+            AudioLifecycleEventKind.CONTROL,
+            PlaybackDiagnosticFormatter.classifyLifecycleControl("Play/Pause")
+        )
+
+        assertEquals("UNSET", PlaybackDiagnosticFormatter.audioSessionIdLabel(null))
+        assertEquals("UNSET", PlaybackDiagnosticFormatter.audioSessionIdLabel(0))
+        assertEquals("UNSET", PlaybackDiagnosticFormatter.audioSessionIdLabel(-5))
+        assertEquals("4219", PlaybackDiagnosticFormatter.audioSessionIdLabel(4219))
+
+        assertEquals("BUILTIN_SPEAKER", PlaybackDiagnosticFormatter.audioDeviceTypeLabel(2))
+        assertEquals("WIRED_HEADSET", PlaybackDiagnosticFormatter.audioDeviceTypeLabel(3))
+        assertEquals("BLUETOOTH_A2DP", PlaybackDiagnosticFormatter.audioDeviceTypeLabel(8))
+        assertEquals("USB_HEADSET", PlaybackDiagnosticFormatter.audioDeviceTypeLabel(22))
+        assertEquals("BLE_HEADSET", PlaybackDiagnosticFormatter.audioDeviceTypeLabel(26))
+        assertEquals("UNKNOWN(999)", PlaybackDiagnosticFormatter.audioDeviceTypeLabel(999))
+
+        assertNull(PlaybackDiagnosticFormatter.sanitizeDeviceProductName(null))
+        assertNull(PlaybackDiagnosticFormatter.sanitizeDeviceProductName("   \n\t  "))
+        assertEquals(
+            "Realme Buds Air",
+            PlaybackDiagnosticFormatter.sanitizeDeviceProductName("  Realme\t\nBuds   Air  ")
+        )
+        val longName = PlaybackDiagnosticFormatter.sanitizeDeviceProductName("A".repeat(120))
+        assertEquals(48, longName?.length)
+
+        val screenDetail = PlaybackDiagnosticFormatter.formatScreenEventDetail(
+            action = PlaybackDiagnosticFormatter.SCREEN_OFF_LABEL,
+            isInteractive = false,
+            playbackState = "STATE_READY",
+            playWhenReady = true,
+            isPlaying = true,
+            suppressionReason = "NONE",
+            audioSessionId = 4219
+        )
+        assertTrue(screenDetail.contains("SCREEN_OFF"))
+        assertTrue(screenDetail.contains("interactive=false"))
+        assertTrue(screenDetail.contains("state=STATE_READY"))
+        assertTrue(screenDetail.contains("pwr=true"))
+        assertTrue(screenDetail.contains("playing=true"))
+        assertTrue(screenDetail.contains("suppression=NONE"))
+        assertTrue(screenDetail.contains("session=4219"))
+
+        val deviceDetail = PlaybackDiagnosticFormatter.formatAudioDeviceEventDetail(
+            change = "outputAdded",
+            deviceTypeLabel = "BLUETOOTH_A2DP",
+            productName = "Realme Buds Air",
+            playbackState = "STATE_READY",
+            playWhenReady = true,
+            isPlaying = true,
+            suppressionReason = "NONE",
+            audioSessionId = 4219
+        )
+        assertTrue(deviceDetail.contains("outputAdded"))
+        assertTrue(deviceDetail.contains("type=BLUETOOTH_A2DP"))
+        assertTrue(deviceDetail.contains("name=\"Realme Buds Air\""))
+        assertTrue(deviceDetail.contains("session=4219"))
+
+        val procDetail = PlaybackDiagnosticFormatter.formatAudioProcessorDetail(
+            processorSequence = 3L,
+            event = "flush",
+            detail = "sampleRate=48000,channels=2",
+            audioSessionId = 4219
+        )
+        assertEquals("procSeq=3 flush: sampleRate=48000,channels=2 session=4219", procDetail)
+
+        val playbackDetail = PlaybackDiagnosticFormatter.formatPlaybackLifecycleDetail(
+            event = "suppressionReasonChanged",
+            playbackState = "STATE_READY",
+            playWhenReady = true,
+            isPlaying = false,
+            suppressionReason = "TRANSIENT_AUDIO_FOCUS_LOSS",
+            audioSessionId = 4219
+        )
+        assertTrue(playbackDetail.contains("suppressionReasonChanged"))
+        assertTrue(playbackDetail.contains("suppression=TRANSIENT_AUDIO_FOCUS_LOSS"))
+        assertTrue(playbackDetail.contains("session=4219"))
+    }
+
+    @Test
+    fun audioSessionIdTracker_emitsOnlyOnNormalizedChangesAndResetsCleanly() {
+        val tracker = AudioSessionIdTracker()
+
+        // Initial unset baseline stays silent.
+        assertNull(tracker.observe(0))
+        assertNull(tracker.observe(-1))
+        assertEquals(0, tracker.currentSessionId)
+
+        // Transition from unset -> active session ID emits change.
+        val assigned = tracker.observe(1024)
+        assertNotNull(assigned)
+        assertEquals(0, assigned!!.previousSessionId)
+        assertEquals(1024, assigned.currentSessionId)
+
+        // Repeated identical session ID emits nothing.
+        assertNull(tracker.observe(1024))
+
+        // Transition to a different session ID emits change.
+        val replaced = tracker.observe(2048)
+        assertNotNull(replaced)
+        assertEquals(1024, replaced!!.previousSessionId)
+        assertEquals(2048, replaced.currentSessionId)
+
+        // Transition back to unset emits change.
+        val cleared = tracker.observe(0)
+        assertNotNull(cleared)
+        assertEquals(2048, cleared!!.previousSessionId)
+        assertEquals(0, cleared.currentSessionId)
+
+        // Reset clears baseline; positive first observation reports null -> id.
+        tracker.reset()
+        assertNull(tracker.currentSessionId)
+        val afterReset = tracker.observe(777)
+        assertNotNull(afterReset)
+        assertNull(afterReset!!.previousSessionId)
+        assertEquals(777, afterReset.currentSessionId)
+    }
+
+    @Test
+    fun lifecycleRegistrationGuard_preventsDuplicateRegistrationAndHandlesFailuresAndCleanup() {
+        val guard = LifecycleRegistrationGuard()
+        var registerCalls = 0
+        var unregisterCalls = 0
+
+        // Unregister before register is a safe no-op.
+        assertFalse(guard.unregister { unregisterCalls++ })
+        assertEquals(0, unregisterCalls)
+
+        // Failed register leaves guard unregistered and reports failure.
+        var failureCount = 0
+        assertFalse(
+            guard.registerSafely(onFailure = { failureCount++ }) {
+                throw SecurityException("denied")
+            }
+        )
+        assertFalse(guard.isRegistered)
+        assertEquals(1, failureCount)
+
+        // First successful register executes once; duplicate register is ignored.
+        assertTrue(guard.registerSafely { registerCalls++ })
+        assertFalse(guard.registerSafely { registerCalls++ })
+        assertTrue(guard.isRegistered)
+        assertEquals(1, registerCalls)
+
+        // First unregister executes once; duplicate unregister is ignored.
+        assertTrue(guard.unregister { unregisterCalls++ })
+        assertFalse(guard.unregister { unregisterCalls++ })
+        assertFalse(guard.isRegistered)
+        assertEquals(1, unregisterCalls)
+
+        // Unregister throwing still clears registered state to avoid stuck flags.
+        assertTrue(guard.registerSafely { registerCalls++ })
+        assertFalse(
+            guard.unregister(onFailure = { failureCount++ }) {
+                throw IllegalArgumentException("already unregistered")
+            }
+        )
+        assertFalse(guard.isRegistered)
+        assertEquals(2, failureCount)
+    }
+
+    @Test
+    fun recorder_preservesServiceOrderingBoundsSeenSequencesAndSummarizesCorrelation() {
+        val recorder = PlaybackDiagnosticsRecorder(
+            maxEvents = 10,
+            maxTraceEvents = 10,
+            maxSeenServiceSequences = 3
+        )
+
+        // No screen events yet.
+        assertEquals(
+            "No screen transitions recorded",
+            PlaybackDiagnosticFormatter.summarizeLifecycleCorrelation(recorder.currentSnapshot.commandTraceEvents)
+        )
+
+        // Screen off + screen on with no audio pipeline events.
+        recorder.mergeServiceTraceEntries(
+            listOf(
+                ServiceCommandTraceCodec.Entry(
+                    serviceSequence = 1L,
+                    timestampEpochMs = 1_000L,
+                    control = PlaybackDiagnosticFormatter.CONTROL_SCREEN,
+                    detail = "SCREEN_OFF interactive=false state=STATE_READY pwr=true playing=true suppression=NONE session=42"
+                ),
+                ServiceCommandTraceCodec.Entry(
+                    serviceSequence = 2L,
+                    timestampEpochMs = 2_000L,
+                    control = PlaybackDiagnosticFormatter.CONTROL_SCREEN,
+                    detail = "SCREEN_ON interactive=true state=STATE_READY pwr=true playing=true suppression=NONE session=42"
+                )
+            )
+        )
+        assertEquals(
+            "Screen transition without audio pipeline reset",
+            PlaybackDiagnosticFormatter.summarizeLifecycleCorrelation(recorder.currentSnapshot.commandTraceEvents)
+        )
+
+        // Correlated screen-off cycle with device, session, processor, and playback state events.
+        recorder.mergeServiceTraceEntries(
+            listOf(
+                ServiceCommandTraceCodec.Entry(
+                    serviceSequence = 3L,
+                    timestampEpochMs = 3_000L,
+                    control = PlaybackDiagnosticFormatter.CONTROL_SCREEN,
+                    detail = "SCREEN_OFF interactive=false state=STATE_READY pwr=true playing=true suppression=NONE session=42"
+                ),
+                ServiceCommandTraceCodec.Entry(
+                    serviceSequence = 4L,
+                    timestampEpochMs = 3_010L,
+                    control = PlaybackDiagnosticFormatter.CONTROL_AUDIO_DEVICE,
+                    detail = "outputRemoved type=BLUETOOTH_A2DP state=STATE_READY pwr=true playing=true suppression=NONE session=42"
+                ),
+                ServiceCommandTraceCodec.Entry(
+                    serviceSequence = 5L,
+                    timestampEpochMs = 3_020L,
+                    control = PlaybackDiagnosticFormatter.CONTROL_AUDIO_SESSION,
+                    detail = "session 42->99 reason=outputRemoved state=STATE_READY pwr=true playing=true"
+                ),
+                ServiceCommandTraceCodec.Entry(
+                    serviceSequence = 6L,
+                    timestampEpochMs = 3_030L,
+                    control = PlaybackDiagnosticFormatter.CONTROL_AUDIO_PIPELINE,
+                    detail = "procSeq=1 flush: sampleRate=48000,channels=2 session=99"
+                ),
+                ServiceCommandTraceCodec.Entry(
+                    serviceSequence = 7L,
+                    timestampEpochMs = 3_040L,
+                    control = PlaybackDiagnosticFormatter.CONTROL_PLAYBACK_LIFECYCLE,
+                    detail = "suppressionReasonChanged state=STATE_READY pwr=true playing=false suppression=UNSUITABLE_AUDIO_OUTPUT session=99"
+                ),
+                ServiceCommandTraceCodec.Entry(
+                    serviceSequence = 8L,
+                    timestampEpochMs = 3_500L,
+                    control = PlaybackDiagnosticFormatter.CONTROL_SCREEN,
+                    detail = "SCREEN_ON interactive=true state=STATE_READY pwr=true playing=true suppression=NONE session=99"
+                )
+            )
+        )
+
+        val traces = recorder.currentSnapshot.commandTraceEvents
+        assertEquals(listOf(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L), traces.map { it.serviceSequence })
+        assertEquals(listOf(1_000L, 2_000L, 3_000L, 3_010L, 3_020L, 3_030L, 3_040L, 3_500L), traces.map { it.timestampEpochMs })
+
+        val summary = PlaybackDiagnosticFormatter.summarizeLifecycleCorrelation(traces)
+        assertTrue(summary.startsWith("Correlated with:"))
+        assertTrue(summary.contains("Audio device"))
+        assertTrue(summary.contains("Audio session"))
+        assertTrue(summary.contains("Processor lifecycle"))
+        assertTrue(summary.contains("Playback/suppression"))
+
+        // Recent sequence 8 is still deduplicated; old evicted sequence 1 is no longer retained
+        // in the bounded seen-sequence window.
+        assertTrue(
+            recorder.mergeServiceTraceEntries(
+                listOf(ServiceCommandTraceCodec.Entry(8L, 3_500L, "Screen", "dup"))
+            ).isEmpty()
+        )
+        assertEquals(
+            1,
+            recorder.mergeServiceTraceEntries(
+                listOf(ServiceCommandTraceCodec.Entry(1L, 9_000L, "Screen", "evicted-replayed"))
+            ).size
+        )
+
+        // Syncing audioSessionId preserves it cleanly alongside other snapshot state.
+        recorder.syncState(audioSessionId = "99")
+        assertEquals("99", recorder.currentSnapshot.audioSessionId)
     }
 }

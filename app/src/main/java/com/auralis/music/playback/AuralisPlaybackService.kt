@@ -1,15 +1,23 @@
 package com.auralis.music.playback
 
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import java.util.concurrent.atomic.AtomicLong
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -53,6 +61,7 @@ import kotlin.math.roundToLong
 class AuralisPlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
+    private var primaryExoPlayer: ExoPlayer? = null
     private var playerListener: Player.Listener? = null
     private var audioProcessingCoordinator: AudioProcessingCoordinator? = null
     private var crossfadeCoordinator: CrossfadePlaybackCoordinator? = null
@@ -67,6 +76,14 @@ class AuralisPlaybackService : MediaSessionService() {
     private lateinit var stateStore: PlaybackStateStore
     private val persistHandler = Handler(Looper.getMainLooper())
     private val commandTraceBuffer = ServiceCommandTraceBuffer()
+    private val audioSessionIdTracker = AudioSessionIdTracker()
+    private val audioProcessorEventSeq = AtomicLong(0L)
+    private val screenReceiverGuard = LifecycleRegistrationGuard()
+    private val audioDeviceCallbackGuard = LifecycleRegistrationGuard()
+    private var screenStateReceiver: BroadcastReceiver? = null
+    private var audioDeviceCallback: AudioDeviceCallback? = null
+    private var powerManager: PowerManager? = null
+    private var audioManager: AudioManager? = null
     private var hasUserMutatedQueue = false
 
     private val visualizationTickRunnable = object : Runnable {
@@ -94,6 +111,7 @@ class AuralisPlaybackService : MediaSessionService() {
         override fun run() {
             val player = mediaSession?.player
             if (player != null && player.isPlaying) {
+                observeAudioSessionIdChange(primaryExoPlayer, "periodicCheck")
                 persistCurrentState(player)
                 publishAudioProcessingExtrasIfChanged()
                 persistHandler.postDelayed(this, PERIODIC_PERSIST_INTERVAL_MS)
@@ -163,6 +181,9 @@ class AuralisPlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+        primaryExoPlayer = player
+        powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
         restorePersistedPlayback(player)
 
@@ -206,6 +227,7 @@ class AuralisPlaybackService : MediaSessionService() {
                         Player.EVENT_POSITION_DISCONTINUITY
                     )
                 ) {
+                    observeAudioSessionIdChange(primaryExoPlayer, "playerEvents")
                     publishAudioProcessingExtrasIfChanged()
                 }
                 if (player.isPlaying) {
@@ -219,6 +241,12 @@ class AuralisPlaybackService : MediaSessionService() {
                 isPlaybackPlayingForVis = isPlaying
                 scheduleVisualizationTick()
                 crossfadeCoordinator?.onPrimaryIsPlayingChanged(isPlaying)
+                recordPlaybackLifecycleTrace(
+                    event = "isPlayingChanged",
+                    player = player,
+                    isPlayingOverride = isPlaying,
+                    sessionReason = "isPlayingChanged"
+                )
                 logServiceEvent(
                     event = "isPlayingChanged",
                     player = player,
@@ -228,6 +256,13 @@ class AuralisPlaybackService : MediaSessionService() {
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 crossfadeCoordinator?.onPrimaryPlayWhenReadyChanged(playWhenReady)
+                recordPlaybackLifecycleTrace(
+                    event = "playWhenReadyChanged",
+                    player = player,
+                    playWhenReadyOverride = playWhenReady,
+                    extra = "reason=$reason",
+                    sessionReason = "playWhenReadyChanged"
+                )
                 logServiceEvent(
                     event = "playWhenReadyChanged",
                     player = player,
@@ -242,6 +277,12 @@ class AuralisPlaybackService : MediaSessionService() {
                     scheduleVisualizationTick()
                 }
                 crossfadeCoordinator?.onPrimaryPlaybackStateChanged(playbackState)
+                recordPlaybackLifecycleTrace(
+                    event = "playbackStateChanged",
+                    player = player,
+                    playbackStateOverride = playbackState,
+                    sessionReason = "playbackStateChanged"
+                )
                 logServiceEvent(
                     event = "playbackStateChanged",
                     player = player,
@@ -250,6 +291,12 @@ class AuralisPlaybackService : MediaSessionService() {
             }
 
             override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+                recordPlaybackLifecycleTrace(
+                    event = "suppressionReasonChanged",
+                    player = player,
+                    suppressionOverride = playbackSuppressionReason,
+                    sessionReason = "suppressionReasonChanged"
+                )
                 logServiceEvent(
                     event = "suppressionReasonChanged",
                     player = player,
@@ -441,6 +488,14 @@ class AuralisPlaybackService : MediaSessionService() {
                                     player.playbackSuppressionReason
                                 )
                             )
+                            val activeSessionId = observeAudioSessionIdChange(
+                                primaryExoPlayer,
+                                "diagnosticsRequest"
+                            )
+                            putString(
+                                PlaybackDiagnosticsSessionContract.KEY_AUDIO_SESSION_ID,
+                                PlaybackDiagnosticFormatter.audioSessionIdLabel(activeSessionId)
+                            )
                             putString(PlaybackDiagnosticsSessionContract.KEY_ERROR, error)
                             putString(
                                 PlaybackDiagnosticsSessionContract.KEY_SERVICE_TRACE,
@@ -557,31 +612,281 @@ class AuralisPlaybackService : MediaSessionService() {
                 setSmallIcon(R.drawable.ic_playback_notification)
             }
         setMediaNotificationProvider(notificationProvider)
+        observeAudioSessionIdChange(player, "serviceCreated")
+        registerLifecycleDiagnostics()
         logServiceEvent(
             event = "serviceCreated",
             player = player,
-            note = "media_session_ready,queueSize=${player.mediaItemCount}"
+            note = "media_session_ready,queueSize=${player.mediaItemCount}," +
+                "session=${PlaybackDiagnosticFormatter.audioSessionIdLabel(player.audioSessionId)}"
         )
     }
 
-    /** Audio-processor callbacks may arrive on Media3 threads; marshal diagnostics off the audio thread. */
-    private fun recordAudioProcessorLifecycleEvent(event: String, detail: String) {
-        persistHandler.post {
-            if (mediaSession != null) {
-                recordServiceCommandReceipt("Audio pipeline", "$event: $detail")
+    /** Registers screen power-state and audio output-device diagnostic observers safely. */
+    private fun registerLifecycleDiagnostics() {
+        registerScreenStateReceiver()
+        registerAudioDeviceCallback()
+    }
+
+    private fun unregisterLifecycleDiagnostics() {
+        screenReceiverGuard.unregister(
+            onFailure = { error ->
+                Log.w(
+                    PlaybackDiagnosticFormatter.LOG_TAG,
+                    "Failed to unregister screen-state receiver: ${error.javaClass.simpleName}: ${error.message}"
+                )
+            }
+        ) {
+            val receiver = screenStateReceiver
+            screenStateReceiver = null
+            if (receiver != null) {
+                unregisterReceiver(receiver)
+            }
+        }
+        audioDeviceCallbackGuard.unregister(
+            onFailure = { error ->
+                Log.w(
+                    PlaybackDiagnosticFormatter.LOG_TAG,
+                    "Failed to unregister AudioDeviceCallback: ${error.javaClass.simpleName}: ${error.message}"
+                )
+            }
+        ) {
+            val callback = audioDeviceCallback
+            audioDeviceCallback = null
+            if (callback != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                audioManager?.unregisterAudioDeviceCallback(callback)
             }
         }
     }
 
-    private fun recordServiceCommandReceipt(control: String, detail: String) {
+    private fun registerScreenStateReceiver() {
+        screenReceiverGuard.registerSafely(
+            onFailure = { error ->
+                Log.w(
+                    PlaybackDiagnosticFormatter.LOG_TAG,
+                    "Failed to register screen-state receiver: ${error.javaClass.simpleName}: ${error.message}"
+                )
+            }
+        ) {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    val action = intent?.action ?: return
+                    val eventLabel = when (action) {
+                        Intent.ACTION_SCREEN_OFF -> PlaybackDiagnosticFormatter.SCREEN_OFF_LABEL
+                        Intent.ACTION_SCREEN_ON -> PlaybackDiagnosticFormatter.SCREEN_ON_LABEL
+                        else -> return
+                    }
+                    val player = primaryExoPlayer
+                    val sessionId = observeAudioSessionIdChange(player, eventLabel)
+                    val isInteractive = try {
+                        powerManager?.isInteractive
+                    } catch (_: RuntimeException) {
+                        null
+                    }
+                    val playbackState = player?.let {
+                        PlaybackDiagnosticFormatter.playbackStateLabel(it.playbackState)
+                    } ?: "UNKNOWN"
+                    val playWhenReady = player?.playWhenReady ?: false
+                    val isPlaying = player?.isPlaying ?: false
+                    val suppression = player?.let {
+                        PlaybackDiagnosticFormatter.suppressionReasonLabel(it.playbackSuppressionReason)
+                    } ?: PlaybackDiagnosticFormatter.SUPPRESSION_NONE_LABEL
+                    val detail = PlaybackDiagnosticFormatter.formatScreenEventDetail(
+                        action = eventLabel,
+                        isInteractive = isInteractive,
+                        playbackState = playbackState,
+                        playWhenReady = playWhenReady,
+                        isPlaying = isPlaying,
+                        suppressionReason = suppression,
+                        audioSessionId = sessionId
+                    )
+                    recordServiceCommandReceipt(
+                        control = PlaybackDiagnosticFormatter.CONTROL_SCREEN,
+                        detail = detail
+                    )
+                    logServiceEvent(
+                        event = eventLabel,
+                        player = player,
+                        note = detail
+                    )
+                }
+            }
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(receiver, filter)
+            }
+            screenStateReceiver = receiver
+        }
+    }
+
+    private fun registerAudioDeviceCallback() {
+        val manager = audioManager ?: return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        audioDeviceCallbackGuard.registerSafely(
+            onFailure = { error ->
+                Log.w(
+                    PlaybackDiagnosticFormatter.LOG_TAG,
+                    "Failed to register AudioDeviceCallback: ${error.javaClass.simpleName}: ${error.message}"
+                )
+            }
+        ) {
+            val callback = object : AudioDeviceCallback() {
+                override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+                    handleAudioDeviceChanges(addedDevices, isAdded = true)
+                }
+
+                override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+                    handleAudioDeviceChanges(removedDevices, isAdded = false)
+                }
+            }
+            manager.registerAudioDeviceCallback(callback, persistHandler)
+            audioDeviceCallback = callback
+        }
+    }
+
+    private fun handleAudioDeviceChanges(devices: Array<out AudioDeviceInfo>, isAdded: Boolean) {
+        val outputDevices = devices.filter { it.isSink }
+        if (outputDevices.isEmpty()) return
+        val player = primaryExoPlayer
+        val changeLabel = if (isAdded) "outputAdded" else "outputRemoved"
+        val sessionId = observeAudioSessionIdChange(player, changeLabel)
+        val playbackState = player?.let {
+            PlaybackDiagnosticFormatter.playbackStateLabel(it.playbackState)
+        } ?: "UNKNOWN"
+        val playWhenReady = player?.playWhenReady ?: false
+        val isPlaying = player?.isPlaying ?: false
+        val suppression = player?.let {
+            PlaybackDiagnosticFormatter.suppressionReasonLabel(it.playbackSuppressionReason)
+        } ?: PlaybackDiagnosticFormatter.SUPPRESSION_NONE_LABEL
+        for (device in outputDevices) {
+            val typeLabel = PlaybackDiagnosticFormatter.audioDeviceTypeLabel(device.type)
+            val productName = PlaybackDiagnosticFormatter.sanitizeDeviceProductName(device.productName)
+            val detail = PlaybackDiagnosticFormatter.formatAudioDeviceEventDetail(
+                change = changeLabel,
+                deviceTypeLabel = typeLabel,
+                productName = productName,
+                playbackState = playbackState,
+                playWhenReady = playWhenReady,
+                isPlaying = isPlaying,
+                suppressionReason = suppression,
+                audioSessionId = sessionId
+            )
+            recordServiceCommandReceipt(
+                control = PlaybackDiagnosticFormatter.CONTROL_AUDIO_DEVICE,
+                detail = detail
+            )
+            logServiceEvent(
+                event = changeLabel,
+                player = player,
+                note = detail
+            )
+        }
+    }
+
+    /**
+     * Reads the active ExoPlayer audio session ID without attaching an extra listener and
+     * records a bounded diagnostic entry only when the normalized ID changes.
+     */
+    private fun observeAudioSessionIdChange(player: ExoPlayer?, reason: String): Int? {
+        if (player == null) return null
+        val rawSessionId = player.audioSessionId
+        val normalized = if (rawSessionId > 0) rawSessionId else 0
+        val change = audioSessionIdTracker.observe(normalized)
+        if (change != null) {
+            val detail = PlaybackDiagnosticFormatter.formatAudioSessionChangeDetail(
+                change = change,
+                reason = reason,
+                playbackState = PlaybackDiagnosticFormatter.playbackStateLabel(player.playbackState),
+                playWhenReady = player.playWhenReady,
+                isPlaying = player.isPlaying
+            )
+            recordServiceCommandReceipt(
+                control = PlaybackDiagnosticFormatter.CONTROL_AUDIO_SESSION,
+                detail = detail
+            )
+            logServiceEvent(
+                event = "audioSessionIdChanged",
+                player = player,
+                note = detail
+            )
+        }
+        return normalized
+    }
+
+    private fun recordPlaybackLifecycleTrace(
+        event: String,
+        player: Player,
+        playbackStateOverride: Int? = null,
+        playWhenReadyOverride: Boolean? = null,
+        isPlayingOverride: Boolean? = null,
+        suppressionOverride: Int? = null,
+        extra: String? = null,
+        sessionReason: String
+    ) {
+        val sessionId = observeAudioSessionIdChange(primaryExoPlayer, sessionReason)
+        val detail = PlaybackDiagnosticFormatter.formatPlaybackLifecycleDetail(
+            event = event,
+            playbackState = PlaybackDiagnosticFormatter.playbackStateLabel(
+                playbackStateOverride ?: player.playbackState
+            ),
+            playWhenReady = playWhenReadyOverride ?: player.playWhenReady,
+            isPlaying = isPlayingOverride ?: player.isPlaying,
+            suppressionReason = PlaybackDiagnosticFormatter.suppressionReasonLabel(
+                suppressionOverride ?: player.playbackSuppressionReason
+            ),
+            audioSessionId = sessionId,
+            extra = extra
+        )
+        recordServiceCommandReceipt(
+            control = PlaybackDiagnosticFormatter.CONTROL_PLAYBACK_LIFECYCLE,
+            detail = detail
+        )
+    }
+
+    /**
+     * Audio-processor callbacks (configure/flush/reset — never queueInput) may arrive on Media3
+     * threads; capture timestamp and monotonic processor sequence immediately, then marshal off
+     * the audio thread for bounded trace recording.
+     */
+    private fun recordAudioProcessorLifecycleEvent(event: String, detail: String) {
+        val eventTimestampMs = System.currentTimeMillis()
+        val procSeq = audioProcessorEventSeq.incrementAndGet()
+        persistHandler.post {
+            if (mediaSession != null) {
+                val sessionId = observeAudioSessionIdChange(primaryExoPlayer, "processor:$event")
+                recordServiceCommandReceipt(
+                    control = PlaybackDiagnosticFormatter.CONTROL_AUDIO_PIPELINE,
+                    detail = PlaybackDiagnosticFormatter.formatAudioProcessorDetail(
+                        processorSequence = procSeq,
+                        event = event,
+                        detail = detail,
+                        audioSessionId = sessionId
+                    ),
+                    timestampEpochMs = eventTimestampMs
+                )
+            }
+        }
+    }
+
+    private fun recordServiceCommandReceipt(
+        control: String,
+        detail: String,
+        timestampEpochMs: Long = System.currentTimeMillis()
+    ) {
         val entry = commandTraceBuffer.record(
-            timestampEpochMs = System.currentTimeMillis(),
+            timestampEpochMs = timestampEpochMs,
             control = control,
             detail = detail
         )
         Log.d(
             PlaybackDiagnosticFormatter.LOG_TAG,
-            "svcSeq=${entry.serviceSequence} source=Service event=commandReceived control=$control detail=$detail"
+            "svcSeq=${entry.serviceSequence} ts=${entry.timestampEpochMs} source=Service " +
+                "event=commandReceived control=$control detail=$detail"
         )
     }
 
@@ -644,6 +949,7 @@ class AuralisPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        unregisterLifecycleDiagnostics()
         stopPeriodicPersist()
         persistHandler.removeCallbacksAndMessages(null)
         shutdownVisualizationWorker()
@@ -660,6 +966,8 @@ class AuralisPlaybackService : MediaSessionService() {
             release()
             mediaSession = null
         }
+        primaryExoPlayer = null
+        audioSessionIdTracker.reset()
         audioProcessingCoordinator?.release()
         audioProcessingCoordinator = null
         lastPublishedAudioProcessingSnapshot = null

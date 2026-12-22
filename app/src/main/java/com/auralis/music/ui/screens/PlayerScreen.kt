@@ -69,8 +69,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.auralis.music.data.library.AudioMetadataMapper
+import com.auralis.music.playback.AudioLifecycleEventKind
 import com.auralis.music.playback.CommandTraceStage
 import com.auralis.music.playback.PlaybackBuildInfo
+import com.auralis.music.playback.PlaybackDiagnosticFormatter
 import com.auralis.music.playback.PlaybackDiagnosticsSnapshot
 import com.auralis.music.playback.PlaybackQueueLogic
 import com.auralis.music.playback.PlaybackStatus
@@ -894,7 +896,11 @@ private fun PlaybackDiagnosticsSection(
         buildInfo
     }
 
-    val diagnosticsText = remember(diagnostics, effectiveBuildInfo) {
+    val lifecycleSummary = remember(diagnostics.commandTraceEvents) {
+        PlaybackDiagnosticFormatter.summarizeLifecycleCorrelation(diagnostics.commandTraceEvents)
+    }
+
+    val diagnosticsText = remember(diagnostics, effectiveBuildInfo, lifecycleSummary) {
         buildString {
             appendLine("Playback Diagnostics")
             appendLine("Version: ${effectiveBuildInfo.versionName} (${effectiveBuildInfo.versionCode})")
@@ -911,6 +917,8 @@ private fun PlaybackDiagnosticsSection(
             appendLine("playWhenReady: ${diagnostics.playWhenReady}")
             appendLine("isPlaying: ${diagnostics.isPlaying}")
             appendLine("Suppression: ${diagnostics.suppressionReason}")
+            appendLine("Audio Session: ${diagnostics.audioSessionId}")
+            appendLine("Lifecycle Summary: $lifecycleSummary")
             appendLine("Last Transition: ${diagnostics.lastSuccessfulTransition ?: "None"}")
             appendLine("Last Error: ${diagnostics.lastError?.toDisplayString() ?: "None"}")
             diagnostics.latestControlFeedback?.let {
@@ -918,7 +926,7 @@ private fun PlaybackDiagnosticsSection(
             }
             if (diagnostics.commandTraceEvents.isNotEmpty()) {
                 appendLine("Playback Command Trace (${diagnostics.commandTraceEvents.size})")
-                diagnostics.commandTraceEvents.takeLast(20).reversed().forEach { appendLine(it.toLogLine()) }
+                diagnostics.commandTraceEvents.takeLast(32).reversed().forEach { appendLine(it.toLogLine()) }
             }
             if (diagnostics.recentEvents.isNotEmpty()) {
                 appendLine("Recent Events")
@@ -1008,6 +1016,8 @@ private fun PlaybackDiagnosticsSection(
                 DiagnosticRow("playWhenReady", diagnostics.playWhenReady.toString())
                 DiagnosticRow("isPlaying", diagnostics.isPlaying.toString())
                 DiagnosticRow("Suppression", diagnostics.suppressionReason)
+                DiagnosticRow("Audio Session", diagnostics.audioSessionId)
+                DiagnosticRow("Lifecycle Summary", lifecycleSummary)
                 DiagnosticRow(
                     "Last Transition",
                     diagnostics.lastSuccessfulTransition ?: "None"
@@ -1088,12 +1098,17 @@ private fun PlaybackDiagnosticsSection(
                                 .padding(vertical = 2.dp)
                         )
                     } else {
-                        diagnostics.commandTraceEvents.takeLast(20).reversed().forEach { event ->
+                        diagnostics.commandTraceEvents.takeLast(32).reversed().forEach { event ->
+                            val kind = PlaybackDiagnosticFormatter.classifyLifecycleControl(event.control)
                             val lineColor = when {
                                 event.isError ||
                                     event.stage == CommandTraceStage.COMMAND_REJECTED ||
                                     event.stage == CommandTraceStage.COMMAND_FAILED -> Color(0xFFFF8A8A)
                                 event.stage == CommandTraceStage.STATE_CHANGED -> palette.accent
+                                kind == AudioLifecycleEventKind.SCREEN -> AuralisColors.TextPrimary
+                                kind == AudioLifecycleEventKind.AUDIO_DEVICE ||
+                                    kind == AudioLifecycleEventKind.AUDIO_SESSION ||
+                                    kind == AudioLifecycleEventKind.AUDIO_PIPELINE -> palette.secondary
                                 else -> AuralisColors.TextSecondary
                             }
                             Text(

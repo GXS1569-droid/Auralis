@@ -137,6 +137,7 @@ data class PlaybackDiagnosticsSnapshot(
     val playWhenReady: Boolean = false,
     val isPlaying: Boolean = false,
     val suppressionReason: String = PlaybackDiagnosticFormatter.SUPPRESSION_NONE_LABEL,
+    val audioSessionId: String = PlaybackDiagnosticFormatter.AUDIO_SESSION_UNSET_LABEL,
     val lastError: PlaybackErrorDetail? = null,
     val lastSuccessfulTransition: String? = null,
     val recentEvents: List<PlaybackDiagnosticEvent> = emptyList(),
@@ -146,6 +147,103 @@ data class PlaybackDiagnosticsSnapshot(
     val commandTraceEvents: List<PlaybackCommandTraceEvent> = emptyList(),
     val latestControlFeedback: PlaybackControlFeedback? = null
 )
+
+/**
+ * Coarse classification of service-side diagnostic trace entries for correlating screen
+ * power transitions with audio output, session, processor, and playback state events.
+ */
+enum class AudioLifecycleEventKind(val label: String) {
+    SCREEN("Screen"),
+    AUDIO_DEVICE("Audio device"),
+    AUDIO_SESSION("Audio session"),
+    AUDIO_PIPELINE("Audio pipeline"),
+    PLAYBACK_STATE("Playback state"),
+    CONTROL("Control")
+}
+
+/**
+ * Observed change in the active Media3/ExoPlayer audio session ID (`0` represents unset).
+ */
+data class AudioSessionChange(
+    val previousSessionId: Int?,
+    val currentSessionId: Int
+)
+
+/**
+ * Tracks the last observed audio session ID and emits a transition record only when the
+ * normalized session ID changes (`<= 0` normalized to `0` / UNSET).
+ */
+class AudioSessionIdTracker {
+    private val lock = Any()
+    private var lastSessionId: Int? = null
+
+    val currentSessionId: Int?
+        get() = synchronized(lock) { lastSessionId }
+
+    fun observe(rawSessionId: Int): AudioSessionChange? = synchronized(lock) {
+        val normalized = if (rawSessionId > 0) rawSessionId else 0
+        val previous = lastSessionId
+        if (previous == null) {
+            lastSessionId = normalized
+            return@synchronized if (normalized > 0) {
+                AudioSessionChange(previousSessionId = null, currentSessionId = normalized)
+            } else {
+                null
+            }
+        }
+        if (previous == normalized) {
+            return@synchronized null
+        }
+        lastSessionId = normalized
+        AudioSessionChange(previousSessionId = previous, currentSessionId = normalized)
+    }
+
+    fun reset() = synchronized(lock) {
+        lastSessionId = null
+    }
+}
+
+/**
+ * Idempotent registration guard preventing duplicate BroadcastReceiver/AudioDeviceCallback
+ * registration or mismatched unregistration across service lifecycle transitions.
+ */
+class LifecycleRegistrationGuard {
+    private var registered: Boolean = false
+
+    val isRegistered: Boolean
+        get() = registered
+
+    fun registerSafely(
+        onFailure: ((RuntimeException) -> Unit)? = null,
+        action: () -> Unit
+    ): Boolean {
+        if (registered) return false
+        return try {
+            action()
+            registered = true
+            true
+        } catch (error: RuntimeException) {
+            registered = false
+            onFailure?.invoke(error)
+            false
+        }
+    }
+
+    fun unregister(
+        onFailure: ((RuntimeException) -> Unit)? = null,
+        action: () -> Unit
+    ): Boolean {
+        if (!registered) return false
+        registered = false
+        return try {
+            action()
+            true
+        } catch (error: RuntimeException) {
+            onFailure?.invoke(error)
+            false
+        }
+    }
+}
 
 /**
  * Pure-Kotlin formatting and error-retention helpers shared by client, service, and JVM tests.
@@ -163,6 +261,18 @@ object PlaybackDiagnosticFormatter {
     const val SUPPRESSION_UNSUITABLE_ROUTE_LABEL: String = "UNSUITABLE_AUDIO_ROUTE"
     const val SUPPRESSION_UNSUITABLE_OUTPUT_LABEL: String = "UNSUITABLE_AUDIO_OUTPUT"
 
+    const val AUDIO_SESSION_UNSET_LABEL: String = "UNSET"
+    const val SCREEN_OFF_LABEL: String = "SCREEN_OFF"
+    const val SCREEN_ON_LABEL: String = "SCREEN_ON"
+
+    const val CONTROL_SCREEN: String = "Screen"
+    const val CONTROL_AUDIO_DEVICE: String = "Audio device"
+    const val CONTROL_AUDIO_SESSION: String = "Audio session"
+    const val CONTROL_AUDIO_PIPELINE: String = "Audio pipeline"
+    const val CONTROL_PLAYBACK_LIFECYCLE: String = "Playback lifecycle"
+
+    private const val MAX_PRODUCT_NAME_LENGTH: Int = 48
+
     // Numeric constants match Media3 Player.STATE_* and Player.PLAYBACK_SUPPRESSION_REASON_*.
     fun playbackStateLabel(stateCode: Int): String = when (stateCode) {
         1 -> STATE_IDLE_LABEL
@@ -178,6 +288,190 @@ object PlaybackDiagnosticFormatter {
         2 -> SUPPRESSION_UNSUITABLE_ROUTE_LABEL
         3 -> SUPPRESSION_UNSUITABLE_OUTPUT_LABEL
         else -> "UNKNOWN($reasonCode)"
+    }
+
+    fun audioSessionIdLabel(sessionId: Int?): String =
+        if (sessionId != null && sessionId > 0) sessionId.toString() else AUDIO_SESSION_UNSET_LABEL
+
+    // Numeric constants match Android AudioDeviceInfo.TYPE_*.
+    fun audioDeviceTypeLabel(typeCode: Int): String = when (typeCode) {
+        1 -> "BUILTIN_EARPIECE"
+        2 -> "BUILTIN_SPEAKER"
+        3 -> "WIRED_HEADSET"
+        4 -> "WIRED_HEADPHONES"
+        5 -> "LINE_ANALOG"
+        6 -> "LINE_DIGITAL"
+        7 -> "BLUETOOTH_SCO"
+        8 -> "BLUETOOTH_A2DP"
+        9 -> "HDMI"
+        10 -> "HDMI_ARC"
+        11 -> "USB_DEVICE"
+        12 -> "USB_ACCESSORY"
+        13 -> "DOCK"
+        14 -> "FM"
+        15 -> "BUILTIN_MIC"
+        16 -> "FM_TUNER"
+        17 -> "TV_TUNER"
+        18 -> "TELEPHONY"
+        19 -> "AUX_LINE"
+        20 -> "IP"
+        21 -> "BUS"
+        22 -> "USB_HEADSET"
+        23 -> "HEARING_AID"
+        24 -> "BUILTIN_SPEAKER_SAFE"
+        25 -> "REMOTE_SUBMIX"
+        26 -> "BLE_HEADSET"
+        27 -> "BLE_SPEAKER"
+        29 -> "HDMI_EARC"
+        30 -> "BLE_BROADCAST"
+        31 -> "DOCK_ANALOG"
+        else -> "UNKNOWN($typeCode)"
+    }
+
+    /**
+     * Normalizes an audio device product name for diagnostics without exposing addresses,
+     * serial numbers, or unbounded strings.
+     */
+    fun sanitizeDeviceProductName(raw: CharSequence?): String? {
+        if (raw == null) return null
+        val cleaned = buildString(minOf(raw.length, MAX_PRODUCT_NAME_LENGTH)) {
+            var pendingSpace = false
+            for (ch in raw) {
+                if (ch.isWhitespace() || ch.isISOControl()) {
+                    if (isNotEmpty()) pendingSpace = true
+                } else {
+                    if (pendingSpace) {
+                        if (length + 1 >= MAX_PRODUCT_NAME_LENGTH) break
+                        append(' ')
+                        pendingSpace = false
+                    }
+                    if (length >= MAX_PRODUCT_NAME_LENGTH) break
+                    append(ch)
+                }
+            }
+        }
+        return cleaned.takeIf { it.isNotEmpty() }
+    }
+
+    fun classifyLifecycleControl(control: String): AudioLifecycleEventKind = when (control) {
+        CONTROL_SCREEN -> AudioLifecycleEventKind.SCREEN
+        CONTROL_AUDIO_DEVICE -> AudioLifecycleEventKind.AUDIO_DEVICE
+        CONTROL_AUDIO_SESSION -> AudioLifecycleEventKind.AUDIO_SESSION
+        CONTROL_AUDIO_PIPELINE -> AudioLifecycleEventKind.AUDIO_PIPELINE
+        CONTROL_PLAYBACK_LIFECYCLE -> AudioLifecycleEventKind.PLAYBACK_STATE
+        else -> AudioLifecycleEventKind.CONTROL
+    }
+
+    fun formatScreenEventDetail(
+        action: String,
+        isInteractive: Boolean?,
+        playbackState: String,
+        playWhenReady: Boolean,
+        isPlaying: Boolean,
+        suppressionReason: String,
+        audioSessionId: Int?
+    ): String {
+        val interactiveText = isInteractive?.toString() ?: "unknown"
+        return "$action interactive=$interactiveText state=$playbackState pwr=$playWhenReady " +
+            "playing=$isPlaying suppression=$suppressionReason session=${audioSessionIdLabel(audioSessionId)}"
+    }
+
+    fun formatAudioDeviceEventDetail(
+        change: String,
+        deviceTypeLabel: String,
+        productName: String?,
+        playbackState: String,
+        playWhenReady: Boolean,
+        isPlaying: Boolean,
+        suppressionReason: String,
+        audioSessionId: Int?
+    ): String = buildString {
+        append(change)
+        append(" type=").append(deviceTypeLabel)
+        if (!productName.isNullOrBlank()) {
+            append(" name=\"").append(productName).append('"')
+        }
+        append(" state=").append(playbackState)
+        append(" pwr=").append(playWhenReady)
+        append(" playing=").append(isPlaying)
+        append(" suppression=").append(suppressionReason)
+        append(" session=").append(audioSessionIdLabel(audioSessionId))
+    }
+
+    fun formatAudioSessionChangeDetail(
+        change: AudioSessionChange,
+        reason: String,
+        playbackState: String,
+        playWhenReady: Boolean,
+        isPlaying: Boolean
+    ): String =
+        "session ${audioSessionIdLabel(change.previousSessionId)}->${audioSessionIdLabel(change.currentSessionId)} " +
+            "reason=$reason state=$playbackState pwr=$playWhenReady playing=$isPlaying"
+
+    fun formatAudioProcessorDetail(
+        processorSequence: Long,
+        event: String,
+        detail: String,
+        audioSessionId: Int?
+    ): String =
+        "procSeq=$processorSequence $event: $detail session=${audioSessionIdLabel(audioSessionId)}"
+
+    fun formatPlaybackLifecycleDetail(
+        event: String,
+        playbackState: String,
+        playWhenReady: Boolean,
+        isPlaying: Boolean,
+        suppressionReason: String,
+        audioSessionId: Int?,
+        extra: String? = null
+    ): String = buildString {
+        append(event)
+        append(" state=").append(playbackState)
+        append(" pwr=").append(playWhenReady)
+        append(" playing=").append(isPlaying)
+        append(" suppression=").append(suppressionReason)
+        append(" session=").append(audioSessionIdLabel(audioSessionId))
+        extra?.takeIf { it.isNotBlank() }?.let { append(' ').append(it) }
+    }
+
+    /**
+     * Summarizes whether recorded screen transitions occurred alongside audio device,
+     * audio session, processor lifecycle, or playback state/suppression changes.
+     */
+    fun summarizeLifecycleCorrelation(entries: List<PlaybackCommandTraceEvent>): String {
+        val lastScreenIndex = entries.indexOfLast {
+            classifyLifecycleControl(it.control) == AudioLifecycleEventKind.SCREEN
+        }
+        if (lastScreenIndex < 0) {
+            return "No screen transitions recorded"
+        }
+        var windowStart = lastScreenIndex
+        for (i in lastScreenIndex downTo 0) {
+            val entry = entries[i]
+            if (classifyLifecycleControl(entry.control) == AudioLifecycleEventKind.SCREEN &&
+                entry.detail.contains(SCREEN_OFF_LABEL)
+            ) {
+                windowStart = i
+                break
+            }
+        }
+        val window = entries.subList(windowStart, entries.size)
+        val correlated = linkedSetOf<String>()
+        for (entry in window) {
+            when (classifyLifecycleControl(entry.control)) {
+                AudioLifecycleEventKind.AUDIO_DEVICE -> correlated.add("Audio device")
+                AudioLifecycleEventKind.AUDIO_SESSION -> correlated.add("Audio session")
+                AudioLifecycleEventKind.AUDIO_PIPELINE -> correlated.add("Processor lifecycle")
+                AudioLifecycleEventKind.PLAYBACK_STATE -> correlated.add("Playback/suppression")
+                AudioLifecycleEventKind.SCREEN,
+                AudioLifecycleEventKind.CONTROL -> Unit
+            }
+        }
+        return if (correlated.isEmpty()) {
+            "Screen transition without audio pipeline reset"
+        } else {
+            "Correlated with: ${correlated.joinToString(", ")}"
+        }
     }
 
     fun formatCause(cause: Throwable?): String? {
@@ -327,7 +621,7 @@ class ServiceCommandTraceBuffer(
     }
 
     companion object {
-        const val DEFAULT_MAX_ENTRIES: Int = 24
+        const val DEFAULT_MAX_ENTRIES: Int = 48
     }
 }
 
@@ -337,15 +631,18 @@ class ServiceCommandTraceBuffer(
  */
 class PlaybackDiagnosticsRecorder(
     private val maxEvents: Int = DEFAULT_MAX_EVENTS,
-    private val maxTraceEvents: Int = DEFAULT_MAX_TRACE_EVENTS
+    private val maxTraceEvents: Int = DEFAULT_MAX_TRACE_EVENTS,
+    private val maxSeenServiceSequences: Int = DEFAULT_MAX_SEEN_SERVICE_SEQUENCES
 ) {
     private val lock = Any()
     private val boundedMax = maxEvents.coerceAtLeast(1)
     private val boundedTraceMax = maxTraceEvents.coerceAtLeast(1)
+    private val boundedSeenSeqMax = maxSeenServiceSequences.coerceAtLeast(1)
     private var nextSequence: Long = 1L
     private var nextTraceSequence: Long = 1L
     private var nextFeedbackSequence: Long = 1L
     private val seenServiceSequences = HashSet<Long>()
+    private val seenServiceSequenceOrder = ArrayDeque<Long>()
     private var snapshot: PlaybackDiagnosticsSnapshot = PlaybackDiagnosticsSnapshot()
 
     val currentSnapshot: PlaybackDiagnosticsSnapshot
@@ -398,7 +695,7 @@ class PlaybackDiagnosticsRecorder(
             val added = mutableListOf<PlaybackCommandTraceEvent>()
             var updatedTraces = snapshot.commandTraceEvents
             for (item in entries) {
-                if (seenServiceSequences.add(item.serviceSequence)) {
+                if (recordSeenServiceSequenceLocked(item.serviceSequence)) {
                     val event = PlaybackCommandTraceEvent(
                         sequence = nextTraceSequence++,
                         timestampEpochMs = item.timestampEpochMs,
@@ -510,6 +807,7 @@ class PlaybackDiagnosticsRecorder(
         playWhenReady: Boolean? = null,
         isPlaying: Boolean? = null,
         suppressionReason: String? = null,
+        audioSessionId: String? = null,
         lastError: PlaybackErrorDetail? = null,
         queueSize: Int? = null,
         availableCommandsSummary: String? = null
@@ -523,6 +821,7 @@ class PlaybackDiagnosticsRecorder(
             playWhenReady = playWhenReady ?: snapshot.playWhenReady,
             isPlaying = isPlaying ?: snapshot.isPlaying,
             suppressionReason = suppressionReason ?: snapshot.suppressionReason,
+            audioSessionId = audioSessionId ?: snapshot.audioSessionId,
             lastError = lastError ?: snapshot.lastError,
             queueSize = queueSize ?: snapshot.queueSize,
             availableCommandsSummary = availableCommandsSummary ?: snapshot.availableCommandsSummary
@@ -546,9 +845,20 @@ class PlaybackDiagnosticsRecorder(
         note = reason
     )
 
+    private fun recordSeenServiceSequenceLocked(serviceSequence: Long): Boolean {
+        if (!seenServiceSequences.add(serviceSequence)) return false
+        seenServiceSequenceOrder.addLast(serviceSequence)
+        while (seenServiceSequenceOrder.size > boundedSeenSeqMax) {
+            val evicted = seenServiceSequenceOrder.removeFirst()
+            seenServiceSequences.remove(evicted)
+        }
+        return true
+    }
+
     companion object {
         const val DEFAULT_MAX_EVENTS: Int = 20
-        const val DEFAULT_MAX_TRACE_EVENTS: Int = 40
+        const val DEFAULT_MAX_TRACE_EVENTS: Int = 64
+        const val DEFAULT_MAX_SEEN_SERVICE_SEQUENCES: Int = 128
     }
 }
 
@@ -564,6 +874,7 @@ object PlaybackDiagnosticsSessionContract {
     const val KEY_PLAY_WHEN_READY: String = "playback_diagnostics_play_when_ready"
     const val KEY_IS_PLAYING: String = "playback_diagnostics_is_playing"
     const val KEY_SUPPRESSION: String = "playback_diagnostics_suppression"
+    const val KEY_AUDIO_SESSION_ID: String = "playback_diagnostics_audio_session_id"
     const val KEY_ERROR: String = "playback_diagnostics_error"
     const val KEY_SERVICE_TRACE: String = "playback_diagnostics_service_trace"
 }
