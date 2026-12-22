@@ -228,16 +228,18 @@ class BiquadFilter(
     private var b2: Double = 0.0
     private var a1: Double = 0.0
     private var a2: Double = 0.0
+    private var startB0: Double = 1.0
+    private var startB1: Double = 0.0
+    private var startB2: Double = 0.0
+    private var startA1: Double = 0.0
+    private var startA2: Double = 0.0
     private var targetB0: Double = 1.0
     private var targetB1: Double = 0.0
     private var targetB2: Double = 0.0
     private var targetA1: Double = 0.0
     private var targetA2: Double = 0.0
-    private var stepB0: Double = 0.0
-    private var stepB1: Double = 0.0
-    private var stepB2: Double = 0.0
-    private var stepA1: Double = 0.0
-    private var stepA2: Double = 0.0
+    private var coefficientRampTotal: Int = 0
+    private var coefficientRampStep: Int = 0
     private var coefficientRampRemaining: Int = 0
     private var unity: Boolean = true
 
@@ -246,6 +248,12 @@ class BiquadFilter(
      */
     val isUnity: Boolean
         get() = unity
+
+    /**
+     * True when a coefficient transition ramp is actively in progress.
+     */
+    val isRamping: Boolean
+        get() = coefficientRampRemaining > 0
 
     /**
      * Returns an immutable copy of the currently active coefficients.
@@ -334,16 +342,18 @@ class BiquadFilter(
         b2 = nextB2
         a1 = nextA1
         a2 = nextA2
+        startB0 = nextB0
+        startB1 = nextB1
+        startB2 = nextB2
+        startA1 = nextA1
+        startA2 = nextA2
         targetB0 = nextB0
         targetB1 = nextB1
         targetB2 = nextB2
         targetA1 = nextA1
         targetA2 = nextA2
-        stepB0 = 0.0
-        stepB1 = 0.0
-        stepB2 = 0.0
-        stepA1 = 0.0
-        stepA2 = 0.0
+        coefficientRampTotal = 0
+        coefficientRampStep = 0
         coefficientRampRemaining = 0
         unity = nextB0 == 1.0 && nextB1 == 0.0 && nextB2 == 0.0 && nextA1 == 0.0 && nextA2 == 0.0
     }
@@ -355,37 +365,99 @@ class BiquadFilter(
             setCoefficientsImmediately(nextB0, nextB1, nextB2, nextA1, nextA2)
             return
         }
+        // Avoid restarting an active transition when given the exact same target.
+        if (coefficientRampRemaining > 0 &&
+            nextB0 == targetB0 &&
+            nextB1 == targetB1 &&
+            nextB2 == targetB2 &&
+            nextA1 == targetA1 &&
+            nextA2 == targetA2
+        ) {
+            return
+        }
+        if (coefficientRampRemaining == 0 &&
+            b0 == nextB0 &&
+            b1 == nextB1 &&
+            b2 == nextB2 &&
+            a1 == nextA1 &&
+            a2 == nextA2
+        ) {
+            unity = nextB0 == 1.0 && nextB1 == 0.0 && nextB2 == 0.0 && nextA1 == 0.0 && nextA2 == 0.0
+            return
+        }
+        startB0 = b0
+        startB1 = b1
+        startB2 = b2
+        startA1 = a1
+        startA2 = a2
         targetB0 = nextB0
         targetB1 = nextB1
         targetB2 = nextB2
         targetA1 = nextA1
         targetA2 = nextA2
+        coefficientRampTotal = frames
+        coefficientRampStep = 0
         coefficientRampRemaining = frames
-        stepB0 = (targetB0 - b0) / frames
-        stepB1 = (targetB1 - b1) / frames
-        stepB2 = (targetB2 - b2) / frames
-        stepA1 = (targetA1 - a1) / frames
-        stepA2 = (targetA2 - a2) / frames
         unity = false
-        if (b0 == targetB0 && b1 == targetB1 && b2 == targetB2 && a1 == targetA1 && a2 == targetA2) {
+    }
+
+    /**
+     * Advances any active coefficient transition by exactly one audio frame.
+     *
+     * Call once per frame before processing channels with [processSampleAtCurrentCoefficients]
+     * so all stereo channels use identical coefficients and unity state on every frame.
+     */
+    fun advanceFrame() {
+        if (coefficientRampRemaining <= 0) return
+        coefficientRampStep++
+        if (coefficientRampStep >= coefficientRampTotal) {
+            coefficientRampTotal = 0
+            coefficientRampStep = 0
             coefficientRampRemaining = 0
-            unity = nextB0 == 1.0 && nextB1 == 0.0 && nextB2 == 0.0 && nextA1 == 0.0 && nextA2 == 0.0
+            if (RbjPeakingBiquad.isFiniteAndStable(targetB0, targetB1, targetB2, targetA1, targetA2)) {
+                b0 = targetB0
+                b1 = targetB1
+                b2 = targetB2
+                a1 = targetA1
+                a2 = targetA2
+                startB0 = targetB0
+                startB1 = targetB1
+                startB2 = targetB2
+                startA1 = targetA1
+                startA2 = targetA2
+                unity = b0 == 1.0 && b1 == 0.0 && b2 == 0.0 && a1 == 0.0 && a2 == 0.0
+                if (unity) {
+                    clearDelayLines()
+                }
+            }
+            return
+        }
+
+        coefficientRampRemaining = coefficientRampTotal - coefficientRampStep
+        val progress = coefficientRampStep.toDouble() / coefficientRampTotal.toDouble()
+        val nextB0 = startB0 + (targetB0 - startB0) * progress
+        val nextB1 = startB1 + (targetB1 - startB1) * progress
+        val nextB2 = startB2 + (targetB2 - startB2) * progress
+        val nextA1 = startA1 + (targetA1 - startA1) * progress
+        val nextA2 = startA2 + (targetA2 - startA2) * progress
+        if (RbjPeakingBiquad.isFiniteAndStable(nextB0, nextB1, nextB2, nextA1, nextA2)) {
+            b0 = nextB0
+            b1 = nextB1
+            b2 = nextB2
+            a1 = nextA1
+            a2 = nextA2
         }
     }
 
     /**
-     * Processes one sample for [channel] using Direct Form II Transposed.
-     *
-     * Protects against non-finite inputs, outputs, and delay states (clearing the affected
-     * channel's state and returning `0.0` if instability is ever encountered), and flushes
-     * subnormal feedback residuals below [DENORMAL_THRESHOLD] to zero.
+     * Processes one sample for [channel] using the current frozen frame coefficients
+     * without advancing the coefficient ramp.
      */
-    fun processSample(channel: Int, sample: Double): Double {
+    fun processSampleAtCurrentCoefficients(channel: Int, sample: Double): Double {
         if (channel < 0 || channel >= capacity) {
             return if (sample.isFinite()) sample else 0.0
         }
         val x = if (sample.isFinite()) sample else 0.0
-        if (channel == 0) advanceCoefficientRamp()
         if (unity) return x
 
         val s1 = z1[channel]
@@ -408,27 +480,29 @@ class BiquadFilter(
         return y
     }
 
-    private fun advanceCoefficientRamp() {
-        if (coefficientRampRemaining <= 0) return
-        b0 += stepB0
-        b1 += stepB1
-        b2 += stepB2
-        a1 += stepA1
-        a2 += stepA2
-        coefficientRampRemaining--
-        if (coefficientRampRemaining == 0) {
-            b0 = targetB0
-            b1 = targetB1
-            b2 = targetB2
-            a1 = targetA1
-            a2 = targetA2
-            unity = b0 == 1.0 && b1 == 0.0 && b2 == 0.0 && a1 == 0.0 && a2 == 0.0
-            if (unity) {
-                for (stateChannel in 0 until capacity) {
-                    z1[stateChannel] = 0.0
-                    z2[stateChannel] = 0.0
-                }
-            }
+    /**
+     * Processes one sample for [channel] using Direct Form II Transposed.
+     *
+     * Advances the coefficient ramp when invoked for channel `0` to preserve
+     * single-call usage; multi-channel engines should call [advanceFrame] once
+     * per frame followed by [processSampleAtCurrentCoefficients] for each channel.
+     *
+     * Protects against non-finite inputs, outputs, and delay states (clearing the affected
+     * channel's state and returning `0.0` if instability is ever encountered), and flushes
+     * subnormal feedback residuals below [DENORMAL_THRESHOLD] to zero.
+     */
+    fun processSample(channel: Int, sample: Double): Double {
+        if (channel < 0 || channel >= capacity) {
+            return if (sample.isFinite()) sample else 0.0
+        }
+        if (channel == 0) advanceFrame()
+        return processSampleAtCurrentCoefficients(channel, sample)
+    }
+
+    private fun clearDelayLines() {
+        for (channel in 0 until capacity) {
+            z1[channel] = 0.0
+            z2[channel] = 0.0
         }
     }
 
@@ -436,10 +510,7 @@ class BiquadFilter(
      * Clears delay lines for all channels without modifying coefficients.
      */
     fun reset() {
-        for (channel in 0 until capacity) {
-            z1[channel] = 0.0
-            z2[channel] = 0.0
-        }
+        clearDelayLines()
     }
 
     /**

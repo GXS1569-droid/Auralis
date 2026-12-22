@@ -626,6 +626,270 @@ class EqualizerDspEngineTest {
         assertTrue(unlimitedEq[0] > 1.0f)
     }
 
+    // --- Stage 1, Task 1: EQ coefficient transition stability tests ---
+
+    @Test
+    fun biquad_identicalTargetDuringActiveRampDoesNotRestartTransition() {
+        val filter = BiquadFilter(maxChannels = 2)
+        val target = RbjPeakingBiquad.computeCoefficients(48_000.0, 1000.0, 1.41, 9.0)!!
+        assertTrue(filter.setPeaking(48_000.0, 1000.0, 1.41, 9.0, smoothingFrames = 64))
+        assertTrue(filter.isRamping)
+
+        repeat(32) {
+            filter.advanceFrame()
+            assertTrue(filter.currentCoefficients().isFiniteAndStable)
+        }
+        val midBeforeRepeat = filter.currentCoefficients()
+        assertTrue(midBeforeRepeat != BiquadCoefficients.IDENTITY)
+        assertTrue(midBeforeRepeat != target)
+
+        // Re-submitting the identical target mid-ramp must NOT reset elapsed progress or extend the ramp.
+        assertTrue(filter.setPeaking(48_000.0, 1000.0, 1.41, 9.0, smoothingFrames = 64))
+        assertEquals(midBeforeRepeat, filter.currentCoefficients())
+        assertTrue(filter.isRamping)
+
+        repeat(32) {
+            filter.advanceFrame()
+            assertTrue(filter.currentCoefficients().isFiniteAndStable)
+        }
+        assertFalse(filter.isRamping)
+        assertEquals(target, filter.currentCoefficients())
+    }
+
+    @Test
+    fun biquad_stereoChannelsUseIdenticalCoefficientsRegardlessOfChannelOrder() {
+        val filterOrdered = BiquadFilter(maxChannels = 2)
+        val filterReversed = BiquadFilter(maxChannels = 2)
+        assertTrue(filterOrdered.setPeaking(48_000.0, 1000.0, 1.41, 12.0, smoothingFrames = 16))
+        assertTrue(filterReversed.setPeaking(48_000.0, 1000.0, 1.41, 12.0, smoothingFrames = 16))
+
+        // Sweep active -> unity to also verify the final frame transitioning to unity stays symmetric.
+        for (phase in 0..1) {
+            if (phase == 1) {
+                filterOrdered.setUnity(smoothingFrames = 16)
+                filterReversed.setUnity(smoothingFrames = 16)
+            }
+            for (frame in 0 until 20) {
+                val sample = 0.35 * sin(2.0 * PI * 1000.0 * frame / 48_000.0)
+                filterOrdered.advanceFrame()
+                filterReversed.advanceFrame()
+
+                val ordL = filterOrdered.processSampleAtCurrentCoefficients(0, sample)
+                val ordR = filterOrdered.processSampleAtCurrentCoefficients(1, sample)
+                val revR = filterReversed.processSampleAtCurrentCoefficients(1, sample)
+                val revL = filterReversed.processSampleAtCurrentCoefficients(0, sample)
+
+                assertEquals("Ordered L and R must match exactly at phase=$phase frame=$frame", ordL, ordR, 0.0)
+                assertEquals("Reversed L and R must match exactly at phase=$phase frame=$frame", revL, revR, 0.0)
+                assertEquals("Channel order must not alter frame output at phase=$phase frame=$frame", ordL, revL, 0.0)
+                assertTrue(filterOrdered.currentCoefficients().isFiniteAndStable)
+            }
+        }
+        assertTrue(filterOrdered.isUnity)
+        assertFalse(filterOrdered.isRamping)
+        assertEquals(BiquadCoefficients.IDENTITY, filterOrdered.currentCoefficients())
+    }
+
+    @Test
+    fun biquad_intermediateCoefficientsStayStableAcrossBandsSampleRatesAndReversals() {
+        val sampleRates = listOf(8_000.0, 16_000.0, 32_000.0, 44_100.0, 48_000.0, 96_000.0, 192_000.0)
+        for (sr in sampleRates) {
+            for (spec in EqualizerSpec.BAND_SPECS) {
+                val fc = spec.centerFrequencyHz.toDouble()
+                if (!RbjPeakingBiquad.isFrequencySupported(fc, sr)) continue
+
+                val filter = BiquadFilter(maxChannels = 2)
+                assertTrue(filter.setPeaking(sr, fc, spec.qFactor, 12.0, smoothingFrames = 32))
+                repeat(32) {
+                    filter.advanceFrame()
+                    assertTrue(
+                        "Unstable unity->+12dB step at sr=$sr fc=$fc",
+                        filter.currentCoefficients().isFiniteAndStable
+                    )
+                }
+                assertTrue(filter.setPeaking(sr, fc, spec.qFactor, -12.0, smoothingFrames = 32))
+                repeat(32) {
+                    filter.advanceFrame()
+                    assertTrue(
+                        "Unstable +12dB->-12dB step at sr=$sr fc=$fc",
+                        filter.currentCoefficients().isFiniteAndStable
+                    )
+                }
+                filter.setUnity(smoothingFrames = 32)
+                repeat(32) {
+                    filter.advanceFrame()
+                    assertTrue(
+                        "Unstable -12dB->unity step at sr=$sr fc=$fc",
+                        filter.currentCoefficients().isFiniteAndStable
+                    )
+                }
+                assertTrue(filter.isUnity)
+                assertEquals(BiquadCoefficients.IDENTITY, filter.currentCoefficients())
+            }
+        }
+    }
+
+    @Test
+    fun engine_smoothlyTransitionsUnityToActiveAndBackWithoutRestartingBlockRamps() {
+        val sampleRate = 48_000
+        val bandIndex = 5 // 1 kHz
+        val spec = EqualizerSpec.BAND_SPECS[bandIndex]
+        val expectedActive = RbjPeakingBiquad.computeCoefficients(
+            sampleRate.toDouble(),
+            spec.centerFrequencyHz.toDouble(),
+            spec.qFactor,
+            12.0
+        )!!
+
+        val engine = EqualizerDspEngine()
+        assertTrue(engine.configure(sampleRate, 2))
+        engine.updateState(AudioProcessingState.DEFAULT.copy(eqEnabled = true, limiterEnabled = false))
+        engine.reset()
+        assertEquals(BiquadCoefficients.IDENTITY, engine.bandCoefficients(bandIndex))
+        assertFalse(engine.isBandRamping(bandIndex))
+
+        // Transition from unity -> +12 dB.
+        engine.updateState(
+            AudioProcessingOperations.setBandGain(
+                AudioProcessingState.DEFAULT.copy(eqEnabled = true, limiterEnabled = false),
+                bandIndex = bandIndex,
+                gainDb = 12.0f
+            )
+        )
+
+        var lastDb = 0.0
+        val block = FloatArray(32 * 2)
+        // Process 150 control blocks (100 ms at 48 kHz = 10 * tau).
+        for (blockIdx in 0 until 150) {
+            for (f in 0 until 32) {
+                val sample = (0.3 * sin(2.0 * PI * 1000.0 * (blockIdx * 32 + f) / sampleRate)).toFloat()
+                block[f * 2] = sample
+                block[f * 2 + 1] = sample
+            }
+            assertTrue(engine.processInterleavedFloat(block, 32))
+
+            // Every block's coefficient ramp must complete cleanly on the block boundary.
+            assertFalse("Block $blockIdx must not leave a truncated ramp active", engine.isBandRamping(bandIndex))
+            val coeffs = engine.bandCoefficients(bandIndex)
+            assertTrue("Coefficients unstable at block $blockIdx", coeffs.isFiniteAndStable)
+
+            val db = engine.currentBandGainDb(bandIndex)
+            assertTrue("Band gain must progress monotonically upward (block $blockIdx)", db >= lastDb - 1e-12)
+            lastDb = db
+
+            // Both stereo channels must receive bit-exact identical output for identical input.
+            for (f in 0 until 32) {
+                assertTrue(block[f * 2].isFinite())
+                assertEquals("Stereo mismatch at block=$blockIdx frame=$f", block[f * 2], block[f * 2 + 1], 0.0f)
+            }
+        }
+        assertEquals(12.0, engine.currentBandGainDb(bandIndex), 0.0)
+        assertEquals(expectedActive, engine.bandCoefficients(bandIndex))
+
+        // Transition from +12 dB -> back to unity (0 dB).
+        engine.updateState(AudioProcessingState.DEFAULT.copy(eqEnabled = true, limiterEnabled = false))
+        for (blockIdx in 0 until 150) {
+            for (f in 0 until 32) {
+                val sample = (0.3 * sin(2.0 * PI * 1000.0 * (blockIdx * 32 + f) / sampleRate)).toFloat()
+                block[f * 2] = sample
+                block[f * 2 + 1] = sample
+            }
+            assertTrue(engine.processInterleavedFloat(block, 32))
+            assertFalse("Return-to-unity block $blockIdx must complete its ramp cleanly", engine.isBandRamping(bandIndex))
+            val coeffs = engine.bandCoefficients(bandIndex)
+            assertTrue("Coefficients unstable returning to unity at block $blockIdx", coeffs.isFiniteAndStable)
+            val db = engine.currentBandGainDb(bandIndex)
+            assertTrue("Band gain must progress monotonically downward (block $blockIdx)", db <= lastDb + 1e-12)
+            lastDb = db
+            for (f in 0 until 32) {
+                assertEquals(block[f * 2], block[f * 2 + 1], 0.0f)
+            }
+        }
+        assertEquals(0.0, engine.currentBandGainDb(bandIndex), 0.0)
+        assertEquals(BiquadCoefficients.IDENTITY, engine.bandCoefficients(bandIndex))
+    }
+
+    @Test
+    fun engine_repeatedLiveEditsAndRapidAlternatingGainsConvergeStablyToLatestTarget() {
+        val sampleRate = 48_000
+        val bandIndex = 7 // 4 kHz (Q = 1.80)
+        val spec = EqualizerSpec.BAND_SPECS[bandIndex]
+        val base = AudioProcessingState.DEFAULT.copy(eqEnabled = true, limiterEnabled = false)
+
+        val engine = EqualizerDspEngine()
+        assertTrue(engine.configure(sampleRate, 2))
+        engine.updateState(base)
+        engine.reset()
+
+        val block = FloatArray(32 * 2)
+        // Rapid alternating +12 dB / -12 dB every 2 blocks before earlier transitions complete.
+        val alternatingTargets = listOf(12.0f, -12.0f, 12.0f, -12.0f, 9.5f, -8.5f, 6.0f)
+        for ((stepIdx, gainDb) in alternatingTargets.withIndex()) {
+            engine.updateState(AudioProcessingOperations.setBandGain(base, bandIndex, gainDb))
+            repeat(2) { subBlock ->
+                val frameBase = (stepIdx * 2 + subBlock) * 32
+                for (f in 0 until 32) {
+                    val s = (0.35 * sin(2.0 * PI * 4000.0 * (frameBase + f) / sampleRate)).toFloat()
+                    block[f * 2] = s
+                    block[f * 2 + 1] = s
+                }
+                assertTrue(engine.processInterleavedFloat(block, 32))
+                assertFalse(engine.isBandRamping(bandIndex))
+                assertTrue(engine.bandCoefficients(bandIndex).isFiniteAndStable)
+                for (f in 0 until 32) {
+                    assertTrue("Non-finite output under rapid reversal", block[f * 2].isFinite())
+                    assertEquals(block[f * 2], block[f * 2 + 1], 0.0f)
+                }
+            }
+        }
+
+        // Allow final requested target (+6.0 dB) to settle completely.
+        val settleFrames = 4800
+        val settleBuf = generateStereoSine(settleFrames, sampleRate.toDouble(), 4000.0, 0.25f)
+        assertTrue(engine.processInterleavedFloat(settleBuf, settleFrames))
+
+        val expectedFinal = RbjPeakingBiquad.computeCoefficients(
+            sampleRate.toDouble(),
+            spec.centerFrequencyHz.toDouble(),
+            spec.qFactor,
+            6.0
+        )!!
+        assertEquals(6.0, engine.currentBandGainDb(bandIndex), 0.0)
+        assertEquals(expectedFinal, engine.bandCoefficients(bandIndex))
+        assertFalse(engine.isBandRamping(bandIndex))
+    }
+
+    @Test
+    fun engine_configureResetAndFlushApplyUpdatedCoefficientsImmediately() {
+        val sampleRate = 48_000
+        val bandIndex = 5 // 1 kHz
+        val spec = EqualizerSpec.BAND_SPECS[bandIndex]
+        val base = AudioProcessingState.DEFAULT.copy(eqEnabled = true, limiterEnabled = false)
+        val expectedReset = RbjPeakingBiquad.computeCoefficients(
+            sampleRate.toDouble(), spec.centerFrequencyHz.toDouble(), spec.qFactor, 10.0
+        )!!
+        val expectedFlush = RbjPeakingBiquad.computeCoefficients(
+            sampleRate.toDouble(), spec.centerFrequencyHz.toDouble(), spec.qFactor, -10.0
+        )!!
+
+        val engine = EqualizerDspEngine()
+        assertTrue(engine.configure(sampleRate, 2))
+
+        // Mid-ramp update followed by reset() must apply the new target immediately.
+        engine.updateState(AudioProcessingOperations.setBandGain(base, bandIndex, 10.0f))
+        engine.reset()
+        assertEquals(10.0, engine.currentBandGainDb(bandIndex), 0.0)
+        assertEquals(expectedReset, engine.bandCoefficients(bandIndex))
+        assertFalse(engine.isBandRamping(bandIndex))
+
+        // Another live change followed by flush() must also snap immediately.
+        engine.updateState(AudioProcessingOperations.setBandGain(base, bandIndex, -10.0f))
+        engine.flush()
+        assertEquals(-10.0, engine.currentBandGainDb(bandIndex), 0.0)
+        assertEquals(expectedFlush, engine.bandCoefficients(bandIndex))
+        assertFalse(engine.isBandRamping(bandIndex))
+    }
+
     // --- Deterministic signal helpers ---
 
     private fun generateMonoSine(frames: Int, sampleRateHz: Double, frequencyHz: Double, amplitude: Float): FloatArray =

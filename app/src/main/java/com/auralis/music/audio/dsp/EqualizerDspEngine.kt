@@ -371,6 +371,18 @@ class EqualizerDspEngine(
             true
         }
 
+    /** Returns an immutable snapshot of the active coefficients for [bandIndex] (for diagnostics/tests). */
+    internal fun bandCoefficients(bandIndex: Int): BiquadCoefficients =
+        if (EqualizerSpec.isValidBandIndex(bandIndex)) {
+            filters[bandIndex].currentCoefficients()
+        } else {
+            BiquadCoefficients.IDENTITY
+        }
+
+    /** Returns true when [bandIndex] currently has an in-progress coefficient ramp (for diagnostics/tests). */
+    internal fun isBandRamping(bandIndex: Int): Boolean =
+        EqualizerSpec.isValidBandIndex(bandIndex) && filters[bandIndex].isRamping
+
     /**
      * Clears all per-channel filter delay lines and snaps smoothed parameters to the latest
      * published snapshot while keeping the current sample rate and channel configuration.
@@ -450,8 +462,9 @@ class EqualizerDspEngine(
                     computeBlockAlpha(blockFrames, configuredSampleRateHz)
                 }
                 advanceSmoothedParameters(alpha)
-                recomputeChangedCoefficients(forceAll = false)
+                recomputeChangedCoefficients(forceAll = false, smoothingFrames = blockFrames)
             }
+            val anyBandRamping = hasPendingFilterRamp()
 
             val wetEnd = currentWetMix
             val preampEnd = currentPreampLinear
@@ -512,6 +525,16 @@ class EqualizerDspEngine(
                 for (frame in 0 until blockFrames) {
                     if (wetRamping) wet = wetStart + wetStep * (frame + 1)
                     if (preampRamping) preamp = preampStart + preampStep * (frame + 1)
+                    if (anyBandRamping) {
+                        for (band in 0 until EqualizerSpec.BAND_COUNT) {
+                            if ((currentBypassedBandMask and (1 shl band)) == 0) {
+                                val filter = filters[band]
+                                if (filter.isRamping) {
+                                    filter.advanceFrame()
+                                }
+                            }
+                        }
+                    }
 
                     for (ch in 0 until channels) {
                         val idx = sampleCursor + ch
@@ -523,7 +546,7 @@ class EqualizerDspEngine(
                             if ((currentBypassedBandMask and (1 shl band)) == 0) {
                                 val filter = filters[band]
                                 if (!filter.isUnity) {
-                                    signal = filter.processSample(ch, signal)
+                                    signal = filter.processSampleAtCurrentCoefficients(ch, signal)
                                 }
                             }
                         }
@@ -616,6 +639,15 @@ class EqualizerDspEngine(
         return false
     }
 
+    private fun hasPendingFilterRamp(): Boolean {
+        for (band in 0 until EqualizerSpec.BAND_COUNT) {
+            if ((currentBypassedBandMask and (1 shl band)) == 0 && filters[band].isRamping) {
+                return true
+            }
+        }
+        return false
+    }
+
     private fun advanceSmoothedParameters(alpha: Double) {
         currentWetMix = smoothValue(currentWetMix, targetWetMix, alpha, WET_MIX_SNAP_EPSILON)
         currentPreampDb = smoothValue(currentPreampDb, targetPreampDb, alpha, GAIN_SNAP_EPSILON_DB)
@@ -647,16 +679,13 @@ class EqualizerDspEngine(
         }
     }
 
-    private fun recomputeChangedCoefficients(forceAll: Boolean) {
+    private fun recomputeChangedCoefficients(forceAll: Boolean, smoothingFrames: Int = 0) {
         val sampleRate = configuredSampleRateHz.toDouble()
-        // Initial configuration, reset, and seek must apply the target response immediately:
-        // delay lines have just been cleared and there is no live signal transition to smooth.
-        // During playback, the existing gain ramp plus this coefficient ramp smooths live edits.
-        val coefficientSmoothingFrames = if (forceAll) {
-            0
-        } else {
-            (configuredSampleRateHz * COEFFICIENT_SMOOTHING_SECONDS).toInt().coerceAtLeast(1)
-        }
+        // Initial configuration, reset, flush, and bypass re-enable apply coefficients immediately
+        // (forceAll = true -> 0 frames) because delay lines were just cleared. During live playback,
+        // each block's coefficient ramp spans exactly the current blockFrames so transitions form a
+        // continuous piecewise-linear trajectory matching the exponential dB ramp without restarting.
+        val coefficientSmoothingFrames = if (forceAll) 0 else smoothingFrames.coerceAtLeast(1)
         for (band in 0 until EqualizerSpec.BAND_COUNT) {
             val isBypassed = (currentBypassedBandMask and (1 shl band)) != 0
             val gainDb = currentBandsDb[band]
@@ -725,7 +754,6 @@ class EqualizerDspEngine(
         const val MAX_SUPPORTED_CHANNELS: Int = 2
         const val DEFAULT_CONTROL_BLOCK_FRAMES: Int = 32
         const val DEFAULT_SMOOTHING_TAU_SECONDS: Double = 0.010
-        private const val COEFFICIENT_SMOOTHING_SECONDS: Double = 0.010
 
         const val GAIN_SNAP_EPSILON_DB: Double = 0.005
         const val WET_MIX_SNAP_EPSILON: Double = 0.0005
