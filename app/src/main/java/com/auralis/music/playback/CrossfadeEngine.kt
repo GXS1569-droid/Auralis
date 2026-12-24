@@ -16,7 +16,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import com.auralis.music.audio.dsp.AudioProcessingState
-import com.auralis.music.audio.media3.AuralisEqualizerAudioProcessor
+import com.auralis.music.audio.media3.AuralisAudioEffectsProcessor
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
@@ -357,16 +357,16 @@ internal class CrossfadeStateMachine(initialConfig: CrossfadeConfig = CrossfadeC
  * - `primaryPlayer` stays permanently attached to `MediaSession`, owns **audio focus**
  *   (`handleAudioFocus = true`), becoming-noisy handling, wake lock, queue order, shuffle,
  *   repeat, seeking, position reporting, and the single telemetry-tracked
- *   [AuralisEqualizerAudioProcessor] in [AudioProcessingCoordinator].
+ *   [AuralisAudioEffectsProcessor] in [AudioProcessingCoordinator].
  * - `outgoingPlayer` is created lazily only when crossfade is enabled and runs strictly as a
  *   short-lived tail deck with `handleAudioFocus = false`, `handleAudioBecomingNoisy = false`,
  *   and `WAKE_MODE_NONE` so starting it never steals audio focus or interrupts `primaryPlayer`.
  * - To avoid a tonal jump when the outgoing track transfers to `outgoingPlayer` (and to avoid
  *   corrupting stateful DSP delay lines/envelopes across two concurrent `DefaultAudioSink`
- *   threads), `outgoingPlayer` attaches a secondary [AuralisEqualizerAudioProcessor] that
+ *   threads), `outgoingPlayer` attaches a secondary [AuralisAudioEffectsProcessor] that
  *   mirrors the exact same immutable [AudioProcessingState] snapshot.
  * - **Known architectural trade-off:** the two `DefaultAudioSink` streams are mixed additively
- *   by Android AudioFlinger rather than summed prior to a single shared `SoftKneeLimiter`.
+ *   by Android AudioFlinger.
  *   All gain envelope updates run at ~40 Hz on the main looper — zero audio-thread allocations
  *   and zero blocking locks in real-time audio callbacks.
  */
@@ -382,7 +382,7 @@ internal class CrossfadePlaybackCoordinator(
     private val stateMachine = CrossfadeStateMachine(initialConfig)
 
     private var outgoingPlayer: ExoPlayer? = null
-    private var outgoingProcessor: AuralisEqualizerAudioProcessor? = null
+    private var outgoingProcessor: AuralisAudioEffectsProcessor? = null
     private var outgoingListener: Player.Listener? = null
     private var latestProcessingState: AudioProcessingState = initialAudioProcessingState
     private var internalSeekTransitionId: Long = 0L
@@ -684,7 +684,7 @@ internal class CrossfadePlaybackCoordinator(
     private fun ensureOutgoingDeck(): ExoPlayer {
         outgoingPlayer?.let { return it }
 
-        val processor = AuralisEqualizerAudioProcessor().apply {
+        val processor = AuralisAudioEffectsProcessor().apply {
             updateProcessingState(latestProcessingState)
         }
         outgoingProcessor = processor

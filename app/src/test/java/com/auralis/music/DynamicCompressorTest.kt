@@ -1,14 +1,12 @@
 package com.auralis.music
 
+import com.auralis.music.audio.dsp.AudioEffectsDspEngine
 import com.auralis.music.audio.dsp.AudioProcessingCodec
 import com.auralis.music.audio.dsp.AudioProcessingOperations
 import com.auralis.music.audio.dsp.AudioProcessingState
 import com.auralis.music.audio.dsp.AudioProcessingStore
 import com.auralis.music.audio.dsp.DynamicCompressorProcessor
 import com.auralis.music.audio.dsp.DynamicCompressorSpec
-import com.auralis.music.audio.dsp.EqualizerDspEngine
-import com.auralis.music.audio.dsp.EqualizerPresets
-import com.auralis.music.audio.dsp.SoftKneeLimiter
 import com.auralis.music.audio.dsp.SpatialStereoSpec
 import com.auralis.music.playback.KeyValueStore
 import com.auralis.music.ui.screens.CompressorUiMath
@@ -29,8 +27,8 @@ import org.junit.Test
  *   stereo linking, mono handling, makeup gain, smoothing, reset/flush, non-finite safety, and
  *   multi-sample-rate numerical stability.
  * - [DynamicCompressorSpec] normalization and [AudioProcessingOperations] stage independence.
- * - [AudioProcessingCodec] / [AudioProcessingStore] persistence and 3-way v1 backward compatibility.
- * - [EqualizerDspEngine] 4-stage pipeline integration (EQ -> Spatial Stereo -> Compressor -> Limiter).
+ * - [AudioProcessingCodec] / [AudioProcessingStore] schema v2 persistence and v1→v2 migration
+ * - [AudioEffectsDspEngine] Spatial Stereo -> Compressor pipeline integration
  * - [CompressorUiMath] snapping, logarithmic time-slider round-trips, and formatting helpers.
  */
 class DynamicCompressorTest {
@@ -343,13 +341,10 @@ class DynamicCompressorTest {
         assertEquals(18.0f, DynamicCompressorSpec.normalizeMakeupGainDb(30.0f), 0.0f)
 
         val base = AudioProcessingState.DEFAULT.copy(
-            eqEnabled = true,
-            limiterEnabled = false,
-            activePresetName = EqualizerPresets.BASS_BOOST_NAME,
-            preampDb = EqualizerPresets.BASS_BOOST.preampDb,
-            bandsDb = EqualizerPresets.BASS_BOOST.bandsDb,
             spatialStereoEnabled = true,
-            spatialStereoWidth = 1.4f
+            spatialStereoWidth = 1.4f,
+            reverbEnabled = true,
+            reverbRoomSize = 0.7f
         )
         var s = AudioProcessingOperations.setCompressorEnabled(base, true, 10L)
         s = AudioProcessingOperations.setCompressorThresholdDb(s, -24.0f, 11L)
@@ -359,18 +354,17 @@ class DynamicCompressorTest {
         s = AudioProcessingOperations.setCompressorKneeDb(s, 9.0f, 15L)
         s = AudioProcessingOperations.setCompressorMakeupGainDb(s, 3.5f, 16L)
 
-        assertTrue(s.eqEnabled)
-        assertFalse(s.limiterEnabled)
         assertTrue(s.spatialStereoEnabled)
         assertEquals(1.4f, s.spatialStereoWidth, 0.0f)
-        assertEquals(EqualizerPresets.BASS_BOOST_NAME, s.activePresetName)
+        assertTrue(s.reverbEnabled)
+        assertEquals(0.7f, s.reverbRoomSize, 0.0f)
         assertFalse(DynamicCompressorSpec.isAtDefaultParameters(s))
 
         val reset = AudioProcessingOperations.resetCompressorDefaults(s, 20L)
         assertTrue(reset.compressorEnabled)
         assertTrue(DynamicCompressorSpec.isAtDefaultParameters(reset))
         assertEquals(1.4f, reset.spatialStereoWidth, 0.0f)
-        assertEquals(EqualizerPresets.BASS_BOOST.bandsDb, reset.bandsDb)
+        assertEquals(0.7f, reset.reverbRoomSize, 0.0f)
     }
 
     @Test
@@ -467,14 +461,8 @@ class DynamicCompressorTest {
     }
 
     @Test
-    fun codecPersistsCompressorFieldsAndDecodesLegacyAndSpatialEraV1Payloads() {
+    fun codecPersistsCompressorFieldsAndMigratesLegacyAndSpatialEraV1Payloads() {
         val fullState = AudioProcessingState(
-            eqEnabled = true,
-            limiterEnabled = true,
-            activePresetName = EqualizerPresets.STUDIO_NAME,
-            preampDb = EqualizerPresets.STUDIO.preampDb,
-            bandsDb = EqualizerPresets.STUDIO.bandsDb,
-            savedCustomSettings = null,
             updatedAtEpochMs = 555000L,
             spatialStereoEnabled = true,
             spatialStereoWidth = 1.55f,
@@ -487,6 +475,7 @@ class DynamicCompressorTest {
             compressorMakeupGainDb = 3.5f
         )
         val encoded = AudioProcessingCodec.encode(fullState)
+        assertTrue(encoded.startsWith("S1:2;"))
         assertEquals(fullState, AudioProcessingCodec.decode(encoded))
 
         // Legacy v1 payload (ends after updatedAtEpochMs)
@@ -494,10 +483,10 @@ class DynamicCompressorTest {
             appendField("1")
             appendField("true")
             appendField("false")
-            appendField(EqualizerPresets.VOCAL_NAME)
-            appendField(EqualizerPresets.VOCAL.preampDb.toString())
+            appendField("Vocal")
+            appendField("-3.5")
             appendField("12")
-            for (g in EqualizerPresets.VOCAL.bandsDb) appendField(g.toString())
+            repeat(12) { appendField("0.0") }
             append("N;")
             appendField("100")
         }
@@ -534,13 +523,11 @@ class DynamicCompressorTest {
     }
 
     @Test
-    fun equalizerDspEngineRunsFullFourStagePipelineIndependentlyAndRespectsLimiterCeiling() {
-        // Case 1: EQ bypassed, Spatial off, Compressor active, Limiter off
-        val engine = EqualizerDspEngine()
+    fun audioEffectsDspEngineRunsSpatialAndCompressorStagesIndependently() {
+        // Case 1: Spatial off, Compressor active, Reverb off
+        val engine = AudioEffectsDspEngine()
         engine.updateState(
             AudioProcessingState.DEFAULT.copy(
-                eqEnabled = false,
-                limiterEnabled = false,
                 spatialStereoEnabled = false,
                 compressorEnabled = true,
                 compressorThresholdDb = -20.0f,
@@ -548,7 +535,8 @@ class DynamicCompressorTest {
                 compressorAttackMs = 0.1f,
                 compressorReleaseMs = 10.0f,
                 compressorKneeDb = 0.0f,
-                compressorMakeupGainDb = 0.0f
+                compressorMakeupGainDb = 0.0f,
+                reverbEnabled = false
             )
         )
         assertTrue(engine.configure(sampleRateHz = 48000, channelCount = 2))
@@ -559,11 +547,9 @@ class DynamicCompressorTest {
         assertEquals(expectedGain, buf[buf.size - 2], 0.002f)
         assertEquals(expectedGain, buf[buf.size - 1], 0.002f)
 
-        // Case 2: All 4 stages active: EQ (+6 dB) -> Spatial (width 0.0 mono) -> Compressor (+18 dB makeup) -> SoftKneeLimiter
+        // Case 2: Spatial (width 0.0 mono) -> Compressor (with makeup) keeps L == R and finite
         engine.updateState(
             AudioProcessingState.DEFAULT.copy(
-                eqEnabled = true,
-                preampDb = 6.0f,
                 spatialStereoEnabled = true,
                 spatialStereoWidth = 0.0f,
                 compressorEnabled = true,
@@ -572,20 +558,20 @@ class DynamicCompressorTest {
                 compressorAttackMs = 0.1f,
                 compressorReleaseMs = 10.0f,
                 compressorKneeDb = 0.0f,
-                compressorMakeupGainDb = 18.0f,
-                limiterEnabled = true
+                compressorMakeupGainDb = 6.0f,
+                reverbEnabled = false
             )
         )
         engine.reset()
-        val hotStereo = floatArrayOf(0.9f, 0.3f, -0.9f, -0.3f, 0.8f, 0.6f, -0.8f, -0.6f)
-        assertTrue(engine.processInterleavedFloat(hotStereo, frameCount = 4))
-        val ceiling = SoftKneeLimiter.CEILING_LINEAR.toFloat()
+        val stereo = floatArrayOf(0.9f, 0.3f, -0.9f, -0.3f, 0.8f, 0.6f, -0.8f, -0.6f)
+        assertTrue(engine.processInterleavedFloat(stereo, frameCount = 4))
         for (f in 0 until 4) {
-            val l = hotStereo[f * 2]
-            val r = hotStereo[f * 2 + 1]
+            val l = stereo[f * 2]
+            val r = stereo[f * 2 + 1]
+            assertTrue("Expected finite output", l.isFinite() && r.isFinite())
             assertEquals("Spatial mono fold-down must keep L == R", l, r, 1e-5f)
-            assertTrue("Limiter ceiling exceeded: $l", abs(l) <= ceiling + 1e-5f)
         }
+        assertTrue(engine.currentCompressorGainReductionDb < 0.0)
     }
 
     @Test

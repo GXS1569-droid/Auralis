@@ -34,24 +34,23 @@ import kotlin.math.log10
  *      bypass toggling.
  *
  * **Scope / limitations:**
- * - Peak-based feed-forward detector without lookahead delay (zero latency); ultra-fast
- *   inter-sample peaks are handled downstream by [SoftKneeLimiter].
+ * - Peak-based feed-forward detector without lookahead delay (zero latency).
  * - Single-band broadband compression (not multiband).
  * - Does not apply automatic makeup gain; makeup gain is explicitly user-controlled.
  *
  * Thread safety: owned and driven sequentially by the owning audio thread (matching
- * [EqualizerDspEngine]).
+ * [AudioEffectsDspEngine]).
  */
 class DynamicCompressorProcessor(
-    controlBlockFrames: Int = EqualizerDspEngine.DEFAULT_CONTROL_BLOCK_FRAMES,
-    smoothingTauSeconds: Double = EqualizerDspEngine.DEFAULT_SMOOTHING_TAU_SECONDS
+    controlBlockFrames: Int = AudioEffectsDspEngine.DEFAULT_CONTROL_BLOCK_FRAMES,
+    smoothingTauSeconds: Double = AudioEffectsDspEngine.DEFAULT_SMOOTHING_TAU_SECONDS
 ) {
     private val defaultBlockFrames: Int = controlBlockFrames.coerceAtLeast(1)
     private val smoothingTauSec: Double =
         if (smoothingTauSeconds.isFinite() && smoothingTauSeconds > 0.0) {
             smoothingTauSeconds
         } else {
-            EqualizerDspEngine.DEFAULT_SMOOTHING_TAU_SECONDS
+            AudioEffectsDspEngine.DEFAULT_SMOOTHING_TAU_SECONDS
         }
 
     private var configuredSampleRateHz: Int = 0
@@ -305,7 +304,7 @@ class DynamicCompressorProcessor(
             }
 
             val totalGainDb = grDb + makeupDb
-            val gainLinear = if (totalGainDb == 0.0) 1.0 else RbjPeakingBiquad.dbToLinear(totalGainDb)
+            val gainLinear = if (totalGainDb == 0.0) 1.0 else AudioEffectsDspEngine.dbToLinear(totalGainDb)
 
             if (channels == 2) {
                 val rawL = buffer[idx]

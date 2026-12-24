@@ -60,7 +60,6 @@ import com.auralis.music.ui.navigation.AuralisDestination
 import com.auralis.music.ui.navigation.AuralisNavigationLayout
 import com.auralis.music.ui.navigation.LibraryCategory
 import com.auralis.music.ui.screens.AudioLabScreen
-import com.auralis.music.ui.screens.EqualizerScreen
 import com.auralis.music.ui.screens.HomeScreen
 import com.auralis.music.ui.screens.LibraryScreen
 import com.auralis.music.ui.screens.PlayerScreen
@@ -313,13 +312,6 @@ fun AuralisApp() {
                                     buildInfo = buildInfo,
                                     onTraceUiTap = playbackClient::recordUiTapReceived,
                                     onClearCommandTrace = playbackClient::clearCommandTrace
-                                )
-                                AuralisDestination.Equalizer -> EqualizerScreen(
-                                    snapshot = audioProcessingSnapshot,
-                                    isConnected = playbackState.isConnected,
-                                    onMutateState = playbackClient::mutateAudioProcessingState,
-                                    onRefreshState = playbackClient::refreshAudioProcessingState,
-                                    onFlushPendingState = playbackClient::flushPendingAudioProcessingState
                                 )
                                 AuralisDestination.AudioLab -> AudioLabScreen(
                                     snapshot = audioProcessingSnapshot,

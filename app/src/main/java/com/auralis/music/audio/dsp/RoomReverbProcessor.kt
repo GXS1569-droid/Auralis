@@ -67,18 +67,18 @@ import kotlin.math.roundToInt
  * - No pre-delay control, early-reflection tap editor, or modulation/chorus LFO in the tank.
  *
  * Thread safety: owned and driven sequentially by the owning audio thread (matching
- * [EqualizerDspEngine]).
+ * [AudioEffectsDspEngine]).
  */
 class RoomReverbProcessor(
-    controlBlockFrames: Int = EqualizerDspEngine.DEFAULT_CONTROL_BLOCK_FRAMES,
-    smoothingTauSeconds: Double = EqualizerDspEngine.DEFAULT_SMOOTHING_TAU_SECONDS
+    controlBlockFrames: Int = AudioEffectsDspEngine.DEFAULT_CONTROL_BLOCK_FRAMES,
+    smoothingTauSeconds: Double = AudioEffectsDspEngine.DEFAULT_SMOOTHING_TAU_SECONDS
 ) {
     private val defaultBlockFrames: Int = controlBlockFrames.coerceAtLeast(1)
     private val smoothingTauSec: Double =
         if (smoothingTauSeconds.isFinite() && smoothingTauSeconds > 0.0) {
             smoothingTauSeconds
         } else {
-            EqualizerDspEngine.DEFAULT_SMOOTHING_TAU_SECONDS
+            AudioEffectsDspEngine.DEFAULT_SMOOTHING_TAU_SECONDS
         }
 
     private var configuredSampleRateHz: Int = 0

@@ -3,7 +3,7 @@ package com.auralis.music.audio.media3
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Conservative timing thresholds for diagnosing `AuralisEqualizerAudioProcessor.queueInput()`
+ * Conservative timing thresholds for diagnosing `AuralisAudioEffectsProcessor.queueInput()`
  * behavior without claiming to detect hardware audio underruns.
  *
  * Rationale:

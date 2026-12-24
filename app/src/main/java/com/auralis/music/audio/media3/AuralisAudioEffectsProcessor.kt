@@ -7,9 +7,8 @@ import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.audio.AudioProcessor.StreamMetadata
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import com.auralis.music.audio.dsp.AudioEffectsDspEngine
 import com.auralis.music.audio.dsp.AudioProcessingState
-import com.auralis.music.audio.dsp.EqualizerDspEngine
-import com.auralis.music.audio.dsp.EqualizerSpec
 import com.auralis.music.audio.visualization.AudioVisualizationTap
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -17,38 +16,36 @@ import kotlin.math.roundToInt
 
 /**
  * Media3 [BaseAudioProcessor] bridge connecting ExoPlayer's PCM audio pipeline to the
- * pure-Kotlin [EqualizerDspEngine].
+ * pure-Kotlin [AudioEffectsDspEngine] and optional [AudioVisualizationTap].
  *
  * Supported formats:
  * - Encodings: [C.ENCODING_PCM_FLOAT] (32-bit float, direct Float processing) and
  *   [C.ENCODING_PCM_16BIT] (16-bit signed linear PCM, safely converted to/from Float with
  *   explicit range clamping and non-finite guards).
  * - Channels: mono (`1`) and stereo (`2`).
- * - Sample rates: any positive sample rate (`> 0 Hz`). Frequencies at or above `0.45 * fs`
- *   are safely bypassed inside [EqualizerDspEngine] and reflected in [currentBypassedBandMask].
+ * - Sample rates: any positive sample rate (`> 0 Hz`).
  * - Unsupported encodings (e.g., 24-bit, 32-bit int, compressed) or channel counts (`> 2`)
  *   return [AudioFormat.NOT_SET] from [onConfigure] so Media3 cleanly skips this processor.
  *
  * Lifecycle & state guarantees:
- * - Stays active for all supported formats (even while EQ is bypassed) so mid-stream EQ,
+ * - Stays active for all supported formats (even while all effects are bypassed) so mid-stream
  *   Spatial Stereo, Dynamic Compressor, and Room Reverb enable/bypass transitions crossfade
- *   smoothly without flushing `AudioSink` and so the independent soft-knee limiter keeps
- *   protecting output when enabled.
- * - [onFlush] and [onReset] clear DSP delay-line/envelope/reverb-tail state without discarding
- *   published EQ, Spatial Stereo, Dynamic Compressor, Room Reverb, or limiter settings.
+ *   smoothly without flushing `AudioSink`, and so visualization continues receiving audio.
+ * - [onFlush] and [onReset] clear DSP envelope/reverb-tail state without discarding
+ *   published Spatial Stereo, Dynamic Compressor, or Room Reverb settings.
  * - Does not access Android UI or persistence APIs.
  *
  * Real-time behavior:
  * - Uses a pre-allocated reusable [FloatArray] chunk buffer (`DEFAULT_SCRATCH_FRAMES` frames)
  *   and Media3's reusable [replaceOutputBuffer] — zero per-chunk array allocations, no locks,
  *   no logging, no I/O, and no coroutine/UI operations in [queueInput].
- * - Parameter updates flow wait-free via [EqualizerDspEngine.updateState]'s `AtomicReference`.
+ * - Parameter updates flow wait-free via [AudioEffectsDspEngine.updateState]'s `AtomicReference`.
  * - Indexed reads advance `inputBuffer.position()` strictly by consumed whole-frame bytes
  *   without altering `inputBuffer`'s backing bytes, limit, or byte order.
  */
 @OptIn(UnstableApi::class)
-class AuralisEqualizerAudioProcessor(
-    private val dspEngine: EqualizerDspEngine = EqualizerDspEngine(),
+class AuralisAudioEffectsProcessor(
+    private val dspEngine: AudioEffectsDspEngine = AudioEffectsDspEngine(),
     scratchCapacityFrames: Int = DEFAULT_SCRATCH_FRAMES,
     private val visualizationTap: AudioVisualizationTap? = null,
     private val onLifecycleEvent: ((event: String, detail: String) -> Unit)? = null
@@ -69,30 +66,15 @@ class AuralisEqualizerAudioProcessor(
     private var activeSampleRateHz: Int = 0
 
     @Volatile
-    private var activeBypassedBandMask: Int = ALL_BANDS_MASK
-
-    @Volatile
     private var processorConfigured: Boolean = false
 
     /** Live sample rate in Hz of the currently configured stream, or `0` when inactive. */
     val currentSampleRateHz: Int
         get() = activeSampleRateHz
 
-    /** Live Nyquist-bypass bitmask reported by [EqualizerDspEngine] for the current format. */
-    val currentBypassedBandMask: Int
-        get() = activeBypassedBandMask
-
     /** True when configured with a supported PCM format and channel layout. */
     val isFormatSupportedAndActive: Boolean
         get() = processorConfigured
-
-    /** True when the latest published DSP snapshot enables the 12-band EQ + preamp stage. */
-    val isEqEnabled: Boolean
-        get() = dspEngine.isEqEnabled
-
-    /** True when the latest published DSP snapshot enables the independent soft-knee limiter. */
-    val isLimiterEnabled: Boolean
-        get() = dspEngine.isLimiterEnabled
 
     /** True when the latest published DSP snapshot enables the independent Spatial Stereo stage. */
     val isSpatialStereoEnabled: Boolean
@@ -111,7 +93,7 @@ class AuralisEqualizerAudioProcessor(
         get() = dspEngine.isReverbEnabled
 
     /**
-     * Publishes updated EQ/limiter settings to [dspEngine] without blocking the audio thread.
+     * Publishes updated audio-effects settings to [dspEngine] without blocking the audio thread.
      * Safe to invoke from the main/service thread.
      */
     fun updateProcessingState(state: AudioProcessingState) {
@@ -175,7 +157,7 @@ class AuralisEqualizerAudioProcessor(
         if (
             !isSupportedEncoding ||
             sampleRate <= 0 ||
-            channels !in EqualizerDspEngine.MIN_SUPPORTED_CHANNELS..EqualizerDspEngine.MAX_SUPPORTED_CHANNELS ||
+            channels !in AudioEffectsDspEngine.MIN_SUPPORTED_CHANNELS..AudioEffectsDspEngine.MAX_SUPPORTED_CHANNELS ||
             expectedBytesPerFrame <= 0 ||
             (inputAudioFormat.bytesPerFrame > 0 && inputAudioFormat.bytesPerFrame != expectedBytesPerFrame)
         ) {
@@ -202,7 +184,6 @@ class AuralisEqualizerAudioProcessor(
         activeChannelCount = channels
         activeBytesPerFrame = expectedBytesPerFrame
         activeSampleRateHz = sampleRate
-        activeBypassedBandMask = dspEngine.bypassedBandMask
         processorConfigured = true
         onLifecycleEvent?.invoke(
             "configured",
@@ -326,8 +307,8 @@ class AuralisEqualizerAudioProcessor(
     }
 
     /**
-     * Clears DSP filter delay lines and settles smoothed parameters on seek or stream flush,
-     * preserving the user's published EQ and limiter settings.
+     * Clears DSP envelope/reverb state and settles smoothed parameters on seek or stream flush,
+     * preserving the user's published audio-effects settings.
      */
     override fun onFlush(streamMetadata: StreamMetadata) {
         timingTracker.clearIntervalAnchor()
@@ -340,8 +321,8 @@ class AuralisEqualizerAudioProcessor(
     }
 
     /**
-     * Releases format-bound scratch storage and clears DSP delay lines without discarding
-     * the user's published EQ and limiter settings snapshot.
+     * Releases format-bound scratch storage and clears DSP state without discarding
+     * the user's published audio-effects settings snapshot.
      */
     override fun onReset() {
         timingTracker.clearIntervalAnchor()
@@ -359,7 +340,6 @@ class AuralisEqualizerAudioProcessor(
         activeChannelCount = 0
         activeBytesPerFrame = 0
         activeSampleRateHz = 0
-        activeBypassedBandMask = ALL_BANDS_MASK
         processorConfigured = false
         visualizationTap?.onReset()
     }
@@ -375,14 +355,13 @@ class AuralisEqualizerAudioProcessor(
 
     companion object {
         const val DEFAULT_SCRATCH_FRAMES: Int = 4096
-        const val MIN_SCRATCH_FRAMES: Int = EqualizerDspEngine.DEFAULT_CONTROL_BLOCK_FRAMES
+        const val MIN_SCRATCH_FRAMES: Int = AudioEffectsDspEngine.DEFAULT_CONTROL_BLOCK_FRAMES
 
         private const val BYTES_PER_SHORT: Int = 2
         private const val BYTES_PER_FLOAT: Int = 4
         private const val FLOAT_TO_PCM16_SCALE: Float = 32768.0f
         private const val PCM16_TO_FLOAT: Float = 1.0f / FLOAT_TO_PCM16_SCALE
 
-        private const val ALL_BANDS_MASK: Int = (1 shl EqualizerSpec.BAND_COUNT) - 1
         private val EMPTY_FLOAT_ARRAY: FloatArray = FloatArray(0)
     }
 }

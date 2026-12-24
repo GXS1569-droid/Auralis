@@ -36,38 +36,26 @@ class AudioProcessingSharedPreferencesStore(context: Context) : KeyValueStore {
  * Follows the repository's `S<len>:<val>;` / `N;` field format so nullable preset names
  * and arbitrary strings round-trip safely without third-party serialization dependencies.
  *
- * Any missing, truncated, malformed, trailing, unknown-version, wrong-band-count,
+ * Any missing, truncated, malformed, trailing, unknown-version, wrong-band-count (for legacy v1),
  * or non-finite numeric payload is rejected (`null`), allowing callers to recover
  * safely to [AudioProcessingState.DEFAULT].
+ *
+ * Schema versions:
+ * - **v2 (current write format)**: stores only retained settings (`updatedAtEpochMs`,
+ *   Spatial Stereo, Dynamic Compressor, Room Reverb, Crossfade).
+ * - **v1 (read-only migration format)**: validates and discards legacy EQ/limiter fields while
+ *   preserving `updatedAtEpochMs` and any present optional tails (Spatial Stereo, Dynamic
+ *   Compressor, Room Reverb, Crossfade).
  */
 object AudioProcessingCodec {
-    private const val SCHEMA_VERSION = "1"
-    private const val NULL_MARKER = "N"
+    private const val SCHEMA_VERSION = "2"
+    private const val LEGACY_SCHEMA_VERSION_V1 = "1"
+    private const val LEGACY_V1_BAND_COUNT = 12
 
     fun encode(state: AudioProcessingState): String {
         val normalized = AudioProcessingOperations.normalize(state)
         return buildString {
             appendField(SCHEMA_VERSION)
-            appendField(normalized.eqEnabled.toString())
-            appendField(normalized.limiterEnabled.toString())
-            appendNullableField(normalized.activePresetName)
-            appendField(normalized.preampDb.toString())
-            appendField(normalized.bandsDb.size.toString())
-            for (gainDb in normalized.bandsDb) {
-                appendField(gainDb.toString())
-            }
-            val savedCustom = normalized.savedCustomSettings
-            if (savedCustom == null) {
-                append(NULL_MARKER)
-                append(';')
-            } else {
-                appendField(CUSTOM_PRESENT_MARKER)
-                appendField(savedCustom.preampDb.toString())
-                appendField(savedCustom.bandsDb.size.toString())
-                for (gainDb in savedCustom.bandsDb) {
-                    appendField(gainDb.toString())
-                }
-            }
             appendField(normalized.updatedAtEpochMs.toString())
             appendField(normalized.spatialStereoEnabled.toString())
             appendField(normalized.spatialStereoWidth.toString())
@@ -93,72 +81,135 @@ object AudioProcessingCodec {
         if (encoded.isNullOrEmpty()) return null
         return try {
             val reader = FieldReader(encoded)
-            val version = reader.readRequired()
-            if (version != SCHEMA_VERSION) return null
+            when (reader.readRequired()) {
+                SCHEMA_VERSION -> decodeV2(reader)
+                LEGACY_SCHEMA_VERSION_V1 -> decodeLegacyV1(reader)
+                else -> null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
 
-            val eqEnabled = reader.readRequired().toBooleanStrictOrNull() ?: return null
-            val limiterEnabled = reader.readRequired().toBooleanStrictOrNull() ?: return null
-            val rawPresetName = reader.readNullable()
-            val preampDb = reader.readRequired().toFiniteFloatOrNull() ?: return null
-            val bandCount = reader.readRequired().toIntOrNull() ?: return null
-            if (bandCount != EqualizerSpec.BAND_COUNT) return null
+    private fun decodeV2(reader: FieldReader): AudioProcessingState? {
+        val updatedAtEpochMs = reader.readRequired().toLongOrNull() ?: return null
+        if (updatedAtEpochMs < 0L) return null
 
-            val bandsDb = buildList(bandCount) {
-                repeat(bandCount) {
-                    val gainDb = reader.readRequired().toFiniteFloatOrNull() ?: return null
-                    add(gainDb)
+        val spatialStereoEnabled = reader.readRequired().toBooleanStrictOrNull() ?: return null
+        val spatialStereoWidth = reader.readRequired().toFiniteFloatOrNull() ?: return null
+
+        val compressorEnabled = reader.readRequired().toBooleanStrictOrNull() ?: return null
+        val compressorThresholdDb = reader.readRequired().toFiniteFloatOrNull() ?: return null
+        val compressorRatio = reader.readRequired().toFiniteFloatOrNull() ?: return null
+        val compressorAttackMs = reader.readRequired().toFiniteFloatOrNull() ?: return null
+        val compressorReleaseMs = reader.readRequired().toFiniteFloatOrNull() ?: return null
+        val compressorKneeDb = reader.readRequired().toFiniteFloatOrNull() ?: return null
+        val compressorMakeupGainDb = reader.readRequired().toFiniteFloatOrNull() ?: return null
+
+        val reverbEnabled = reader.readRequired().toBooleanStrictOrNull() ?: return null
+        val reverbRoomSize = reader.readRequired().toFiniteFloatOrNull() ?: return null
+        val reverbDamping = reader.readRequired().toFiniteFloatOrNull() ?: return null
+        val reverbWetLevel = reader.readRequired().toFiniteFloatOrNull() ?: return null
+        val reverbDryLevel = reader.readRequired().toFiniteFloatOrNull() ?: return null
+        val reverbStereoWidth = reader.readRequired().toFiniteFloatOrNull() ?: return null
+
+        val crossfadeEnabled = reader.readRequired().toBooleanStrictOrNull() ?: return null
+        val crossfadeDurationSec = reader.readRequired().toFiniteFloatOrNull() ?: return null
+
+        if (!reader.isAtEnd()) return null
+
+        return AudioProcessingOperations.normalize(
+            AudioProcessingState(
+                updatedAtEpochMs = updatedAtEpochMs,
+                spatialStereoEnabled = spatialStereoEnabled,
+                spatialStereoWidth = spatialStereoWidth,
+                compressorEnabled = compressorEnabled,
+                compressorThresholdDb = compressorThresholdDb,
+                compressorRatio = compressorRatio,
+                compressorAttackMs = compressorAttackMs,
+                compressorReleaseMs = compressorReleaseMs,
+                compressorKneeDb = compressorKneeDb,
+                compressorMakeupGainDb = compressorMakeupGainDb,
+                reverbEnabled = reverbEnabled,
+                reverbRoomSize = reverbRoomSize,
+                reverbDamping = reverbDamping,
+                reverbWetLevel = reverbWetLevel,
+                reverbDryLevel = reverbDryLevel,
+                reverbStereoWidth = reverbStereoWidth,
+                crossfadeEnabled = crossfadeEnabled,
+                crossfadeDurationSec = crossfadeDurationSec
+            )
+        )
+    }
+
+    private fun decodeLegacyV1(reader: FieldReader): AudioProcessingState? {
+        // Validate and discard legacy EQ/limiter fields.
+        reader.readRequired().toBooleanStrictOrNull() ?: return null // eqEnabled
+        reader.readRequired().toBooleanStrictOrNull() ?: return null // limiterEnabled
+        reader.readNullable() // activePresetName
+        reader.readRequired().toFiniteFloatOrNull() ?: return null // preampDb
+        val bandCount = reader.readRequired().toIntOrNull() ?: return null
+        if (bandCount != LEGACY_V1_BAND_COUNT) return null
+        repeat(bandCount) {
+            reader.readRequired().toFiniteFloatOrNull() ?: return null // band gain
+        }
+
+        when (reader.readNullable()) {
+            null -> Unit
+            CUSTOM_PRESENT_MARKER -> {
+                reader.readRequired().toFiniteFloatOrNull() ?: return null // custom preampDb
+                val customBandCount = reader.readRequired().toIntOrNull() ?: return null
+                if (customBandCount != LEGACY_V1_BAND_COUNT) return null
+                repeat(customBandCount) {
+                    reader.readRequired().toFiniteFloatOrNull() ?: return null // custom band gain
                 }
             }
+            else -> return null
+        }
 
-            val savedCustomMarker = reader.readNullable()
-            val savedCustomSettings = when (savedCustomMarker) {
-                null -> null
-                CUSTOM_PRESENT_MARKER -> {
-                    val customPreampDb = reader.readRequired().toFiniteFloatOrNull() ?: return null
-                    val customBandCount = reader.readRequired().toIntOrNull() ?: return null
-                    if (customBandCount != EqualizerSpec.BAND_COUNT) return null
+        val updatedAtEpochMs = reader.readRequired().toLongOrNull() ?: return null
+        if (updatedAtEpochMs < 0L) return null
 
-                    val customBandsDb = buildList(customBandCount) {
-                        repeat(customBandCount) {
-                            val gainDb = reader.readRequired().toFiniteFloatOrNull() ?: return null
-                            add(gainDb)
-                        }
-                    }
+        val spatialStereoEnabled: Boolean
+        val spatialStereoWidth: Float
+        val compressorEnabled: Boolean
+        val compressorThresholdDb: Float
+        val compressorRatio: Float
+        val compressorAttackMs: Float
+        val compressorReleaseMs: Float
+        val compressorKneeDb: Float
+        val compressorMakeupGainDb: Float
+        val reverbEnabled: Boolean
+        val reverbRoomSize: Float
+        val reverbDamping: Float
+        val reverbWetLevel: Float
+        val reverbDryLevel: Float
+        val reverbStereoWidth: Float
+        val crossfadeEnabled: Boolean
+        val crossfadeDurationSec: Float
 
-                    CustomEqualizerSettings(
-                        preampDb = EqualizerSpec.normalizePreampDb(customPreampDb),
-                        bandsDb = EqualizerSpec.normalizeBands(customBandsDb)
-                    )
-                }
-                else -> return null
-            }
-
-            val updatedAtEpochMs = reader.readRequired().toLongOrNull() ?: return null
-            if (updatedAtEpochMs < 0L) return null
-
-            // Backward-compatible optional tails for Spatial Stereo (Task 6B.1),
-            // Dynamic Compressor (Task 6B.2), Room Reverb (Task 6B.3), and Crossfade (Task 6B.4).
-            val spatialStereoEnabled: Boolean
-            val spatialStereoWidth: Float
-            val compressorEnabled: Boolean
-            val compressorThresholdDb: Float
-            val compressorRatio: Float
-            val compressorAttackMs: Float
-            val compressorReleaseMs: Float
-            val compressorKneeDb: Float
-            val compressorMakeupGainDb: Float
-            val reverbEnabled: Boolean
-            val reverbRoomSize: Float
-            val reverbDamping: Float
-            val reverbWetLevel: Float
-            val reverbDryLevel: Float
-            val reverbStereoWidth: Float
-            val crossfadeEnabled: Boolean
-            val crossfadeDurationSec: Float
-
+        if (reader.isAtEnd()) {
+            spatialStereoEnabled = SpatialStereoSpec.DEFAULT_ENABLED
+            spatialStereoWidth = SpatialStereoSpec.DEFAULT_WIDTH
+            compressorEnabled = DynamicCompressorSpec.DEFAULT_ENABLED
+            compressorThresholdDb = DynamicCompressorSpec.DEFAULT_THRESHOLD_DBFS
+            compressorRatio = DynamicCompressorSpec.DEFAULT_RATIO
+            compressorAttackMs = DynamicCompressorSpec.DEFAULT_ATTACK_MS
+            compressorReleaseMs = DynamicCompressorSpec.DEFAULT_RELEASE_MS
+            compressorKneeDb = DynamicCompressorSpec.DEFAULT_KNEE_DB
+            compressorMakeupGainDb = DynamicCompressorSpec.DEFAULT_MAKEUP_GAIN_DB
+            reverbEnabled = RoomReverbSpec.DEFAULT_ENABLED
+            reverbRoomSize = RoomReverbSpec.DEFAULT_ROOM_SIZE
+            reverbDamping = RoomReverbSpec.DEFAULT_DAMPING
+            reverbWetLevel = RoomReverbSpec.DEFAULT_WET_LEVEL
+            reverbDryLevel = RoomReverbSpec.DEFAULT_DRY_LEVEL
+            reverbStereoWidth = RoomReverbSpec.DEFAULT_STEREO_WIDTH
+            crossfadeEnabled = CrossfadeSettingsSpec.DEFAULT_ENABLED
+            crossfadeDurationSec = CrossfadeSettingsSpec.DEFAULT_DURATION_SEC
+        } else {
+            spatialStereoEnabled = reader.readRequired().toBooleanStrictOrNull() ?: return null
+            spatialStereoWidth = reader.readRequired().toFiniteFloatOrNull() ?: return null
             if (reader.isAtEnd()) {
-                spatialStereoEnabled = SpatialStereoSpec.DEFAULT_ENABLED
-                spatialStereoWidth = SpatialStereoSpec.DEFAULT_WIDTH
                 compressorEnabled = DynamicCompressorSpec.DEFAULT_ENABLED
                 compressorThresholdDb = DynamicCompressorSpec.DEFAULT_THRESHOLD_DBFS
                 compressorRatio = DynamicCompressorSpec.DEFAULT_RATIO
@@ -175,16 +226,14 @@ object AudioProcessingCodec {
                 crossfadeEnabled = CrossfadeSettingsSpec.DEFAULT_ENABLED
                 crossfadeDurationSec = CrossfadeSettingsSpec.DEFAULT_DURATION_SEC
             } else {
-                spatialStereoEnabled = reader.readRequired().toBooleanStrictOrNull() ?: return null
-                spatialStereoWidth = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                compressorEnabled = reader.readRequired().toBooleanStrictOrNull() ?: return null
+                compressorThresholdDb = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                compressorRatio = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                compressorAttackMs = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                compressorReleaseMs = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                compressorKneeDb = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                compressorMakeupGainDb = reader.readRequired().toFiniteFloatOrNull() ?: return null
                 if (reader.isAtEnd()) {
-                    compressorEnabled = DynamicCompressorSpec.DEFAULT_ENABLED
-                    compressorThresholdDb = DynamicCompressorSpec.DEFAULT_THRESHOLD_DBFS
-                    compressorRatio = DynamicCompressorSpec.DEFAULT_RATIO
-                    compressorAttackMs = DynamicCompressorSpec.DEFAULT_ATTACK_MS
-                    compressorReleaseMs = DynamicCompressorSpec.DEFAULT_RELEASE_MS
-                    compressorKneeDb = DynamicCompressorSpec.DEFAULT_KNEE_DB
-                    compressorMakeupGainDb = DynamicCompressorSpec.DEFAULT_MAKEUP_GAIN_DB
                     reverbEnabled = RoomReverbSpec.DEFAULT_ENABLED
                     reverbRoomSize = RoomReverbSpec.DEFAULT_ROOM_SIZE
                     reverbDamping = RoomReverbSpec.DEFAULT_DAMPING
@@ -194,73 +243,47 @@ object AudioProcessingCodec {
                     crossfadeEnabled = CrossfadeSettingsSpec.DEFAULT_ENABLED
                     crossfadeDurationSec = CrossfadeSettingsSpec.DEFAULT_DURATION_SEC
                 } else {
-                    compressorEnabled = reader.readRequired().toBooleanStrictOrNull() ?: return null
-                    compressorThresholdDb = reader.readRequired().toFiniteFloatOrNull() ?: return null
-                    compressorRatio = reader.readRequired().toFiniteFloatOrNull() ?: return null
-                    compressorAttackMs = reader.readRequired().toFiniteFloatOrNull() ?: return null
-                    compressorReleaseMs = reader.readRequired().toFiniteFloatOrNull() ?: return null
-                    compressorKneeDb = reader.readRequired().toFiniteFloatOrNull() ?: return null
-                    compressorMakeupGainDb = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                    reverbEnabled = reader.readRequired().toBooleanStrictOrNull() ?: return null
+                    reverbRoomSize = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                    reverbDamping = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                    reverbWetLevel = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                    reverbDryLevel = reader.readRequired().toFiniteFloatOrNull() ?: return null
+                    reverbStereoWidth = reader.readRequired().toFiniteFloatOrNull() ?: return null
                     if (reader.isAtEnd()) {
-                        reverbEnabled = RoomReverbSpec.DEFAULT_ENABLED
-                        reverbRoomSize = RoomReverbSpec.DEFAULT_ROOM_SIZE
-                        reverbDamping = RoomReverbSpec.DEFAULT_DAMPING
-                        reverbWetLevel = RoomReverbSpec.DEFAULT_WET_LEVEL
-                        reverbDryLevel = RoomReverbSpec.DEFAULT_DRY_LEVEL
-                        reverbStereoWidth = RoomReverbSpec.DEFAULT_STEREO_WIDTH
                         crossfadeEnabled = CrossfadeSettingsSpec.DEFAULT_ENABLED
                         crossfadeDurationSec = CrossfadeSettingsSpec.DEFAULT_DURATION_SEC
                     } else {
-                        reverbEnabled = reader.readRequired().toBooleanStrictOrNull() ?: return null
-                        reverbRoomSize = reader.readRequired().toFiniteFloatOrNull() ?: return null
-                        reverbDamping = reader.readRequired().toFiniteFloatOrNull() ?: return null
-                        reverbWetLevel = reader.readRequired().toFiniteFloatOrNull() ?: return null
-                        reverbDryLevel = reader.readRequired().toFiniteFloatOrNull() ?: return null
-                        reverbStereoWidth = reader.readRequired().toFiniteFloatOrNull() ?: return null
-                        if (reader.isAtEnd()) {
-                            crossfadeEnabled = CrossfadeSettingsSpec.DEFAULT_ENABLED
-                            crossfadeDurationSec = CrossfadeSettingsSpec.DEFAULT_DURATION_SEC
-                        } else {
-                            crossfadeEnabled = reader.readRequired().toBooleanStrictOrNull() ?: return null
-                            crossfadeDurationSec = reader.readRequired().toFiniteFloatOrNull() ?: return null
-                        }
+                        crossfadeEnabled = reader.readRequired().toBooleanStrictOrNull() ?: return null
+                        crossfadeDurationSec = reader.readRequired().toFiniteFloatOrNull() ?: return null
                     }
                 }
             }
-
-            if (!reader.isAtEnd()) return null
-
-            AudioProcessingOperations.normalize(
-                AudioProcessingState(
-                    eqEnabled = eqEnabled,
-                    limiterEnabled = limiterEnabled,
-                    activePresetName = rawPresetName,
-                    preampDb = preampDb,
-                    bandsDb = bandsDb,
-                    savedCustomSettings = savedCustomSettings,
-                    updatedAtEpochMs = updatedAtEpochMs,
-                    spatialStereoEnabled = spatialStereoEnabled,
-                    spatialStereoWidth = spatialStereoWidth,
-                    compressorEnabled = compressorEnabled,
-                    compressorThresholdDb = compressorThresholdDb,
-                    compressorRatio = compressorRatio,
-                    compressorAttackMs = compressorAttackMs,
-                    compressorReleaseMs = compressorReleaseMs,
-                    compressorKneeDb = compressorKneeDb,
-                    compressorMakeupGainDb = compressorMakeupGainDb,
-                    reverbEnabled = reverbEnabled,
-                    reverbRoomSize = reverbRoomSize,
-                    reverbDamping = reverbDamping,
-                    reverbWetLevel = reverbWetLevel,
-                    reverbDryLevel = reverbDryLevel,
-                    reverbStereoWidth = reverbStereoWidth,
-                    crossfadeEnabled = crossfadeEnabled,
-                    crossfadeDurationSec = crossfadeDurationSec
-                )
-            )
-        } catch (_: Exception) {
-            null
         }
+
+        if (!reader.isAtEnd()) return null
+
+        return AudioProcessingOperations.normalize(
+            AudioProcessingState(
+                updatedAtEpochMs = updatedAtEpochMs,
+                spatialStereoEnabled = spatialStereoEnabled,
+                spatialStereoWidth = spatialStereoWidth,
+                compressorEnabled = compressorEnabled,
+                compressorThresholdDb = compressorThresholdDb,
+                compressorRatio = compressorRatio,
+                compressorAttackMs = compressorAttackMs,
+                compressorReleaseMs = compressorReleaseMs,
+                compressorKneeDb = compressorKneeDb,
+                compressorMakeupGainDb = compressorMakeupGainDb,
+                reverbEnabled = reverbEnabled,
+                reverbRoomSize = reverbRoomSize,
+                reverbDamping = reverbDamping,
+                reverbWetLevel = reverbWetLevel,
+                reverbDryLevel = reverbDryLevel,
+                reverbStereoWidth = reverbStereoWidth,
+                crossfadeEnabled = crossfadeEnabled,
+                crossfadeDurationSec = crossfadeDurationSec
+            )
+        )
     }
 
     private fun String.toFiniteFloatOrNull(): Float? {
@@ -274,15 +297,6 @@ object AudioProcessingCodec {
         append(':')
         append(value)
         append(';')
-    }
-
-    private fun StringBuilder.appendNullableField(value: String?) {
-        if (value == null) {
-            append(NULL_MARKER)
-            append(';')
-        } else {
-            appendField(value)
-        }
     }
 
     private class FieldReader(private val input: String) {

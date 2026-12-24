@@ -1,12 +1,10 @@
 package com.auralis.music
 
+import com.auralis.music.audio.dsp.AudioEffectsDspEngine
 import com.auralis.music.audio.dsp.AudioProcessingCodec
 import com.auralis.music.audio.dsp.AudioProcessingOperations
 import com.auralis.music.audio.dsp.AudioProcessingState
 import com.auralis.music.audio.dsp.AudioProcessingStore
-import com.auralis.music.audio.dsp.EqualizerDspEngine
-import com.auralis.music.audio.dsp.EqualizerPresets
-import com.auralis.music.audio.dsp.SoftKneeLimiter
 import com.auralis.music.audio.dsp.SpatialStereoProcessor
 import com.auralis.music.audio.dsp.SpatialStereoSpec
 import com.auralis.music.playback.KeyValueStore
@@ -25,8 +23,8 @@ import org.junit.Test
  * Pure JVM tests for Stage 3 Task 6B.1:
  * - [SpatialStereoProcessor] Mid/Side DSP math, mono compatibility, stability, smoothing, reset/flush
  * - [SpatialStereoSpec] normalization and [AudioProcessingOperations] stage independence
- * - [AudioProcessingCodec] / [AudioProcessingStore] persistence and v1 backward compatibility
- * - [EqualizerDspEngine] EQ -> Spatial Stereo -> SoftKneeLimiter integration
+ * - [AudioProcessingCodec] / [AudioProcessingStore] schema v2 persistence and v1→v2 migration
+ * - [AudioEffectsDspEngine] Spatial Stereo integration
  * - [SpatialStereoUiMath] snapping and formatting helpers
  */
 class SpatialStereoTest {
@@ -140,11 +138,9 @@ class SpatialStereoTest {
 
     @Test
     fun monoStreamPassesThroughUnchangedEvenWhenWideningEnabled() {
-        val engine = EqualizerDspEngine()
+        val engine = AudioEffectsDspEngine()
         engine.updateState(
             AudioProcessingState.DEFAULT.copy(
-                eqEnabled = false,
-                limiterEnabled = false,
                 spatialStereoEnabled = true,
                 spatialStereoWidth = 2.0f
             )
@@ -175,20 +171,16 @@ class SpatialStereoTest {
 
         val state = AudioProcessingOperations.setSpatialStereoWidth(
             AudioProcessingState.DEFAULT.copy(
-                eqEnabled = true,
-                limiterEnabled = false,
-                activePresetName = EqualizerPresets.VOCAL_NAME,
-                preampDb = EqualizerPresets.VOCAL.preampDb,
-                bandsDb = EqualizerPresets.VOCAL.bandsDb
+                compressorEnabled = true,
+                reverbEnabled = true
             ),
             width = 1.6f,
             nowEpochMs = 42L
         )
         assertEquals(1.6f, state.spatialStereoWidth, 0.0f)
         assertFalse(state.spatialStereoEnabled)
-        assertTrue(state.eqEnabled)
-        assertFalse(state.limiterEnabled)
-        assertEquals(EqualizerPresets.VOCAL_NAME, state.activePresetName)
+        assertTrue(state.compressorEnabled)
+        assertTrue(state.reverbEnabled)
 
         val enabled = AudioProcessingOperations.setSpatialStereoEnabled(state, true, 50L)
         assertTrue(enabled.spatialStereoEnabled)
@@ -197,7 +189,8 @@ class SpatialStereoTest {
         val reset = AudioProcessingOperations.resetSpatialStereoWidth(enabled, 60L)
         assertTrue(reset.spatialStereoEnabled)
         assertEquals(1.0f, reset.spatialStereoWidth, 0.0f)
-        assertEquals(EqualizerPresets.VOCAL.bandsDb, reset.bandsDb)
+        assertTrue(reset.compressorEnabled)
+        assertTrue(reset.reverbEnabled)
     }
 
     @Test
@@ -295,19 +288,14 @@ class SpatialStereoTest {
     }
 
     @Test
-    fun codecPersistsSpatialFieldsAndDecodesLegacyV1PayloadsBackwardCompatibly() {
+    fun codecPersistsSpatialFieldsAndMigratesLegacyV1Payloads() {
         val spatialState = AudioProcessingState(
-            eqEnabled = true,
-            limiterEnabled = false,
-            activePresetName = EqualizerPresets.STUDIO_NAME,
-            preampDb = EqualizerPresets.STUDIO.preampDb,
-            bandsDb = EqualizerPresets.STUDIO.bandsDb,
-            savedCustomSettings = null,
             updatedAtEpochMs = 123456L,
             spatialStereoEnabled = true,
             spatialStereoWidth = 1.65f
         )
         val encoded = AudioProcessingCodec.encode(spatialState)
+        assertTrue(encoded.startsWith("S1:2;"))
         assertEquals(spatialState, AudioProcessingCodec.decode(encoded))
 
         // Build legacy v1 payload lacking the two trailing Spatial Stereo fields
@@ -315,10 +303,10 @@ class SpatialStereoTest {
             appendField("1")
             appendField("true")
             appendField("true")
-            appendField(EqualizerPresets.ACOUSTIC_NAME)
-            appendField(EqualizerPresets.ACOUSTIC.preampDb.toString())
+            appendField("Acoustic")
+            appendField("-2.0")
             appendField("12")
-            for (g in EqualizerPresets.ACOUSTIC.bandsDb) appendField(g.toString())
+            repeat(12) { appendField("0.0") }
             append("N;")
             appendField("999")
         }
@@ -326,8 +314,14 @@ class SpatialStereoTest {
         assertNotNull(decodedLegacy)
         assertFalse(decodedLegacy!!.spatialStereoEnabled)
         assertEquals(SpatialStereoSpec.DEFAULT_WIDTH, decodedLegacy.spatialStereoWidth, 0.0f)
-        assertEquals(EqualizerPresets.ACOUSTIC_NAME, decodedLegacy.activePresetName)
         assertEquals(999L, decodedLegacy.updatedAtEpochMs)
+
+        // Legacy v1 with spatial tail preserves spatial settings while discarding EQ/limiter
+        val decodedSpatialLegacy = AudioProcessingCodec.decode(legacyV1 + "S4:true;S4:1.35;")
+        assertNotNull(decodedSpatialLegacy)
+        assertTrue(decodedSpatialLegacy!!.spatialStereoEnabled)
+        assertEquals(1.35f, decodedSpatialLegacy.spatialStereoWidth, 0.0f)
+        assertEquals(999L, decodedSpatialLegacy.updatedAtEpochMs)
 
         // Reject partial spatial tail (only boolean present) and non-finite width
         assertNull(AudioProcessingCodec.decode(legacyV1 + "S4:true;"))
@@ -345,44 +339,36 @@ class SpatialStereoTest {
     }
 
     @Test
-    fun equalizerDspEngineProcessesSpatialStereoIndependentlyOfEqBypassAndLimiter() {
-        // Case 1: EQ bypassed, Spatial Stereo enabled (mono fold-down), Limiter off
-        val engine = EqualizerDspEngine()
+    fun audioEffectsDspEngineProcessesSpatialStereoIndependently() {
+        val engine = AudioEffectsDspEngine()
         engine.updateState(
             AudioProcessingState.DEFAULT.copy(
-                eqEnabled = false,
-                limiterEnabled = false,
-                preampDb = -6.0f,
-                bandsDb = List(12) { 6.0f },
                 spatialStereoEnabled = true,
                 spatialStereoWidth = 0.0f
             )
         )
         assertTrue(engine.configure(sampleRateHz = 48000, channelCount = 2))
-        val stereoBypassEq = floatArrayOf(0.8f, 0.2f, -0.6f, 0.4f)
-        assertTrue(engine.processInterleavedFloat(stereoBypassEq, frameCount = 2))
-        assertEquals(0.5f, stereoBypassEq[0], 1e-5f)
-        assertEquals(0.5f, stereoBypassEq[1], 1e-5f)
-        assertEquals(-0.1f, stereoBypassEq[2], 1e-5f)
-        assertEquals(-0.1f, stereoBypassEq[3], 1e-5f)
+        val stereoMonoFold = floatArrayOf(0.8f, 0.2f, -0.6f, 0.4f)
+        assertTrue(engine.processInterleavedFloat(stereoMonoFold, frameCount = 2))
+        assertEquals(0.5f, stereoMonoFold[0], 1e-5f)
+        assertEquals(0.5f, stereoMonoFold[1], 1e-5f)
+        assertEquals(-0.1f, stereoMonoFold[2], 1e-5f)
+        assertEquals(-0.1f, stereoMonoFold[3], 1e-5f)
 
-        // Case 2: EQ active (+6 dB preamp), Spatial Stereo enabled (width 0.0), Limiter active
+        // Switching to neutral width and disabling restores exact passthrough after reset
         engine.updateState(
             AudioProcessingState.DEFAULT.copy(
-                eqEnabled = true,
-                limiterEnabled = true,
-                preampDb = 6.0f,
-                spatialStereoEnabled = true,
-                spatialStereoWidth = 0.0f
+                spatialStereoEnabled = false,
+                spatialStereoWidth = 2.0f
             )
         )
         engine.reset()
-        val hotStereo = floatArrayOf(0.9f, 0.7f, -0.9f, -0.7f)
-        assertTrue(engine.processInterleavedFloat(hotStereo, frameCount = 2))
-        val ceiling = SoftKneeLimiter.CEILING_LINEAR.toFloat()
-        assertEquals(hotStereo[0], hotStereo[1], 1e-5f)
-        assertTrue(abs(hotStereo[0]) <= ceiling + 1e-5f)
-        assertTrue(abs(hotStereo[2]) <= ceiling + 1e-5f)
+        val untouched = floatArrayOf(0.9f, -0.7f, 0.3f, 0.8f)
+        val expected = untouched.copyOf()
+        assertTrue(engine.processInterleavedFloat(untouched, frameCount = 2))
+        for (i in untouched.indices) {
+            assertEquals(expected[i], untouched[i], 0.0f)
+        }
     }
 
     @Test

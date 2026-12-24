@@ -8,7 +8,6 @@ enum class AuralisDestination(
     Home(route = "home", title = "Home", navLabel = "Home"),
     Library(route = "library", title = "Library", navLabel = "Library"),
     Player(route = "player", title = "Player", navLabel = "Player"),
-    Equalizer(route = "equalizer", title = "Equalizer", navLabel = "EQ"),
     AudioLab(route = "audio_lab", title = "Audio Lab", navLabel = "Lab"),
     Settings(route = "settings", title = "Settings", navLabel = "Settings");
 
@@ -27,25 +26,8 @@ enum class LibraryCategory(val label: String) {
     Playlists("Playlists")
 }
 
-object AuralisEqualizerSpec {
-    val bandFrequencies: List<String> = listOf(
-        "31", "63", "125", "250", "500", "1k",
-        "2k", "4k", "6k", "8k", "12k", "16k"
-    )
-
-    val presets: List<String> = listOf(
-        "Flat",
-        "Acoustic",
-        "Bass Boost",
-        "Vocal",
-        "Electronic",
-        "Late Night",
-        "Studio"
-    )
-}
-
 /**
- * Pure Kotlin back-stack helper for the six top-level destinations.
+ * Pure Kotlin back-stack helper for the five top-level destinations.
  * Keeps Home as the base destination and prevents duplicate entries.
  */
 object AuralisBackStack {

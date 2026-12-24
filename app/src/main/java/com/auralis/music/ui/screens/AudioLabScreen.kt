@@ -128,7 +128,7 @@ fun AudioLabScreen(
     val spatialStatusLine = when {
         !isConnected -> "Connecting to playback service…"
         snapshot.isProcessorActive && snapshot.sampleRateHz > 0 -> {
-            val rate = EqualizerUiMath.formatSampleRateLabel(snapshot.sampleRateHz)
+            val rate = AudioEffectsUiMath.formatSampleRateLabel(snapshot.sampleRateHz)
             if (spatialEnabled) {
                 "$rate PCM active · Mid/Side width $formattedWidth (mono sources pass through)"
             } else {
@@ -158,7 +158,7 @@ fun AudioLabScreen(
     val compressorStatusLine = when {
         !isConnected -> "Connecting to playback service…"
         snapshot.isProcessorActive && snapshot.sampleRateHz > 0 -> {
-            val rate = EqualizerUiMath.formatSampleRateLabel(snapshot.sampleRateHz)
+            val rate = AudioEffectsUiMath.formatSampleRateLabel(snapshot.sampleRateHz)
             if (compressorEnabled) {
                 "$rate PCM active · $formattedThreshold · $formattedRatio"
             } else {
@@ -186,7 +186,7 @@ fun AudioLabScreen(
     val reverbStatusLine = when {
         !isConnected -> "Connecting to playback service…"
         snapshot.isProcessorActive && snapshot.sampleRateHz > 0 -> {
-            val rate = EqualizerUiMath.formatSampleRateLabel(snapshot.sampleRateHz)
+            val rate = AudioEffectsUiMath.formatSampleRateLabel(snapshot.sampleRateHz)
             if (reverbEnabled) {
                 "$rate PCM active · Room $formattedRoomSize · Wet $formattedWetLevel"
             } else {
@@ -235,7 +235,7 @@ fun AudioLabScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Signal order: Preamp & 12-band EQ → Spatial Stereo → Dynamic Compressor → Room Reverb → Soft-knee sample-peak limiter → Post-DSP visualization tap. Dual-player overlapping crossfade blends tracks across queue transitions.",
+                    text = "Signal order: Spatial Stereo → Dynamic Compressor → Room Reverb → Post-DSP visualization tap. Dual-player overlapping crossfade blends tracks across queue transitions.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = AuralisColors.TextSecondary
                 )
@@ -779,7 +779,7 @@ fun AudioLabScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "Peak-based broadband stereo-linked detector feeds into Room Reverb and the soft-knee limiter. Attack and release scale logarithmically.",
+                        text = "Peak-based broadband stereo-linked detector feeds into Room Reverb. Attack and release scale logarithmically.",
                         style = MaterialTheme.typography.labelSmall,
                         color = AuralisColors.TextMuted
                     )
@@ -1075,7 +1075,7 @@ fun AudioLabScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "Runs post-compressor so decay tails stay natural, then feeds the soft-knee limiter. Stereo width controls wet tail decorrelation only.",
+                        text = "Runs post-compressor so decay tails stay natural. Stereo width controls wet tail decorrelation only.",
                         style = MaterialTheme.typography.labelSmall,
                         color = AuralisColors.TextMuted
                     )
@@ -2517,12 +2517,12 @@ internal object VisualizationUiMath {
         !isConnected -> "Connecting to playback service…"
         !configEnabled -> "Disabled · analysis paused"
         frame.isAttached && frame.hasSignal && frame.sampleRateHz > 0 -> {
-            val rate = EqualizerUiMath.formatSampleRateLabel(frame.sampleRateHz)
+            val rate = AudioEffectsUiMath.formatSampleRateLabel(frame.sampleRateHz)
             val layout = channelBadge(frame.channelCount, isAttached = true)
             "Active · $rate $layout post-DSP tap"
         }
         frame.isAttached && frame.sampleRateHz > 0 -> {
-            val rate = EqualizerUiMath.formatSampleRateLabel(frame.sampleRateHz)
+            val rate = AudioEffectsUiMath.formatSampleRateLabel(frame.sampleRateHz)
             "Standby · $rate ready for audio"
         }
         else -> "Standby · awaits supported PCM playback"
@@ -2536,5 +2536,21 @@ internal object VisualizationUiMath {
             blue = start.blue + (end.blue - start.blue) * t,
             alpha = start.alpha + (end.alpha - start.alpha) * t
         )
+    }
+}
+
+/**
+ * Pure Kotlin formatting helpers shared by Audio Lab status labels.
+ */
+object AudioEffectsUiMath {
+    fun formatSampleRateLabel(sampleRateHz: Int): String {
+        if (sampleRateHz <= 0) return "—"
+        if (sampleRateHz < 1000) return "$sampleRateHz Hz"
+        val khz = sampleRateHz / 1000.0
+        return if (sampleRateHz % 1000 == 0) {
+            String.format(Locale.US, "%.0f kHz", khz)
+        } else {
+            String.format(Locale.US, "%.1f kHz", khz)
+        }
     }
 }

@@ -44,8 +44,7 @@ import com.auralis.music.audio.dsp.AudioProcessingOperations
 import com.auralis.music.audio.dsp.AudioProcessingSharedPreferencesStore
 import com.auralis.music.audio.dsp.AudioProcessingState
 import com.auralis.music.audio.dsp.AudioProcessingStore
-import com.auralis.music.audio.dsp.EqualizerSpec
-import com.auralis.music.audio.media3.AuralisEqualizerAudioProcessor
+import com.auralis.music.audio.media3.AuralisAudioEffectsProcessor
 import com.auralis.music.audio.media3.AudioPipelineTimingCodec
 import com.auralis.music.audio.media3.AudioPipelineTimingRingBuffer
 import com.auralis.music.audio.media3.AudioProcessorTimingSnapshot
@@ -128,7 +127,7 @@ class AuralisPlaybackService : MediaSessionService() {
         super.onCreate()
         stateStore = PlaybackStateStore(SharedPreferencesKeyValueStore(applicationContext))
 
-        // Load and publish persisted EQ/limiter state before creating or preparing ExoPlayer.
+        // Load and publish persisted audio-effects state before creating or preparing ExoPlayer.
         val audioProcessingStore = AudioProcessingStore(
             AudioProcessingSharedPreferencesStore(applicationContext)
         )
@@ -140,7 +139,7 @@ class AuralisPlaybackService : MediaSessionService() {
         val coordinator = AudioProcessingCoordinator(
             store = audioProcessingStore,
             processorFactory = {
-                AuralisEqualizerAudioProcessor(
+                AuralisAudioEffectsProcessor(
                     visualizationTap = visPipeline,
                     onLifecycleEvent = ::recordAudioProcessorLifecycleEvent
                 )
@@ -159,14 +158,14 @@ class AuralisPlaybackService : MediaSessionService() {
             .build()
 
         // Preserve DefaultRenderersFactory / DefaultAudioSink defaults while injecting the single
-        // AuralisEqualizerAudioProcessor instance into the PCM audio pipeline.
+        // AuralisAudioEffectsProcessor instance into the PCM audio pipeline.
         // - Gapless playback: Media3's single ExoPlayer playlist reuses renderers and DefaultAudioSink
         //   across consecutive compatible items with zero artificial silence when crossfade is disabled
         //   (or ineligible per PlaybackTransitionPolicy).
         // - Decoder resilience: enableDecoderFallback lets ExoPlayer try alternate decoders on codec
         //   init failure instead of halting queue playback prematurely.
         // - Offload default: AudioOffloadPreferences remains disabled by default in Media3 so PCM
-        //   tracks stay routed through AuralisEqualizerAudioProcessor and the post-DSP visualization tap.
+        //   tracks stay routed through AuralisAudioEffectsProcessor and the post-DSP visualization tap.
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
                 context: Context,
@@ -1238,8 +1237,7 @@ class AuralisPlaybackService : MediaSessionService() {
 
 internal fun describeActiveDspConfig(state: AudioProcessingState): String {
     fun flag(enabled: Boolean): String = if (enabled) "on" else "off"
-    return "eq=${flag(state.eqEnabled)},lim=${flag(state.limiterEnabled)}," +
-        "sp=${flag(state.spatialStereoEnabled)},comp=${flag(state.compressorEnabled)}," +
+    return "sp=${flag(state.spatialStereoEnabled)},comp=${flag(state.compressorEnabled)}," +
         "rev=${flag(state.reverbEnabled)},cf=${flag(state.crossfadeEnabled)}"
 }
 
@@ -1263,30 +1261,13 @@ internal fun AudioProcessingState.toCrossfadeConfig(): CrossfadeConfig = Crossfa
 
 /**
  * Snapshot of the active audio-processing settings paired with runtime status from the
- * single [AuralisEqualizerAudioProcessor] attached to the service's ExoPlayer audio sink.
+ * single [AuralisAudioEffectsProcessor] attached to the service's ExoPlayer audio sink.
  */
 data class AudioProcessingRuntimeSnapshot(
     val state: AudioProcessingState = AudioProcessingState.DEFAULT,
     val isProcessorActive: Boolean = false,
-    val sampleRateHz: Int = 0,
-    val bypassedBandMask: Int = AudioProcessingSessionContract.ALL_BANDS_MASK
+    val sampleRateHz: Int = 0
 ) {
-    val bypassedBandIndices: List<Int>
-        get() = buildList {
-            for (band in 0 until EqualizerSpec.BAND_COUNT) {
-                if ((bypassedBandMask and (1 shl band)) != 0) {
-                    add(band)
-                }
-            }
-        }
-
-    fun isBandBypassed(bandIndex: Int): Boolean =
-        if (EqualizerSpec.isValidBandIndex(bandIndex)) {
-            (bypassedBandMask and (1 shl bandIndex)) != 0
-        } else {
-            true
-        }
-
     companion object {
         val DEFAULT: AudioProcessingRuntimeSnapshot = AudioProcessingRuntimeSnapshot()
     }
@@ -1303,9 +1284,6 @@ object AudioProcessingSessionContract {
     const val KEY_ENCODED_STATE: String = "audio_processing_encoded_state"
     const val KEY_PROCESSOR_ACTIVE: String = "audio_processing_processor_active"
     const val KEY_SAMPLE_RATE_HZ: String = "audio_processing_sample_rate_hz"
-    const val KEY_BYPASSED_BAND_MASK: String = "audio_processing_bypassed_band_mask"
-
-    const val ALL_BANDS_MASK: Int = (1 shl EqualizerSpec.BAND_COUNT) - 1
 
     fun isAllowedAction(action: String?): Boolean =
         action == ACTION_GET_STATE || action == ACTION_UPDATE_STATE
@@ -1319,34 +1297,24 @@ object AudioProcessingSessionContract {
     fun sanitizeSampleRateHz(raw: Int): Int =
         if (raw > 0) raw else 0
 
-    fun sanitizeBypassedBandMask(raw: Int): Int =
-        raw and ALL_BANDS_MASK
-
     fun validateAndDecodeSnapshot(
         encodedState: String?,
         isProcessorActive: Boolean,
-        sampleRateHz: Int,
-        bypassedBandMask: Int
+        sampleRateHz: Int
     ): AudioProcessingRuntimeSnapshot? {
         val state = decodeAndValidateStatePayload(encodedState) ?: return null
         val sanitizedSampleRate = if (isProcessorActive) sanitizeSampleRateHz(sampleRateHz) else 0
         val sanitizedActive = isProcessorActive && sanitizedSampleRate > 0
-        val sanitizedMask = if (sanitizedActive) {
-            sanitizeBypassedBandMask(bypassedBandMask)
-        } else {
-            ALL_BANDS_MASK
-        }
         return AudioProcessingRuntimeSnapshot(
             state = state,
             isProcessorActive = sanitizedActive,
-            sampleRateHz = sanitizedSampleRate,
-            bypassedBandMask = sanitizedMask
+            sampleRateHz = sanitizedSampleRate
         )
     }
 }
 
 /**
- * Coordinates the single [AuralisEqualizerAudioProcessor] instance, initial persisted state load,
+ * Coordinates the single [AuralisAudioEffectsProcessor] instance, initial persisted state load,
  * thread-safe non-blocking updates, and lifecycle release for one playback engine.
  *
  * Persistence ([AudioProcessingStore]) is only touched on the service/main thread and is never
@@ -1355,10 +1323,10 @@ object AudioProcessingSessionContract {
 @OptIn(UnstableApi::class)
 internal class AudioProcessingCoordinator(
     private val store: AudioProcessingStore,
-    private val processorFactory: () -> AuralisEqualizerAudioProcessor = { AuralisEqualizerAudioProcessor() }
+    private val processorFactory: () -> AuralisAudioEffectsProcessor = { AuralisAudioEffectsProcessor() }
 ) {
     private val lock = Any()
-    private var processorInstance: AuralisEqualizerAudioProcessor? = null
+    private var processorInstance: AuralisAudioEffectsProcessor? = null
     private var cachedProcessors: Array<AudioProcessor>? = null
     private var initialized: Boolean = false
     private var released: Boolean = false
@@ -1388,7 +1356,7 @@ internal class AudioProcessingCoordinator(
         return created.copyOf()
     }
 
-    fun currentProcessor(): AuralisEqualizerAudioProcessor = synchronized(lock) {
+    fun currentProcessor(): AuralisAudioEffectsProcessor = synchronized(lock) {
         check(!released) { "Cannot access processor after release." }
         return getOrCreateProcessorLocked()
     }
@@ -1412,8 +1380,7 @@ internal class AudioProcessingCoordinator(
             return AudioProcessingRuntimeSnapshot(
                 state = currentState,
                 isProcessorActive = false,
-                sampleRateHz = 0,
-                bypassedBandMask = AudioProcessingSessionContract.ALL_BANDS_MASK
+                sampleRateHz = 0
             )
         }
         val processor = processorInstance
@@ -1425,16 +1392,10 @@ internal class AudioProcessingCoordinator(
             0
         }
         val active = rawActive && sampleRate > 0
-        val bypassedMask = if (active && processor != null) {
-            AudioProcessingSessionContract.sanitizeBypassedBandMask(processor.currentBypassedBandMask)
-        } else {
-            AudioProcessingSessionContract.ALL_BANDS_MASK
-        }
         return AudioProcessingRuntimeSnapshot(
             state = currentState,
             isProcessorActive = active,
-            sampleRateHz = sampleRate,
-            bypassedBandMask = bypassedMask
+            sampleRateHz = sampleRate
         )
     }
 
@@ -1460,7 +1421,7 @@ internal class AudioProcessingCoordinator(
         }
     }
 
-    private fun getOrCreateProcessorLocked(): AuralisEqualizerAudioProcessor {
+    private fun getOrCreateProcessorLocked(): AuralisAudioEffectsProcessor {
         return processorInstance ?: processorFactory().also { created ->
             processorInstance = created
         }
@@ -1474,7 +1435,6 @@ internal fun AudioProcessingRuntimeSnapshot.toSessionBundle(): Bundle = Bundle()
     )
     putBoolean(AudioProcessingSessionContract.KEY_PROCESSOR_ACTIVE, isProcessorActive)
     putInt(AudioProcessingSessionContract.KEY_SAMPLE_RATE_HZ, sampleRateHz)
-    putInt(AudioProcessingSessionContract.KEY_BYPASSED_BAND_MASK, bypassedBandMask)
 }
 
 internal fun Bundle?.toAudioProcessingRuntimeSnapshot(): AudioProcessingRuntimeSnapshot? {
@@ -1482,14 +1442,9 @@ internal fun Bundle?.toAudioProcessingRuntimeSnapshot(): AudioProcessingRuntimeS
     val encoded = getString(AudioProcessingSessionContract.KEY_ENCODED_STATE)
     val active = getBoolean(AudioProcessingSessionContract.KEY_PROCESSOR_ACTIVE, false)
     val sampleRateHz = getInt(AudioProcessingSessionContract.KEY_SAMPLE_RATE_HZ, 0)
-    val bypassedMask = getInt(
-        AudioProcessingSessionContract.KEY_BYPASSED_BAND_MASK,
-        AudioProcessingSessionContract.ALL_BANDS_MASK
-    )
     return AudioProcessingSessionContract.validateAndDecodeSnapshot(
         encodedState = encoded,
         isProcessorActive = active,
-        sampleRateHz = sampleRateHz,
-        bypassedBandMask = bypassedMask
+        sampleRateHz = sampleRateHz
     )
 }

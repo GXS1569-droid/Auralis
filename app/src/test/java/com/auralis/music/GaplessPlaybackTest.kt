@@ -5,11 +5,11 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.audio.AudioProcessor.StreamMetadata
 import androidx.media3.common.util.UnstableApi
+import com.auralis.music.audio.dsp.AudioEffectsDspEngine
 import com.auralis.music.audio.dsp.AudioProcessingOperations
 import com.auralis.music.audio.dsp.AudioProcessingState
 import com.auralis.music.audio.dsp.AudioProcessingStore
-import com.auralis.music.audio.dsp.EqualizerDspEngine
-import com.auralis.music.audio.media3.AuralisEqualizerAudioProcessor
+import com.auralis.music.audio.media3.AuralisAudioEffectsProcessor
 import com.auralis.music.audio.visualization.AudioVisualizationTap
 import com.auralis.music.playback.AudioProcessingCoordinator
 import com.auralis.music.playback.CrossfadeConfig
@@ -33,7 +33,7 @@ import org.junit.Test
 /**
  * Pure-JVM and Media3 AudioProcessor lifecycle tests for Stage 3 Gapless Playback (Parts 1 & 2):
  * - Explicit precedence between native Media3 gapless playback and overlapping crossfade.
- * - DSP state continuity across compatible same-format transitions (EQ, compressor, reverb).
+ * - DSP state continuity across compatible same-format transitions (spatial stereo, compressor, reverb).
  * - Proper DSP and visualization-tap resets on sample-rate changes, channel-layout changes,
  *   unsupported formats, explicit seek flushes, and stop/destroy resets.
  * - Single AudioProcessor reuse, zero inserted silence, short chunks, error recovery, and
@@ -206,48 +206,42 @@ class GaplessPlaybackTest {
     }
 
     @Test
-    fun dspEngine_sameFormatReconfigurePreservesDelayLinesAndReverbTailAndPicksUpNewState() {
-        val engine = EqualizerDspEngine()
+    fun dspEngine_sameFormatReconfigurePreservesReverbTailAndPicksUpNewState() {
+        val engine = AudioEffectsDspEngine()
         assertTrue(engine.configure(sampleRateHz = 48_000, channelCount = 2))
 
-        val initialState = AudioProcessingOperations.setBandGain(
-            AudioProcessingState.DEFAULT.copy(
-                eqEnabled = true,
-                limiterEnabled = false,
-                reverbEnabled = true,
-                reverbWetLevel = 0.5f,
-                reverbDryLevel = 1.0f
-            ),
-            bandIndex = 5, // 1 kHz
-            gainDb = 9.0f
+        val initialState = AudioProcessingState.DEFAULT.copy(
+            reverbEnabled = true,
+            reverbWetLevel = 0.5f,
+            reverbDryLevel = 1.0f
         )
         engine.updateState(initialState)
         engine.reset()
 
-        // Excite EQ + reverb with an impulse
+        // Excite reverb with an impulse
         val impulse = FloatArray(128)
         impulse[0] = 0.6f
         impulse[1] = 0.6f
         assertTrue(engine.processInterleavedFloat(impulse, frameCount = 64))
 
         // Same-format reconfigure (simulating consecutive compatible track handoff)
-        val updatedState = AudioProcessingOperations.setPreampDb(initialState, preampDb = -2.0f)
+        val updatedState = AudioProcessingOperations.setSpatialStereoEnabled(initialState, enabled = true)
         engine.updateState(updatedState)
         assertTrue(engine.configure(sampleRateHz = 48_000, channelCount = 2))
-        assertEquals(-2.0, engine.currentSnapshot().preampDb, 0.0)
+        assertTrue(engine.isSpatialStereoEnabled)
 
         // Tail must remain non-zero immediately after same-format configure
-        val tail = FloatArray(128)
-        assertTrue(engine.processInterleavedFloat(tail, frameCount = 64))
+        val tail = FloatArray(4096)
+        assertTrue(engine.processInterleavedFloat(tail, frameCount = 2048))
         assertTrue(
-            "Compatible same-format reconfigure must preserve EQ/reverb tail",
+            "Compatible same-format reconfigure must preserve reverb tail",
             tail.any { abs(it) > 1e-4f }
         )
 
         // Different sample rate must clear residual delay lines cleanly
         assertTrue(engine.configure(sampleRateHz = 44_100, channelCount = 2))
-        val afterRateChange = FloatArray(128)
-        assertTrue(engine.processInterleavedFloat(afterRateChange, frameCount = 64))
+        val afterRateChange = FloatArray(4096)
+        assertTrue(engine.processInterleavedFloat(afterRateChange, frameCount = 2048))
         assertTrue(afterRateChange.all { it == 0.0f })
     }
 
@@ -256,18 +250,18 @@ class GaplessPlaybackTest {
         val tap = RecordingVisualizationTap()
         val coordinator = AudioProcessingCoordinator(
             store = AudioProcessingStore(InMemoryKeyValueStore()),
-            processorFactory = { AuralisEqualizerAudioProcessor(visualizationTap = tap) }
+            processorFactory = { AuralisAudioEffectsProcessor(visualizationTap = tap) }
         )
         coordinator.initializeAndPublishInitialState()
         coordinator.updateState(
-            AudioProcessingOperations.setBandGain(
-                AudioProcessingState.DEFAULT.copy(eqEnabled = true, limiterEnabled = false),
-                bandIndex = 5,
-                gainDb = 12.0f
+            AudioProcessingState.DEFAULT.copy(
+                reverbEnabled = true,
+                reverbWetLevel = 0.6f,
+                reverbDryLevel = 1.0f
             )
         )
 
-        val processor = coordinator.audioProcessors().single() as AuralisEqualizerAudioProcessor
+        val processor = coordinator.audioProcessors().single() as AuralisAudioEffectsProcessor
         assertSame(processor, coordinator.audioProcessors().single())
 
         // Track 1: 48 kHz stereo PCM float
@@ -286,7 +280,7 @@ class GaplessPlaybackTest {
         // Track 2: compatible 48 kHz stereo PCM float -> DSP tail & tap continuity preserved
         assertEquals(float48k, processor.configure(float48k))
         assertEquals(1, tap.formatConfiguredCount)
-        processor.queueInput(floatBufferOf(*FloatArray(64)))
+        processor.queueInput(floatBufferOf(*FloatArray(4096)))
         val out2 = processor.output.order(ByteOrder.nativeOrder())
         val tailSamples = FloatArray(out2.remaining() / 4) { out2.getFloat() }
         assertTrue(tailSamples.any { abs(it) > 1e-4f })
@@ -316,7 +310,7 @@ class GaplessPlaybackTest {
     @Test
     fun audioProcessor_handlesShortChunksUnsupportedFormatRecoverySeekFlushAndRelease() {
         val tap = RecordingVisualizationTap()
-        val processor = AuralisEqualizerAudioProcessor(visualizationTap = tap)
+        val processor = AuralisAudioEffectsProcessor(visualizationTap = tap)
         val valid = AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT)
         assertEquals(valid, processor.configure(valid))
         assertEquals(1, tap.formatConfiguredCount)

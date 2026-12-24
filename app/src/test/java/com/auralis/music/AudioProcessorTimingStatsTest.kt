@@ -6,7 +6,7 @@ import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.audio.AudioProcessor.StreamMetadata
 import androidx.media3.common.util.UnstableApi
 import com.auralis.music.audio.dsp.AudioProcessingState
-import com.auralis.music.audio.media3.AuralisEqualizerAudioProcessor
+import com.auralis.music.audio.media3.AuralisAudioEffectsProcessor
 import com.auralis.music.audio.media3.AudioPipelineTimingCodec
 import com.auralis.music.audio.media3.AudioPipelineTimingEvent
 import com.auralis.music.audio.media3.AudioPipelineTimingRingBuffer
@@ -268,7 +268,7 @@ class AudioProcessorTimingStatsTest {
 
     @Test
     fun processor_handlesUnconfiguredUnsupportedResetAndConfiguredPcmSafely() {
-        val processor = AuralisEqualizerAudioProcessor()
+        val processor = AuralisAudioEffectsProcessor()
 
         // Unconfigured processor returns clean unconfigured snapshot and ignores queueInput().
         val initial = processor.timingSnapshot()
@@ -333,8 +333,6 @@ class AudioProcessorTimingStatsTest {
     fun describeActiveDspConfig_reportsNonSensitiveFlagsOnly() {
         val summary = describeActiveDspConfig(
             AudioProcessingState.DEFAULT.copy(
-                eqEnabled = true,
-                limiterEnabled = false,
                 spatialStereoEnabled = true,
                 compressorEnabled = false,
                 reverbEnabled = true,
@@ -342,6 +340,6 @@ class AudioProcessorTimingStatsTest {
             )
         )
         assertNotNull(summary)
-        assertEquals("eq=on,lim=off,sp=on,comp=off,rev=on,cf=off", summary)
+        assertEquals("sp=on,comp=off,rev=on,cf=off", summary)
     }
 }

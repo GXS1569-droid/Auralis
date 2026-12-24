@@ -1974,8 +1974,7 @@ internal class AudioProcessingSyncStateMachine(
             }
             snapshot = snapshot.copy(
                 isProcessorActive = serviceSnapshot.isProcessorActive,
-                sampleRateHz = serviceSnapshot.sampleRateHz,
-                bypassedBandMask = serviceSnapshot.bypassedBandMask
+                sampleRateHz = serviceSnapshot.sampleRateHz
             )
         } else if (isLatestMutation) {
             needsReconcileOnIdle = true
@@ -2020,8 +2019,7 @@ internal class AudioProcessingSyncStateMachine(
         snapshot = if (hasNewerLocalChange) {
             snapshot.copy(
                 isProcessorActive = serviceSnapshot.isProcessorActive,
-                sampleRateHz = serviceSnapshot.sampleRateHz,
-                bypassedBandMask = serviceSnapshot.bypassedBandMask
+                sampleRateHz = serviceSnapshot.sampleRateHz
             )
         } else {
             serviceSnapshot
@@ -2045,8 +2043,7 @@ internal class AudioProcessingSyncStateMachine(
         snapshot = if (hasInFlightOrPendingMutation) {
             snapshot.copy(
                 isProcessorActive = serviceSnapshot.isProcessorActive,
-                sampleRateHz = serviceSnapshot.sampleRateHz,
-                bypassedBandMask = serviceSnapshot.bypassedBandMask
+                sampleRateHz = serviceSnapshot.sampleRateHz
             )
         } else {
             serviceSnapshot
@@ -2066,8 +2063,7 @@ internal class AudioProcessingSyncStateMachine(
         needsReconcileOnIdle = false
         snapshot = snapshot.copy(
             isProcessorActive = false,
-            sampleRateHz = 0,
-            bypassedBandMask = AudioProcessingSessionContract.ALL_BANDS_MASK
+            sampleRateHz = 0
         )
     }
 
@@ -2081,8 +2077,7 @@ internal class AudioProcessingSyncStateMachine(
         lastConfirmedMutationSeq = mutationSeq
         snapshot = snapshot.copy(
             isProcessorActive = false,
-            sampleRateHz = 0,
-            bypassedBandMask = AudioProcessingSessionContract.ALL_BANDS_MASK
+            sampleRateHz = 0
         )
     }
 }

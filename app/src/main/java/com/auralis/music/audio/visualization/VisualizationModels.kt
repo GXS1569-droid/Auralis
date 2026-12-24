@@ -185,7 +185,7 @@ data class VisualizationFrame(
 }
 
 /**
- * Non-blocking, zero-allocation tap invoked from `AuralisEqualizerAudioProcessor` immediately
+ * Non-blocking, zero-allocation tap invoked from `AuralisAudioEffectsProcessor` immediately
  * after DSP processing completes. Implementations must never lock, allocate, log, or run FFTs.
  */
 interface AudioVisualizationTap {

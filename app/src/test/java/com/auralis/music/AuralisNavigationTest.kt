@@ -2,33 +2,33 @@ package com.auralis.music
 
 import com.auralis.music.ui.navigation.AuralisBackStack
 import com.auralis.music.ui.navigation.AuralisDestination
-import com.auralis.music.ui.navigation.AuralisEqualizerSpec
 import com.auralis.music.ui.navigation.AuralisNavigationLayout
 import com.auralis.music.ui.navigation.AuralisWindowClass
 import com.auralis.music.ui.navigation.LibraryCategory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AuralisNavigationTest {
 
     @Test
-    fun destinations_containsSixOrderedUniqueTabs() {
+    fun destinations_containsFiveOrderedUniqueTabsWithoutEqualizer() {
         val destinations = AuralisDestination.entries
-        assertEquals(6, destinations.size)
+        assertEquals(5, destinations.size)
         assertEquals(
             listOf(
                 AuralisDestination.Home,
                 AuralisDestination.Library,
                 AuralisDestination.Player,
-                AuralisDestination.Equalizer,
                 AuralisDestination.AudioLab,
                 AuralisDestination.Settings
             ),
             destinations
         )
-        assertEquals(6, destinations.map { it.route }.toSet().size)
+        assertEquals(5, destinations.map { it.route }.toSet().size)
+        assertNull(AuralisDestination.fromRoute("equalizer"))
         destinations.forEach {
             assertTrue(it.title.isNotBlank())
             assertTrue(it.navLabel.isNotBlank())
@@ -51,13 +51,13 @@ class AuralisNavigationTest {
         assertEquals(listOf(AuralisDestination.Home, AuralisDestination.Library), stack)
 
         stack = AuralisBackStack.navigateTo(stack, AuralisDestination.Player)
-        stack = AuralisBackStack.navigateTo(stack, AuralisDestination.Equalizer)
+        stack = AuralisBackStack.navigateTo(stack, AuralisDestination.AudioLab)
         stack = AuralisBackStack.navigateTo(stack, AuralisDestination.Library)
         assertEquals(
             listOf(
                 AuralisDestination.Home,
                 AuralisDestination.Player,
-                AuralisDestination.Equalizer,
+                AuralisDestination.AudioLab,
                 AuralisDestination.Library
             ),
             stack
@@ -91,13 +91,11 @@ class AuralisNavigationTest {
     }
 
     @Test
-    fun libraryCategoriesAndEqualizerSpec_matchExpectedCounts() {
+    fun libraryCategories_matchExpectedCounts() {
         assertEquals(
             listOf("Songs", "Albums", "Artists", "Playlists"),
             LibraryCategory.entries.map { it.label }
         )
-        assertEquals(12, AuralisEqualizerSpec.bandFrequencies.size)
-        assertTrue(AuralisEqualizerSpec.presets.contains("Flat"))
     }
 
     @Test
@@ -123,7 +121,6 @@ class AuralisNavigationTest {
 
         assertTrue(AuralisNavigationLayout.shouldShowMiniPlayer(AuralisDestination.Home, hasActiveTrack = true))
         assertTrue(AuralisNavigationLayout.shouldShowMiniPlayer(AuralisDestination.Library, hasActiveTrack = true))
-        assertTrue(AuralisNavigationLayout.shouldShowMiniPlayer(AuralisDestination.Equalizer, hasActiveTrack = true))
         assertTrue(AuralisNavigationLayout.shouldShowMiniPlayer(AuralisDestination.AudioLab, hasActiveTrack = true))
         assertTrue(AuralisNavigationLayout.shouldShowMiniPlayer(AuralisDestination.Settings, hasActiveTrack = true))
     }

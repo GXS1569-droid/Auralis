@@ -6,7 +6,6 @@ import com.auralis.music.audio.dsp.AudioProcessingState
 import com.auralis.music.audio.dsp.AudioProcessingStore
 import com.auralis.music.audio.dsp.CrossfadeSettingsSpec
 import com.auralis.music.audio.dsp.DynamicCompressorSpec
-import com.auralis.music.audio.dsp.EqualizerPresets
 import com.auralis.music.audio.dsp.RoomReverbSpec
 import com.auralis.music.audio.dsp.SpatialStereoSpec
 import com.auralis.music.playback.CrossfadeConfig
@@ -421,11 +420,6 @@ class CrossfadeEngineTest {
     @Test
     fun crossfadeSettingsOperationsNormalizeAndStayIndependentOfDspStages() {
         val base = AudioProcessingState(
-            eqEnabled = true,
-            limiterEnabled = false,
-            activePresetName = EqualizerPresets.VOCAL_NAME,
-            preampDb = EqualizerPresets.VOCAL.preampDb,
-            bandsDb = EqualizerPresets.VOCAL.bandsDb,
             spatialStereoEnabled = true,
             spatialStereoWidth = 1.45f,
             compressorEnabled = true,
@@ -439,8 +433,6 @@ class CrossfadeEngineTest {
         assertTrue(enabled.crossfadeEnabled)
         assertEquals(CrossfadeSettingsSpec.DEFAULT_DURATION_SEC, enabled.crossfadeDurationSec, 1e-6f)
         assertFalse(base.hasSameSettingsAs(enabled))
-        assertEquals(true, enabled.eqEnabled)
-        assertEquals(false, enabled.limiterEnabled)
         assertEquals(1.45f, enabled.spatialStereoWidth, 1e-6f)
         assertEquals(-24.0f, enabled.compressorThresholdDb, 1e-6f)
         assertEquals(0.38f, enabled.reverbWetLevel, 1e-6f)
@@ -485,13 +477,8 @@ class CrossfadeEngineTest {
     }
 
     @Test
-    fun codecRoundTripsFullStateAndPreservesAllFiveHistoricalV1Payloads() {
+    fun codecRoundTripsFullV2StateAndMigratesAllFiveHistoricalV1Payloads() {
         val full = AudioProcessingState(
-            eqEnabled = true,
-            limiterEnabled = true,
-            activePresetName = EqualizerPresets.BASS_BOOST_NAME,
-            preampDb = EqualizerPresets.BASS_BOOST.preampDb,
-            bandsDb = EqualizerPresets.BASS_BOOST.bandsDb,
             updatedAtEpochMs = 42_000L,
             spatialStereoEnabled = true,
             spatialStereoWidth = 1.35f,
@@ -518,18 +505,48 @@ class CrossfadeEngineTest {
         assertTrue(full.hasSameSettingsAs(decodedFull!!))
         assertEquals(42_000L, decodedFull.updatedAtEpochMs)
 
-        // Build exact historical payload prefixes from the encoded v1 record
-        val tokens = tokenizeFields(encodedFull)
-        val baseFieldCount = 1 + 1 + 1 + 1 + 1 + 1 + 12 + 1 + 1 // 20 tokens (legacy v1)
-        val spatialFieldCount = baseFieldCount + 2 // 22 tokens (Spatial-era v1)
-        val compressorFieldCount = spatialFieldCount + 7 // 29 tokens (Compressor-era v1)
-        val reverbFieldCount = compressorFieldCount + 6 // 35 tokens (Reverb-era v1)
-        assertEquals(reverbFieldCount + 2, tokens.size) // 37 tokens (full v1)
+        // Build exact historical v1 payload prefixes
+        val legacyBase = buildString {
+            appendField("1")
+            appendField("true")
+            appendField("true")
+            appendField("Bass Boost")
+            appendField("-5.0")
+            appendField("12")
+            repeat(12) { appendField("1.0") }
+            append("N;")
+            appendField("42000")
+        }
+        val spatialTail = buildString {
+            appendField("true")
+            appendField("1.35")
+        }
+        val compTail = buildString {
+            appendField("true")
+            appendField("-22.5")
+            appendField("3.5")
+            appendField("8.0")
+            appendField("180.0")
+            appendField("10.0")
+            appendField("2.5")
+        }
+        val reverbTail = buildString {
+            appendField("true")
+            appendField("0.62")
+            appendField("0.35")
+            appendField("0.30")
+            appendField("0.92")
+            appendField("0.70")
+        }
+        val crossfadeTail = buildString {
+            appendField("true")
+            appendField("6.5")
+        }
 
         // 1. Original legacy v1 payload
-        val legacyDecoded = AudioProcessingCodec.decode(tokens.take(baseFieldCount).joinToString(""))
+        val legacyDecoded = AudioProcessingCodec.decode(legacyBase)
         assertNotNull(legacyDecoded)
-        assertTrue(legacyDecoded!!.eqEnabled)
+        assertEquals(42_000L, legacyDecoded!!.updatedAtEpochMs)
         assertEquals(SpatialStereoSpec.DEFAULT_ENABLED, legacyDecoded.spatialStereoEnabled)
         assertEquals(DynamicCompressorSpec.DEFAULT_ENABLED, legacyDecoded.compressorEnabled)
         assertEquals(RoomReverbSpec.DEFAULT_ENABLED, legacyDecoded.reverbEnabled)
@@ -537,31 +554,34 @@ class CrossfadeEngineTest {
         assertEquals(CrossfadeSettingsSpec.DEFAULT_DURATION_SEC, legacyDecoded.crossfadeDurationSec, 1e-6f)
 
         // 2. Spatial Stereo-era v1 payload
-        val spatialDecoded = AudioProcessingCodec.decode(tokens.take(spatialFieldCount).joinToString(""))
+        val spatialDecoded = AudioProcessingCodec.decode(legacyBase + spatialTail)
         assertNotNull(spatialDecoded)
         assertTrue(spatialDecoded!!.spatialStereoEnabled)
         assertEquals(1.35f, spatialDecoded.spatialStereoWidth, 1e-6f)
         assertEquals(DynamicCompressorSpec.DEFAULT_ENABLED, spatialDecoded.compressorEnabled)
         assertEquals(RoomReverbSpec.DEFAULT_ENABLED, spatialDecoded.reverbEnabled)
         assertEquals(CrossfadeSettingsSpec.DEFAULT_ENABLED, spatialDecoded.crossfadeEnabled)
-        assertEquals(CrossfadeSettingsSpec.DEFAULT_DURATION_SEC, spatialDecoded.crossfadeDurationSec, 1e-6f)
 
         // 3. Dynamic Compressor-era v1 payload
-        val compDecoded = AudioProcessingCodec.decode(tokens.take(compressorFieldCount).joinToString(""))
+        val compDecoded = AudioProcessingCodec.decode(legacyBase + spatialTail + compTail)
         assertNotNull(compDecoded)
         assertTrue(compDecoded!!.compressorEnabled)
         assertEquals(-22.5f, compDecoded.compressorThresholdDb, 1e-6f)
         assertEquals(RoomReverbSpec.DEFAULT_ENABLED, compDecoded.reverbEnabled)
         assertEquals(CrossfadeSettingsSpec.DEFAULT_ENABLED, compDecoded.crossfadeEnabled)
-        assertEquals(CrossfadeSettingsSpec.DEFAULT_DURATION_SEC, compDecoded.crossfadeDurationSec, 1e-6f)
 
         // 4. Room Reverb-era v1 payload
-        val reverbDecoded = AudioProcessingCodec.decode(tokens.take(reverbFieldCount).joinToString(""))
+        val reverbDecoded = AudioProcessingCodec.decode(legacyBase + spatialTail + compTail + reverbTail)
         assertNotNull(reverbDecoded)
         assertTrue(reverbDecoded!!.reverbEnabled)
         assertEquals(0.62f, reverbDecoded.reverbRoomSize, 1e-6f)
         assertEquals(CrossfadeSettingsSpec.DEFAULT_ENABLED, reverbDecoded.crossfadeEnabled)
-        assertEquals(CrossfadeSettingsSpec.DEFAULT_DURATION_SEC, reverbDecoded.crossfadeDurationSec, 1e-6f)
+
+        // 5. Full v1 payload migrates all retained settings cleanly
+        val fullV1Decoded = AudioProcessingCodec.decode(legacyBase + spatialTail + compTail + reverbTail + crossfadeTail)
+        assertNotNull(fullV1Decoded)
+        assertTrue(full.hasSameSettingsAs(fullV1Decoded!!))
+        assertEquals(42_000L, fullV1Decoded.updatedAtEpochMs)
     }
 
     @Test
@@ -616,6 +636,14 @@ class CrossfadeEngineTest {
 
         assertEquals("4.0 seconds", CrossfadeUiMath.accessibilityDuration(4.0f))
         assertEquals("6.5 seconds", CrossfadeUiMath.accessibilityDuration(6.5f))
+    }
+
+    private fun StringBuilder.appendField(value: String) {
+        append('S')
+        append(value.length)
+        append(':')
+        append(value)
+        append(';')
     }
 
     private fun tokenizeFields(encoded: String): List<String> {

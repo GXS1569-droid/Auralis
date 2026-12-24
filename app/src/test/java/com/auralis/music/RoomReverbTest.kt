@@ -1,15 +1,13 @@
 package com.auralis.music
 
+import com.auralis.music.audio.dsp.AudioEffectsDspEngine
 import com.auralis.music.audio.dsp.AudioProcessingCodec
 import com.auralis.music.audio.dsp.AudioProcessingOperations
 import com.auralis.music.audio.dsp.AudioProcessingState
 import com.auralis.music.audio.dsp.AudioProcessingStore
 import com.auralis.music.audio.dsp.DynamicCompressorSpec
-import com.auralis.music.audio.dsp.EqualizerDspEngine
-import com.auralis.music.audio.dsp.EqualizerPresets
 import com.auralis.music.audio.dsp.RoomReverbProcessor
 import com.auralis.music.audio.dsp.RoomReverbSpec
-import com.auralis.music.audio.dsp.SoftKneeLimiter
 import com.auralis.music.audio.dsp.SpatialStereoSpec
 import com.auralis.music.playback.KeyValueStore
 import com.auralis.music.ui.screens.RoomReverbUiMath
@@ -30,8 +28,8 @@ import org.junit.Test
  *   damping attenuation, stereo width decorrelation, mono handling, stability, sample-rate reuse,
  *   smoothing, reset/flush, and non-finite input safety.
  * - [RoomReverbSpec] normalization and [AudioProcessingOperations] stage independence.
- * - [AudioProcessingCodec] / [AudioProcessingStore] persistence and 4-way v1 backward compatibility.
- * - [EqualizerDspEngine] 5-stage pipeline integration (EQ -> Spatial Stereo -> Compressor -> Reverb -> Limiter).
+ * - [AudioProcessingCodec] / [AudioProcessingStore] schema v2 persistence and v1→v2 migration
+ * - [AudioEffectsDspEngine] 3-stage pipeline integration (Spatial Stereo -> Compressor -> Reverb)
  * - [RoomReverbUiMath] snapping and formatting helpers.
  */
 class RoomReverbTest {
@@ -243,11 +241,6 @@ class RoomReverbTest {
         assertEquals(RoomReverbSpec.DEFAULT_STEREO_WIDTH, RoomReverbSpec.normalizeStereoWidth(Float.NaN), 0.0f)
 
         val base = AudioProcessingState.DEFAULT.copy(
-            eqEnabled = true,
-            limiterEnabled = false,
-            activePresetName = EqualizerPresets.STUDIO_NAME,
-            preampDb = EqualizerPresets.STUDIO.preampDb,
-            bandsDb = EqualizerPresets.STUDIO.bandsDb,
             spatialStereoEnabled = true,
             spatialStereoWidth = 1.4f,
             compressorEnabled = true,
@@ -260,13 +253,10 @@ class RoomReverbTest {
         s = AudioProcessingOperations.setReverbDryLevel(s, 0.90f, 14L)
         s = AudioProcessingOperations.setReverbStereoWidth(s, 0.60f, 15L)
 
-        assertTrue(s.eqEnabled)
-        assertFalse(s.limiterEnabled)
         assertTrue(s.spatialStereoEnabled)
         assertEquals(1.4f, s.spatialStereoWidth, 0.0f)
         assertTrue(s.compressorEnabled)
         assertEquals(-24.0f, s.compressorThresholdDb, 0.0f)
-        assertEquals(EqualizerPresets.STUDIO_NAME, s.activePresetName)
         assertFalse(RoomReverbSpec.isAtDefaultParameters(s))
 
         val reset = AudioProcessingOperations.resetReverbDefaults(s, 20L)
@@ -419,14 +409,8 @@ class RoomReverbTest {
     }
 
     @Test
-    fun codecPersistsReverbFieldsAndDecodesAllFourV1PayloadShapes() {
+    fun codecPersistsReverbFieldsAndMigratesAllV1PayloadShapes() {
         val fullState = AudioProcessingState(
-            eqEnabled = true,
-            limiterEnabled = true,
-            activePresetName = EqualizerPresets.VOCAL_NAME,
-            preampDb = EqualizerPresets.VOCAL.preampDb,
-            bandsDb = EqualizerPresets.VOCAL.bandsDb,
-            savedCustomSettings = null,
             updatedAtEpochMs = 888000L,
             spatialStereoEnabled = true,
             spatialStereoWidth = 1.45f,
@@ -445,6 +429,7 @@ class RoomReverbTest {
             reverbStereoWidth = 0.77f
         )
         val encoded = AudioProcessingCodec.encode(fullState)
+        assertTrue(encoded.startsWith("S1:2;"))
         assertEquals(fullState, AudioProcessingCodec.decode(encoded))
 
         // 1. Legacy v1 (ends after updatedAtEpochMs)
@@ -452,10 +437,10 @@ class RoomReverbTest {
             appendField("1")
             appendField("true")
             appendField("false")
-            appendField(EqualizerPresets.ACOUSTIC_NAME)
-            appendField(EqualizerPresets.ACOUSTIC.preampDb.toString())
+            appendField("Acoustic")
+            appendField("-2.0")
             appendField("12")
-            for (g in EqualizerPresets.ACOUSTIC.bandsDb) appendField(g.toString())
+            repeat(12) { appendField("0.0") }
             append("N;")
             appendField("42")
         }
@@ -507,14 +492,12 @@ class RoomReverbTest {
     }
 
     @Test
-    fun equalizerDspEngineRunsFiveStagePipelineIndependentlyAndRespectsLimiterCeiling() {
-        val engine = EqualizerDspEngine()
+    fun audioEffectsDspEngineRunsThreeStagePipelineIndependently() {
+        val engine = AudioEffectsDspEngine()
 
-        // Case 1: EQ bypassed, Spatial off, Compressor off, Reverb active, Limiter off
+        // Case 1: Spatial off, Compressor off, Reverb active
         engine.updateState(
             AudioProcessingState.DEFAULT.copy(
-                eqEnabled = false,
-                limiterEnabled = false,
                 spatialStereoEnabled = false,
                 compressorEnabled = false,
                 reverbEnabled = true,
@@ -533,11 +516,9 @@ class RoomReverbTest {
         assertTrue(engine.processInterleavedFloat(reverbOnlyBuf, frameCount = frames))
         assertTrue(rms(reverbOnlyBuf, startFrame = 1200, endFrame = frames, channels = 2) > 1e-3)
 
-        // Case 2: All 5 stages active -> EQ (+6 dB) -> Spatial -> Compressor -> Reverb -> SoftKneeLimiter
+        // Case 2: All 3 stages active -> Spatial -> Compressor -> Reverb
         engine.updateState(
             AudioProcessingState.DEFAULT.copy(
-                eqEnabled = true,
-                preampDb = 6.0f,
                 spatialStereoEnabled = true,
                 spatialStereoWidth = 1.5f,
                 compressorEnabled = true,
@@ -546,14 +527,13 @@ class RoomReverbTest {
                 compressorAttackMs = 1.0f,
                 compressorReleaseMs = 60.0f,
                 compressorKneeDb = 6.0f,
-                compressorMakeupGainDb = 12.0f,
+                compressorMakeupGainDb = 6.0f,
                 reverbEnabled = true,
                 reverbRoomSize = 0.95f,
                 reverbDamping = 0.1f,
                 reverbWetLevel = 1.0f,
                 reverbDryLevel = 1.0f,
-                reverbStereoWidth = 1.0f,
-                limiterEnabled = true
+                reverbStereoWidth = 1.0f
             )
         )
         engine.reset()
@@ -561,11 +541,10 @@ class RoomReverbTest {
             0.9f * sin(2.0 * PI * 330.0 * (i / 2) / 48000.0).toFloat()
         }
         assertTrue(engine.processInterleavedFloat(hotBuf, frameCount = 4800))
-        val ceiling = SoftKneeLimiter.CEILING_LINEAR.toFloat()
         for (sample in hotBuf) {
             assertTrue("Output must be finite", sample.isFinite())
-            assertTrue("Limiter ceiling exceeded: $sample", abs(sample) <= ceiling + 1e-5f)
         }
+        assertTrue(engine.currentCompressorGainReductionDb < 0.0)
     }
 
     @Test

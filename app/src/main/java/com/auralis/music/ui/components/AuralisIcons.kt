@@ -70,23 +70,6 @@ object AuralisIcons {
         }
     }
 
-    val Equalizer: ImageVector by lazy {
-        strokeIcon("AuralisEqualizer") {
-            moveTo(5f, 4.5f)
-            verticalLineTo(19.5f)
-            moveTo(12f, 4.5f)
-            verticalLineTo(19.5f)
-            moveTo(19f, 4.5f)
-            verticalLineTo(19.5f)
-            moveTo(3f, 9f)
-            horizontalLineTo(7f)
-            moveTo(10f, 14.5f)
-            horizontalLineTo(14f)
-            moveTo(17f, 10f)
-            horizontalLineTo(21f)
-        }
-    }
-
     val AudioLab: ImageVector by lazy {
         strokeIcon("AuralisAudioLab") {
             moveTo(3f, 12f)

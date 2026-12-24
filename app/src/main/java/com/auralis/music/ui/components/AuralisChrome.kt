@@ -470,7 +470,7 @@ fun AuralisBottomBar(
 
 /**
  * Glass side navigation rail used on expanded displays (tablets / large landscape screens)
- * to preserve all six destinations without stretching a phone bottom bar too wide.
+ * to preserve all five destinations without stretching a phone bottom bar too wide.
  */
 @Composable
 fun AuralisNavigationRail(
@@ -584,7 +584,6 @@ private fun destinationIcon(destination: AuralisDestination): ImageVector = when
     AuralisDestination.Home -> AuralisIcons.Home
     AuralisDestination.Library -> AuralisIcons.Library
     AuralisDestination.Player -> AuralisIcons.Player
-    AuralisDestination.Equalizer -> AuralisIcons.Equalizer
     AuralisDestination.AudioLab -> AuralisIcons.AudioLab
     AuralisDestination.Settings -> AuralisIcons.Settings
 }

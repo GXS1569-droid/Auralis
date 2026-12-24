@@ -54,11 +54,6 @@ fun SettingsScreen(
         )
     }
 
-    val equalizerItem = resolveEqualizerProcessingItem(
-        snapshot = snapshot,
-        isConnected = isConnected
-    )
-
     val gaplessItem = resolveGaplessPlaybackItem(
         snapshot = snapshot,
         isConnected = isConnected
@@ -100,8 +95,7 @@ fun SettingsScreen(
             SettingsGroup(
                 title = "Audio",
                 items = listOf(
-                    audioEngineItem,
-                    equalizerItem
+                    audioEngineItem
                 )
             )
         }
@@ -144,78 +138,6 @@ private fun resolveGaplessPlaybackItem(
         description = "Native Media3 continuous transitions on compatible tracks (format changes/offload may vary)",
         value = "Active",
         highlight = true
-    )
-}
-
-private fun resolveEqualizerProcessingItem(
-    snapshot: AudioProcessingRuntimeSnapshot?,
-    isConnected: Boolean
-): SettingItem {
-    if (snapshot == null) {
-        return SettingItem(
-            title = "Equalizer processing",
-            description = "12-band DSP status unavailable",
-            value = "Unavailable",
-            highlight = false
-        )
-    }
-    if (!isConnected) {
-        return SettingItem(
-            title = "Equalizer processing",
-            description = "Playback service disconnected · saved settings preserved",
-            value = "Disconnected",
-            highlight = false
-        )
-    }
-
-    val state = snapshot.state
-    if (snapshot.isProcessorActive && snapshot.sampleRateHz > 0) {
-        val sampleRateLabel = EqualizerUiMath.formatSampleRateLabel(snapshot.sampleRateHz)
-        val bypassedCount = snapshot.bypassedBandIndices.size
-        val bypassSuffix = when (bypassedCount) {
-            0 -> ""
-            1 -> " · 1 band bypassed"
-            else -> " · $bypassedCount bands bypassed"
-        }
-        return when {
-            state.eqEnabled && state.limiterEnabled -> SettingItem(
-                title = "Equalizer processing",
-                description = "$sampleRateLabel PCM · ${state.displayPresetLabel} · Limiter on$bypassSuffix",
-                value = "Active",
-                highlight = true
-            )
-            state.eqEnabled -> SettingItem(
-                title = "Equalizer processing",
-                description = "$sampleRateLabel PCM · ${state.displayPresetLabel} · Limiter off$bypassSuffix",
-                value = "Active",
-                highlight = true
-            )
-            state.limiterEnabled -> SettingItem(
-                title = "Equalizer processing",
-                description = "$sampleRateLabel PCM · EQ bypassed · Limiter on",
-                value = "Bypassed",
-                highlight = false
-            )
-            else -> SettingItem(
-                title = "Equalizer processing",
-                description = "$sampleRateLabel PCM · EQ and limiter off",
-                value = "Bypassed",
-                highlight = false
-            )
-        }
-    }
-
-    val standbyDetail = when {
-        state.eqEnabled && state.limiterEnabled -> "Connected · EQ and limiter ready · awaits supported PCM"
-        state.eqEnabled -> "Connected · EQ ready · awaits supported PCM"
-        state.limiterEnabled -> "Connected · Limiter ready · awaits supported PCM"
-        else -> "Connected · awaits supported PCM playback"
-    }
-    return SettingItem(
-        title = "Equalizer processing",
-        description = standbyDetail,
-        value = "Standby",
-        highlight = false
     )
 }
 
