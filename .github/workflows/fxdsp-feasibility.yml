@@ -50,7 +50,8 @@ jobs:
 
       - name: Install Android SDK, verified NDK, and CMake
         run: |
-          yes | sdkmanager --licenses > /dev/null
+          set -euo pipefail
+          { yes || true; } | sdkmanager --licenses > /dev/null
           sdkmanager \
             "${ANDROID_PLATFORM}" \
             "${ANDROID_BUILD_TOOLS}" \
@@ -59,11 +60,15 @@ jobs:
 
       - name: Fetch and verify pinned FXDSP BiquadFilter subset
         run: |
+          set -euo pipefail
           python3 tools/fxdsp-feasibility/scripts/fetch_fxdsp.py
 
       - name: Build and execute host-side native tests (C++20)
         run: |
+          set -euo pipefail
           mkdir -p artifacts
+          python3 -m unittest -v tools/fxdsp-feasibility/scripts/test_check_elf_alignment.py \
+            2>&1 | tee artifacts/elf-alignment-script-tests.txt
           CMAKE_BIN="${ANDROID_HOME}/cmake/${ANDROID_CMAKE_VERSION}/bin/cmake"
           CTEST_BIN="${ANDROID_HOME}/cmake/${ANDROID_CMAKE_VERSION}/bin/ctest"
           "${CMAKE_BIN}" \
@@ -88,6 +93,7 @@ jobs:
 
       - name: Cross-compile Android native library (arm64-v8a) and inspect deps
         run: |
+          set -euo pipefail
           CMAKE_BIN="${ANDROID_HOME}/cmake/${ANDROID_CMAKE_VERSION}/bin/cmake"
           NDK_DIR="${ANDROID_HOME}/ndk/${ANDROID_NDK_VERSION}"
           "${CMAKE_BIN}" \
@@ -115,7 +121,8 @@ jobs:
             echo "ERROR: Stage 2.1 JNI entrypoint missing from libfxdsp_feasibility.so"
             exit 1
           fi
-          if ! "${NM}" -C --defined-only "${SO_PATH}" | grep -q "auralis::eq::AuralisEqEngine::process_interleaved"; then
+          "${NM}" -C --defined-only "${SO_PATH}" > artifacts/android-arm64-symbols.txt
+          if ! grep -q "auralis::eq::AuralisEqEngine::process_interleaved" artifacts/android-arm64-symbols.txt; then
             echo "ERROR: auralis_eq_proto engine symbols missing from libfxdsp_feasibility.so"
             exit 1
           fi
@@ -127,6 +134,7 @@ jobs:
 
       - name: Build standalone feasibility APK using repository Gradle wrapper
         run: |
+          set -euo pipefail
           chmod +x gradlew
           ./gradlew --no-daemon -p tools/fxdsp-feasibility :app:assembleDebug
           cp tools/fxdsp-feasibility/app/build/outputs/apk/debug/*.apk artifacts/
