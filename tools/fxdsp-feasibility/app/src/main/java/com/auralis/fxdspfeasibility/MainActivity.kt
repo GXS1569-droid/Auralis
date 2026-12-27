@@ -20,6 +20,13 @@ import org.json.JSONObject
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
+    private data class SuiteUiResult(
+        val nativeAbi: String,
+        val bannerText: String,
+        val bannerColor: Int,
+        val reportText: String
+    )
+
     private val executor = Executors.newSingleThreadExecutor()
     private val sampleRates = listOf(44100, 48000, 96000, 192000)
 
@@ -87,7 +94,7 @@ class MainActivity : Activity() {
                 android.R.layout.simple_spinner_dropdown_item,
                 sampleRates.map { "${it} Hz" }
             )
-            setSelection(sampleRates.indexOf(selectedSampleRate).coerceAtLeast(1))
+            setSelection(sampleRates.indexOf(selectedSampleRate).takeIf { it >= 0 } ?: 1)
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(
                     parent: AdapterView<*>?,
@@ -182,31 +189,47 @@ class MainActivity : Activity() {
             "stability, stereo, transition, RT-safety, and benchmark tests..."
 
         executor.execute {
-            val resultText: String
-            val bannerText: String
-            val bannerColor: Int
-            var nativeAbi = "unknown"
-            try {
+            val result = try {
                 val jsonStr = NativeHarness.runSuiteJson(sr, 200)
                 val obj = JSONObject(jsonStr)
                 val pass = obj.getBoolean("overall_pass")
                 val passed = obj.getInt("passed_checks")
                 val total = obj.getInt("total_checks")
-                nativeAbi = obj.optString("abi", "unknown")
-                bannerText = if (pass) "PASS — $passed/$total checks passed" else "FAIL — $passed/$total checks passed"
-                bannerColor = if (pass) Color.parseColor("#15803D") else Color.parseColor("#B91C1C")
-                resultText = formatSuiteReport(obj)
+                val nativeAbi = obj.optString("abi", "unknown")
+                val bannerText = if (pass) {
+                    "PASS — $passed/$total checks passed"
+                } else {
+                    "FAIL — $passed/$total checks passed"
+                }
+                val bannerColor = if (pass) {
+                    Color.parseColor("#15803D")
+                } else {
+                    Color.parseColor("#B91C1C")
+                }
+                val reportText = formatSuiteReport(obj)
+                SuiteUiResult(
+                    nativeAbi = nativeAbi,
+                    bannerText = bannerText,
+                    bannerColor = bannerColor,
+                    reportText = reportText
+                )
             } catch (t: Throwable) {
-                bannerText = "ERROR — ${t::class.java.simpleName}"
-                bannerColor = Color.parseColor("#B91C1C")
-                resultText = "Exception running native suite:\n${t.stackTraceToString()}"
+                SuiteUiResult(
+                    nativeAbi = "unknown",
+                    bannerText = "ERROR — ${t::class.java.simpleName}",
+                    bannerColor = Color.parseColor("#B91C1C"),
+                    reportText = "Exception running native suite:\n${t.stackTraceToString()}"
+                )
             }
 
             runOnUiThread {
-                metaView.text = buildDeviceMetaText(nativeAbi = nativeAbi, revision = safeRevision())
-                statusBanner.text = bannerText
-                statusBanner.setBackgroundColor(bannerColor)
-                reportView.text = resultText
+                metaView.text = buildDeviceMetaText(
+                    nativeAbi = result.nativeAbi,
+                    revision = safeRevision()
+                )
+                statusBanner.text = result.bannerText
+                statusBanner.setBackgroundColor(result.bannerColor)
+                reportView.text = result.reportText
                 runButton.isEnabled = NativeHarness.isLoaded
             }
         }
