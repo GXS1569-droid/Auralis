@@ -144,7 +144,7 @@ double measure_engine_gain_db(const FilterParams& p, double test_freq_hz,
     double sum_out_sq = 0.0;
     std::size_t total = warmup_frames + meas_frames;
     std::size_t idx = 0;
-    constexpr double amp = 0.25;
+    constexpr double amp = 0.10; // Keep +12 dB Q=4 BP peak (0.40) inside SoftLimiter linear knee (0.90).
 
     while (idx < total) {
         std::size_t n = std::min(block, total - idx);
@@ -674,6 +674,8 @@ void run_transition_tests(SuiteData& d) {
 
     // 3. Repeated frequency changes during active transition
     {
+        std::uint64_t accel_seen = 0;
+        std::uint64_t coalesced_seen = 0;
         auto t = measure_transition_scenario(
             "3. Repeated frequency jumps during active transition",
             fs, 1000.0, 512,
@@ -683,13 +685,19 @@ void run_transition_tests(SuiteData& d) {
                 } else if (b >= 32 && b <= 40) {
                     double fc = 500.0 + static_cast<double>(b - 32) * 500.0;
                     e.publish_band_params(0, {FilterType::PeakingEq, fs, fc, 2.0, 9.0, true});
+                } else if (b == 95) {
+                    auto st = e.stats();
+                    accel_seen = st.chained_transitions_accelerated;
+                    coalesced_seen = st.pending_coalesced;
                 }
             },
-            "Updates coalesce into pending_ slot without disturbing outgoing_ mid-fade.");
+            "Updates coalesce into pending_ slot and accelerate chained fades.");
         d.transitions.push_back(t);
         record(d, "transitions", t.scenario, t.no_instability,
                "step=" + fmt(t.transition_max_step, 4) + ", peak=" + fmt(t.peak_out, 4) +
-                   ", overshoot=" + fmt(t.temporary_gain_overshoot_db, 2) + "dB");
+                   ", overshoot=" + fmt(t.temporary_gain_overshoot_db, 2) +
+                   "dB, accel=" + std::to_string(accel_seen) +
+                   ", coalesced=" + std::to_string(coalesced_seen));
     }
 
     // 4. Rapid enable/bypass toggles
@@ -818,7 +826,7 @@ void run_realtime_and_concurrency_tests(SuiteData& d) {
         SpscRingBuffer<ControlCommand, kCommandQueueCapacity> q;
         std::size_t pushed = 0;
         for (std::size_t i = 0; i < kCommandQueueCapacity + 10; ++i) {
-            ControlCommand cmd{CommandKind::ResetBand, i % kMaxBands, 0, i};
+            ControlCommand cmd{CommandKind::ResetBand, i % kMaxBands, 0, 0.0, i};
             if (q.try_push(cmd)) ++pushed;
         }
         bool ok = (pushed == kCommandQueueCapacity - 1) && (q.overflow_count() == 11);
@@ -883,13 +891,292 @@ void run_realtime_and_concurrency_tests(SuiteData& d) {
         producer.join();
 
         auto st = engine->stats();
-        bool ok = (non_finite_count == 0) && (st.non_finite_outputs_guarded == 0);
+        bool ok = (non_finite_count == 0) &&
+                  (st.non_finite_outputs_guarded == 0) &&
+                  (st.post_cast_non_finite_guarded == 0) &&
+                  (max_peak <= 1.0f);
         record(d, "rt_safety", "Concurrent producer/audio stress (192k frames)", ok,
                "published=" + std::to_string(published.load()) +
                    ", mailbox_applied=" + std::to_string(st.mailbox_updates_applied) +
                    ", cmds_applied=" + std::to_string(st.commands_applied) +
+                   ", stale_dropped=" + std::to_string(st.stale_snapshots_dropped) +
+                   ", limited=" + std::to_string(st.samples_limited) +
                    ", non_finite=" + std::to_string(non_finite_count) +
-                   ", finite_max_peak=" + fmt(max_peak, 2));
+                   ", finite_max_peak=" + fmt(max_peak, 4));
+    }
+}
+
+void run_stage2_1_regression_tests(SuiteData& d) {
+    constexpr double fs = 48000.0;
+
+    // 1. ResetBand mid-transition clears pending_, delay state, and active transition,
+    //    preserves active params, and never fires a delayed transition afterward.
+    {
+        auto engine = std::make_unique<AuralisEqEngine>();
+        engine->request_transition_frames(256);
+        std::vector<float> buf(64 * 2, 0.0f);
+
+        // Settle band 0 at +6 dB @ 1 kHz.
+        engine->publish_band_params(0, {FilterType::PeakingEq, fs, 1000.0, 1.5, 6.0, true});
+        for (int b = 0; b < 8; ++b) {
+            std::fill(buf.begin(), buf.end(), 0.25f);
+            engine->process_interleaved(buf.data(), 64);
+        }
+
+        // Start a transition to +12 dB and queue a pending update to -12 dB.
+        engine->publish_band_params(0, {FilterType::PeakingEq, fs, 1000.0, 1.5, 12.0, true});
+        engine->process_interleaved(buf.data(), 64);
+        engine->publish_band_params(0, {FilterType::PeakingEq, fs, 1000.0, 1.5, -12.0, true});
+        engine->process_interleaved(buf.data(), 64);
+        const bool had_pending = engine->has_any_pending_update();
+        const bool was_transitioning = engine->is_any_band_transitioning();
+
+        // Issue ResetBand mid-transition and process silence.
+        engine->request_reset_band(0);
+        std::fill(buf.begin(), buf.end(), 0.0f);
+        engine->process_interleaved(buf.data(), 64);
+        double max_sil = 0.0;
+        for (float v : buf) max_sil = std::max(max_sil, std::fabs(static_cast<double>(v)));
+
+        // Process more blocks; the cleared pending update must NOT fire later.
+        const auto started_after_reset = engine->stats().transitions_started;
+        for (int b = 0; b < 12; ++b) {
+            std::fill(buf.begin(), buf.end(), 0.0f);
+            engine->process_interleaved(buf.data(), 64);
+        }
+        const auto st = engine->stats();
+
+        // Verify active params (+12 dB @ 1 kHz, which had already been installed as active) were preserved.
+        double sum_sq = 0.0;
+        constexpr std::size_t n_blocks = 32;
+        for (std::size_t b = 0; b < n_blocks; ++b) {
+            for (std::size_t i = 0; i < 64; ++i) {
+                float s = static_cast<float>(0.10 * std::sin(2.0 * kPi * 1000.0 * static_cast<double>(b * 64 + i) / fs));
+                buf[i * 2] = s;
+                buf[i * 2 + 1] = s;
+            }
+            engine->process_interleaved(buf.data(), 64);
+            if (b >= 16) {
+                for (std::size_t i = 0; i < 64; ++i) {
+                    sum_sq += static_cast<double>(buf[i * 2]) * static_cast<double>(buf[i * 2]);
+                }
+            }
+        }
+        double rms_out = std::sqrt(sum_sq / static_cast<double>(16 * 64));
+        double rms_in = 0.10 / std::sqrt(2.0);
+        double gain_db = 20.0 * std::log10(rms_out / rms_in);
+
+        bool ok = had_pending && was_transitioning &&
+                  !engine->has_any_pending_update() &&
+                  !engine->is_any_band_transitioning() &&
+                  max_sil == 0.0 &&
+                  st.transitions_started == started_after_reset &&
+                  approx(gain_db, 12.0, 0.35);
+        record(d, "stage2.1", "ResetBand mid-transition clears pending & preserves active params", ok,
+               "had_pending=" + std::string(had_pending ? "1" : "0") +
+                   ", sil=" + fmt(max_sil, 6) +
+                   ", extra_trans=" + std::to_string(st.transitions_started - started_after_reset) +
+                   ", active_gain=" + fmt(gain_db, 2) + "dB");
+    }
+
+    // 2. ResetAll clears all bands' pending updates & delay states.
+    {
+        auto engine = std::make_unique<AuralisEqEngine>();
+        engine->request_transition_frames(256);
+        std::vector<float> buf(64 * 2, 0.25f);
+        for (std::size_t b = 0; b < 4; ++b) {
+            engine->publish_band_params(b, {FilterType::PeakingEq, fs, 500.0 + b * 400.0, 1.5, 6.0, true});
+        }
+        engine->process_interleaved(buf.data(), 64);
+        for (std::size_t b = 0; b < 4; ++b) {
+            engine->publish_band_params(b, {FilterType::PeakingEq, fs, 600.0 + b * 400.0, 1.5, -6.0, true});
+        }
+        engine->process_interleaved(buf.data(), 64);
+        const bool had_pending = engine->has_any_pending_update();
+        engine->request_reset_all();
+        std::fill(buf.begin(), buf.end(), 0.0f);
+        engine->process_interleaved(buf.data(), 64);
+        double max_sil = 0.0;
+        for (float v : buf) max_sil = std::max(max_sil, std::fabs(static_cast<double>(v)));
+        record(d, "stage2.1", "ResetAll mid-transition clears all pending & delay state",
+               had_pending && !engine->has_any_pending_update() &&
+                   !engine->is_any_band_transitioning() && max_sil == 0.0,
+               "had_pending=" + std::string(had_pending ? "1" : "0") + ", sil=" + fmt(max_sil, 6));
+    }
+
+    // 3. Stale pre-reset mailbox snapshot dropped; post-reset snapshot applied.
+    {
+        auto engine = std::make_unique<AuralisEqEngine>();
+        engine->request_transition_frames(0);
+        std::vector<float> buf(64 * 2, 0.1f);
+        engine->publish_band_params(0, {FilterType::PeakingEq, fs, 1000.0, 1.5, 0.0, true});
+        engine->process_interleaved(buf.data(), 64);
+
+        // Publish stale snapshot BEFORE ResetBand, both drained together on next block.
+        engine->publish_band_params(0, {FilterType::PeakingEq, fs, 1000.0, 1.5, 12.0, true});
+        engine->request_reset_band(0);
+        engine->process_interleaved(buf.data(), 64);
+        auto st1 = engine->stats();
+
+        // Publish fresh snapshot AFTER ResetBand; must apply cleanly.
+        engine->publish_band_params(0, {FilterType::PeakingEq, fs, 1000.0, 1.5, -6.0, true});
+        engine->process_interleaved(buf.data(), 64);
+        auto st2 = engine->stats();
+
+        record(d, "stage2.1", "Stale pre-reset mailbox snapshot dropped & post-reset applied",
+               st1.stale_snapshots_dropped == 1 &&
+                   st2.mailbox_updates_applied == st1.mailbox_updates_applied + 1,
+               "stale_dropped=" + std::to_string(st1.stale_snapshots_dropped) +
+                   ", post_applied=" + std::to_string(st2.mailbox_updates_applied - st1.mailbox_updates_applied));
+    }
+
+    // 4. OutputProtectionMode::Off, HardClip, SoftLimiter & invalid config rejection.
+    {
+        // Off mode: linear > 1.0 untouched AND double->float overflow guarded directly.
+        auto eng_off = std::make_unique<AuralisEqEngine>();
+        const bool bad_cfg_rejected =
+            !eng_off->request_output_protection(static_cast<OutputProtectionMode>(99), 1.0) &&
+            !eng_off->request_output_protection(OutputProtectionMode::HardClip, std::numeric_limits<double>::quiet_NaN()) &&
+            !eng_off->request_output_protection(OutputProtectionMode::HardClip, 0.05) &&
+            !eng_off->request_output_protection(OutputProtectionMode::HardClip, 10.0);
+        eng_off->request_output_protection(OutputProtectionMode::Off, 1.0);
+        eng_off->request_transition_frames(0);
+        eng_off->publish_band_params(0, {FilterType::PeakingEq, fs, 1000.0, 1.0, 12.0, true});
+        std::vector<float> buf(512 * 2, 0.0f);
+        for (std::size_t i = 0; i < 512; ++i) {
+            float s = static_cast<float>(0.4 * std::sin(2.0 * kPi * 1000.0 * static_cast<double>(i) / fs));
+            buf[i * 2] = s;
+            buf[i * 2 + 1] = s;
+        }
+        eng_off->process_interleaved(buf.data(), 512);
+        double off_peak = 0.0;
+        for (float v : buf) off_peak = std::max(off_peak, std::fabs(static_cast<double>(v)));
+
+        std::uint64_t lim_cnt = 0, guard_cnt = 0;
+        float ovf_pos = protect_and_cast_output(1e300, OutputProtectionMode::Off, 1.0, lim_cnt, guard_cnt);
+        float ovf_neg = protect_and_cast_output(-1e300, OutputProtectionMode::Off, 1.0, lim_cnt, guard_cnt);
+        float ovf_nan = protect_and_cast_output(std::numeric_limits<double>::quiet_NaN(), OutputProtectionMode::Off, 1.0, lim_cnt, guard_cnt);
+        bool off_ok = bad_cfg_rejected && off_peak > 1.4 &&
+                      std::isfinite(ovf_pos) && std::isfinite(ovf_neg) && ovf_nan == 0.0f &&
+                      guard_cnt == 3 && lim_cnt == 0;
+        record(d, "stage2.1", "OutputProtectionMode::Off passthrough & float overflow guard", off_ok,
+               "raw_peak=" + fmt(off_peak, 3) + ", ovf_guarded=" + std::to_string(guard_cnt));
+
+        // HardClip mode: strictly [-0.5, +0.5].
+        auto eng_clip = std::make_unique<AuralisEqEngine>();
+        eng_clip->request_output_protection(OutputProtectionMode::HardClip, 0.5);
+        eng_clip->request_transition_frames(0);
+        eng_clip->publish_band_params(0, {FilterType::PeakingEq, fs, 1000.0, 1.0, 12.0, true});
+        for (std::size_t i = 0; i < 512; ++i) {
+            float s = static_cast<float>(0.4 * std::sin(2.0 * kPi * 1000.0 * static_cast<double>(i) / fs));
+            buf[i * 2] = s;
+            buf[i * 2 + 1] = -s;
+        }
+        eng_clip->process_interleaved(buf.data(), 512);
+        double clip_peak = 0.0;
+        for (float v : buf) clip_peak = std::max(clip_peak, std::fabs(static_cast<double>(v)));
+        auto st_clip = eng_clip->stats();
+        record(d, "stage2.1", "OutputProtectionMode::HardClip (limit=0.5)",
+               clip_peak <= 0.500001 && clip_peak >= 0.499 && st_clip.samples_limited > 0,
+               "peak=" + fmt(clip_peak, 4) + ", limited=" + std::to_string(st_clip.samples_limited));
+
+        // SoftLimiter mode: bit-exact linear below 0.90 knee, strictly < 1.0 under 16x +18 dB cascade.
+        lim_cnt = 0;
+        guard_cnt = 0;
+        float lin_sample = protect_and_cast_output(0.89, OutputProtectionMode::SoftLimiter, 1.0, lim_cnt, guard_cnt);
+        bool bit_exact = (lin_sample == static_cast<float>(0.89)) && (lim_cnt == 0);
+        auto eng_soft = std::make_unique<AuralisEqEngine>();
+        eng_soft->request_transition_frames(0);
+        for (std::size_t b = 0; b < kMaxBands; ++b) {
+            eng_soft->publish_band_params(b, {FilterType::PeakingEq, fs, 1000.0, 0.7071, 18.0, true});
+        }
+        for (std::size_t i = 0; i < 512; ++i) {
+            float s = static_cast<float>(0.5 * std::sin(2.0 * kPi * 1000.0 * static_cast<double>(i) / fs));
+            buf[i * 2] = s;
+            buf[i * 2 + 1] = -s;
+        }
+        eng_soft->process_interleaved(buf.data(), 512);
+        double soft_peak = 0.0;
+        bool soft_finite = true;
+        for (float v : buf) {
+            if (!std::isfinite(v)) soft_finite = false;
+            soft_peak = std::max(soft_peak, std::fabs(static_cast<double>(v)));
+        }
+        auto st_soft = eng_soft->stats();
+        record(d, "stage2.1", "SoftLimiter linear <0.90 & bounds 16x +18dB cascade <=1.0",
+               bit_exact && soft_finite && soft_peak <= 1.0 && st_soft.samples_limited > 0,
+               "linear_0.89_exact=" + std::string(bit_exact ? "1" : "0") +
+                   ", cascade_peak=" + fmt(soft_peak, 5) +
+                   ", limited=" + std::to_string(st_soft.samples_limited));
+    }
+
+    // 5. Preamp/headroom gain validation, accuracy (-12 dB), and smooth ramp.
+    {
+        auto engine = std::make_unique<AuralisEqEngine>();
+        bool rejects = !engine->request_preamp_gain_db(std::numeric_limits<double>::quiet_NaN()) &&
+                       !engine->request_preamp_gain_db(std::numeric_limits<double>::infinity()) &&
+                       !engine->request_preamp_gain_db(20.0) &&
+                       !engine->request_preamp_gain_db(-50.0);
+        bool accepts = engine->request_preamp_gain_db(-12.0);
+        std::vector<float> buf(256 * 2, 0.5f);
+        engine->process_interleaved(buf.data(), 256);
+        double max_step = 0.0;
+        for (std::size_t i = 1; i < 256; ++i) {
+            max_step = std::max(max_step, std::fabs(static_cast<double>(buf[i * 2] - buf[(i - 1) * 2])));
+        }
+        // Finish settling over 8 more blocks (~2048 more frames).
+        for (int b = 0; b < 8; ++b) {
+            std::fill(buf.begin(), buf.end(), 0.5f);
+            engine->process_interleaved(buf.data(), 256);
+        }
+        double measured_db = 20.0 * std::log10(std::fabs(static_cast<double>(buf.back())) / 0.5);
+        record(d, "stage2.1", "Preamp validation, -12dB accuracy & click-free ramp",
+               rejects && accepts && approx(measured_db, -12.0, 0.05) && max_step < 0.01,
+               "measured=" + fmt(measured_db, 3) + "dB, max_ramp_step=" + fmt(max_step, 5));
+    }
+
+    // 6. Redundant update skip, mid-transition revert cancels pending, and chained accel.
+    {
+        auto engine = std::make_unique<AuralisEqEngine>();
+        engine->request_transition_frames(256);
+        std::vector<float> buf(64 * 2, 0.25f);
+        FilterParams p1{FilterType::PeakingEq, fs, 1000.0, 1.5, 6.0, true};
+        FilterParams p2{FilterType::PeakingEq, fs, 2000.0, 1.5, -6.0, true};
+        FilterParams p3{FilterType::PeakingEq, fs, 3000.0, 1.5, 3.0, true};
+
+        engine->publish_band_params(0, p1);
+        for (int b = 0; b < 8; ++b) engine->process_interleaved(buf.data(), 64);
+
+        // Redundant identical update when settled must skip.
+        engine->publish_band_params(0, p1);
+        engine->process_interleaved(buf.data(), 64);
+        const auto skipped1 = engine->stats().redundant_updates_skipped;
+
+        // Start transition p1 -> p2, queue p3, then revert to p2 (matches active) -> cancels pending.
+        engine->publish_band_params(0, p2);
+        engine->process_interleaved(buf.data(), 64);
+        engine->publish_band_params(0, p3);
+        engine->process_interleaved(buf.data(), 64);
+        const bool pending_before_revert = engine->has_any_pending_update();
+        engine->publish_band_params(0, p2);
+        engine->process_interleaved(buf.data(), 64);
+        const bool pending_after_revert = engine->has_any_pending_update();
+
+        // Trigger chained acceleration: finish transition to p2, start p2 -> p3, queue p1, let finish.
+        for (int b = 0; b < 8; ++b) engine->process_interleaved(buf.data(), 64);
+        engine->publish_band_params(0, p3);
+        engine->process_interleaved(buf.data(), 64);
+        engine->publish_band_params(0, p1);
+        for (int b = 0; b < 12; ++b) engine->process_interleaved(buf.data(), 64);
+        const auto st = engine->stats();
+
+        bool ok = (skipped1 == 1) && pending_before_revert && !pending_after_revert &&
+                  (st.redundant_updates_skipped >= 2) && (st.chained_transitions_accelerated == 1);
+        record(d, "stage2.1", "Redundant skip, pending revert cancel & chained accel", ok,
+               "skipped=" + std::to_string(st.redundant_updates_skipped) +
+                   ", pending_before=" + std::string(pending_before_revert ? "1" : "0") +
+                   ", pending_after=" + std::string(pending_after_revert ? "1" : "0") +
+                   ", chained_accel=" + std::to_string(st.chained_transitions_accelerated));
     }
 }
 
@@ -1066,6 +1353,7 @@ int main(int argc, char** argv) {
     run_stability_and_invalid_tests(d);
     run_transition_tests(d);
     run_realtime_and_concurrency_tests(d);
+    run_stage2_1_regression_tests(d);
     if (!skip_bench) {
         run_benchmarks(d, iterations);
     }

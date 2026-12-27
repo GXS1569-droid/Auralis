@@ -104,6 +104,7 @@ target_compile_options(fxdsp_harness_core PRIVATE -Wall -Wextra -Wpedantic)
 add_library(auralis_eq_proto STATIC
     "${CMAKE_CURRENT_SOURCE_DIR}/auralis_eq/src/auralis_eq_coefficients.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/auralis_eq/src/auralis_eq_engine.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/auralis_eq/src/auralis_eq_suite.cpp"
 )
 target_include_directories(auralis_eq_proto
     PUBLIC
@@ -117,7 +118,7 @@ if(ANDROID)
         "${CMAKE_CURRENT_SOURCE_DIR}/src/jni_bridge.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/alloc_tracker.cpp"
     )
-    target_link_libraries(fxdsp_feasibility PRIVATE fxdsp_harness_core)
+    target_link_libraries(fxdsp_feasibility PRIVATE fxdsp_harness_core auralis_eq_proto)
     target_compile_options(fxdsp_feasibility PRIVATE -Wall -Wextra)
     # Ensure 16 KiB ELF segment alignment for Android 15+ devices.
     target_link_options(fxdsp_feasibility PRIVATE "-Wl,-z,max-page-size=16384")

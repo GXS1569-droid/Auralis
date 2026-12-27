@@ -34,6 +34,7 @@ class MainActivity : Activity() {
     private lateinit var metaView: TextView
     private lateinit var reportView: TextView
     private lateinit var runButton: Button
+    private lateinit var runStage2Button: Button
     private var selectedSampleRate: Int = 48000
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -112,11 +113,18 @@ class MainActivity : Activity() {
         controls.addView(spinner)
 
         runButton = Button(this).apply {
-            text = "Run Tests"
+            text = "Stage 1"
             isEnabled = NativeHarness.isLoaded
             setOnClickListener { runFeasibilitySuite() }
         }
         controls.addView(runButton)
+
+        runStage2Button = Button(this).apply {
+            text = "Stage 2 EQ"
+            isEnabled = NativeHarness.isLoaded
+            setOnClickListener { runStage2Suite() }
+        }
+        controls.addView(runStage2Button)
         root.addView(controls)
 
         reportView = TextView(this).apply {
@@ -180,12 +188,17 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun setRunButtonsEnabled(enabled: Boolean) {
+        runButton.isEnabled = enabled
+        runStage2Button.isEnabled = enabled
+    }
+
     private fun runFeasibilitySuite() {
         val sr = selectedSampleRate
-        runButton.isEnabled = false
-        statusBanner.text = "RUNNING native suite @ $sr Hz..."
+        setRunButtonsEnabled(false)
+        statusBanner.text = "RUNNING Stage 1 @ $sr Hz..."
         statusBanner.setBackgroundColor(Color.parseColor("#0284C7"))
-        reportView.text = "Executing correctness, frequency response (44.1/48/96/192 kHz), " +
+        reportView.text = "Executing Stage 1 FXDSP correctness, frequency response (44.1/48/96/192 kHz), " +
             "stability, stereo, transition, RT-safety, and benchmark tests..."
 
         executor.execute {
@@ -197,9 +210,9 @@ class MainActivity : Activity() {
                 val total = obj.getInt("total_checks")
                 val nativeAbi = obj.optString("abi", "unknown")
                 val bannerText = if (pass) {
-                    "PASS — $passed/$total checks passed"
+                    "STAGE 1 PASS — $passed/$total checks passed"
                 } else {
-                    "FAIL — $passed/$total checks passed"
+                    "STAGE 1 FAIL — $passed/$total checks passed"
                 }
                 val bannerColor = if (pass) {
                     Color.parseColor("#15803D")
@@ -218,7 +231,7 @@ class MainActivity : Activity() {
                     nativeAbi = "unknown",
                     bannerText = "ERROR — ${t::class.java.simpleName}",
                     bannerColor = Color.parseColor("#B91C1C"),
-                    reportText = "Exception running native suite:\n${t.stackTraceToString()}"
+                    reportText = "Exception running Stage 1 suite:\n${t.stackTraceToString()}"
                 )
             }
 
@@ -230,8 +243,119 @@ class MainActivity : Activity() {
                 statusBanner.text = result.bannerText
                 statusBanner.setBackgroundColor(result.bannerColor)
                 reportView.text = result.reportText
-                runButton.isEnabled = NativeHarness.isLoaded
+                setRunButtonsEnabled(NativeHarness.isLoaded)
             }
+        }
+    }
+
+    private fun runStage2Suite() {
+        val sr = selectedSampleRate
+        setRunButtonsEnabled(false)
+        statusBanner.text = "RUNNING Stage 2.1 EQ @ $sr Hz..."
+        statusBanner.setBackgroundColor(Color.parseColor("#0284C7"))
+        reportView.text = "Executing linked auralis_eq_proto tests (filters, reset/pending, " +
+            "preamp, SoftLimiter, transitions, L/R independence, and benchmarks)..."
+
+        executor.execute {
+            val result = try {
+                val jsonStr = NativeHarness.runStage2SuiteJson(sr, 100)
+                val obj = JSONObject(jsonStr)
+                val pass = obj.getBoolean("overall_pass")
+                val passed = obj.getInt("passed_checks")
+                val total = obj.getInt("total_checks")
+                val nativeAbi = obj.optString("abi", "unknown")
+                val bannerText = if (pass) {
+                    "STAGE 2.1 PASS — $passed/$total checks passed"
+                } else {
+                    "STAGE 2.1 FAIL — $passed/$total checks passed"
+                }
+                val bannerColor = if (pass) {
+                    Color.parseColor("#15803D")
+                } else {
+                    Color.parseColor("#B91C1C")
+                }
+                val reportText = formatStage2Report(obj)
+                SuiteUiResult(
+                    nativeAbi = nativeAbi,
+                    bannerText = bannerText,
+                    bannerColor = bannerColor,
+                    reportText = reportText
+                )
+            } catch (t: Throwable) {
+                SuiteUiResult(
+                    nativeAbi = "unknown",
+                    bannerText = "ERROR — ${t::class.java.simpleName}",
+                    bannerColor = Color.parseColor("#B91C1C"),
+                    reportText = "Exception running Stage 2.1 EQ suite:\n${t.stackTraceToString()}"
+                )
+            }
+
+            runOnUiThread {
+                metaView.text = buildDeviceMetaText(
+                    nativeAbi = result.nativeAbi,
+                    revision = safeRevision()
+                )
+                statusBanner.text = result.bannerText
+                statusBanner.setBackgroundColor(result.bannerColor)
+                reportView.text = result.reportText
+                setRunButtonsEnabled(NativeHarness.isLoaded)
+            }
+        }
+    }
+
+    private fun formatStage2Report(obj: JSONObject): String = buildString {
+        appendLine("Engine:   ${obj.optString("engine")}")
+        appendLine("SampleRt: ${obj.optInt("sample_rate")} Hz")
+        appendLine("Memory:   ${obj.optLong("memory_total_bytes")} bytes (preallocated inline)")
+        appendLine()
+
+        appendLine("=== STAGE 2.1 CHECKS ===")
+        val tests = obj.getJSONArray("tests")
+        for (i in 0 until tests.length()) {
+            val t = tests.getJSONObject(i)
+            val mark = if (t.getBoolean("passed")) "PASS" else "FAIL"
+            appendLine("[$mark] ${t.getString("category")} :: ${t.getString("name")}")
+            appendLine("       ${t.getString("detail")}")
+        }
+        appendLine()
+
+        appendLine("=== TRANSITIONS & ACCELERATION ===")
+        val trans = obj.getJSONArray("transitions")
+        for (i in 0 until trans.length()) {
+            val tr = trans.getJSONObject(i)
+            appendLine("* ${tr.getString("scenario")}")
+            appendLine(
+                "  pre=${fmt(tr.getDouble("pre_step"), 4)} " +
+                    "trans=${fmt(tr.getDouble("trans_step"), 4)} " +
+                    "vs_env=${fmt(tr.getDouble("vs_env"), 2)}x " +
+                    "peak=${fmt(tr.getDouble("peak"), 4)} " +
+                    "accel=${tr.getLong("chained_accel")} " +
+                    "limited=${tr.getLong("limited_samples")}"
+            )
+            appendLine("  ${tr.getString("note")}")
+        }
+        appendLine()
+
+        appendLine("=== STEREO BENCHMARKS ===")
+        val benches = obj.getJSONArray("benchmarks")
+        for (i in 0 until benches.length()) {
+            val b = benches.getJSONObject(i)
+            appendLine(
+                "${b.getInt("filter_count")}f x ${b.getInt("block_size_frames")}fr: " +
+                    "mean=${fmt(b.getDouble("mean_us"), 2)}us " +
+                    "p95=${fmt(b.getDouble("p95_us"), 2)}us " +
+                    "max=${fmt(b.getDouble("max_us"), 2)}us / " +
+                    "budget=${fmt(b.getDouble("budget_us"), 1)}us " +
+                    "(${fmt(b.getDouble("mean_budget_pct"), 2)}%)"
+            )
+        }
+        appendLine()
+
+        appendLine("=== NOTES ===")
+        val findings = obj.getJSONArray("findings")
+        for (i in 0 until findings.length()) {
+            val f = findings.getJSONObject(i)
+            appendLine("[${f.getString("severity")}] ${f.getString("area")}: ${f.getString("message")}")
         }
     }
 

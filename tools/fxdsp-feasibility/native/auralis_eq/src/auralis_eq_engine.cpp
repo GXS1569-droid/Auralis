@@ -1,19 +1,26 @@
 #include "auralis_eq_engine.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace auralis::eq {
 
-void AuralisEqEngine::BandRuntime::clear_state_preserve_params() noexcept {
+void AuralisEqEngine::BandRuntime::clear_state_preserve_params(std::uint64_t reset_seq) noexcept {
+    // Preserve active.coeffs and active.enabled while clearing all transient
+    // runtime state: delay lines, outgoing slot, active crossfade, and any
+    // queued pending snapshot (so stale pre-reset updates can never fire later).
     active.reset_state();
     outgoing.reset_state();
-    if (transitioning) {
-        // End an in-flight crossfade cleanly on reset so output starts strictly
-        // from the latest active filter configuration with zero stale state.
-        transitioning = false;
-        fade_pos = 0;
-        fade_len = 0;
-        fade_inv_len = 0.0;
+    outgoing.coeffs = BiquadCoefficients::bypass();
+    outgoing.enabled = false;
+    pending = BandSnapshot{};
+    has_pending = false;
+    transitioning = false;
+    fade_pos = 0;
+    fade_len = 0;
+    fade_inv_len = 0.0;
+    if (reset_seq > last_reset_sequence) {
+        last_reset_sequence = reset_seq;
     }
 }
 
@@ -31,7 +38,6 @@ ValidationError AuralisEqEngine::publish_band_params(std::size_t band_index,
     if (band_index >= kMaxBands) {
         return ValidationError::InvalidBandIndex;
     }
-    // Note: validate & compute strictly off the audio thread.
     const CoefficientResult res = compute_biquad_coefficients(params);
     if (!res.ok()) {
         return res.error;
@@ -94,6 +100,34 @@ bool AuralisEqEngine::request_transition_frames(std::size_t frames) noexcept {
     return command_queue_.try_push(cmd);
 }
 
+bool AuralisEqEngine::request_preamp_gain_db(double gain_db) noexcept {
+    if (!std::isfinite(gain_db) || gain_db < kMinPreampGainDb || gain_db > kMaxPreampGainDb) {
+        return false;
+    }
+    ControlCommand cmd{};
+    cmd.kind = CommandKind::SetPreampGainDb;
+    cmd.fvalue = gain_db;
+    cmd.sequence = next_sequence_++;
+    return command_queue_.try_push(cmd);
+}
+
+bool AuralisEqEngine::request_output_protection(OutputProtectionMode mode, double limit) noexcept {
+    if (mode != OutputProtectionMode::Off &&
+        mode != OutputProtectionMode::HardClip &&
+        mode != OutputProtectionMode::SoftLimiter) {
+        return false;
+    }
+    if (!std::isfinite(limit) || limit < kMinOutputLimit || limit > kMaxOutputLimit) {
+        return false;
+    }
+    ControlCommand cmd{};
+    cmd.kind = CommandKind::SetOutputProtection;
+    cmd.value = static_cast<std::size_t>(mode);
+    cmd.fvalue = limit;
+    cmd.sequence = next_sequence_++;
+    return command_queue_.try_push(cmd);
+}
+
 void AuralisEqEngine::drain_control_messages() noexcept {
     // 1. Apply ordered structural commands first (bounded loop <= kCommandQueueCapacity).
     ControlCommand cmd{};
@@ -108,6 +142,11 @@ void AuralisEqEngine::drain_control_messages() noexcept {
     for (std::size_t i = 0; i < kMaxBands; ++i) {
         BandSnapshot snap{};
         if (mailboxes_[i].consume(snap)) {
+            if (snap.sequence != 0 && snap.sequence <= bands_[i].last_reset_sequence) {
+                // Discard snapshot published prior to a ResetBand/ResetAll command.
+                ++stats_.stale_snapshots_dropped;
+                continue;
+            }
             ++stats_.mailbox_updates_applied;
             apply_band_snapshot(i, snap);
         }
@@ -118,17 +157,34 @@ void AuralisEqEngine::apply_command(const ControlCommand& cmd) noexcept {
     switch (cmd.kind) {
         case CommandKind::ResetBand:
             if (cmd.band_index < kMaxBands) {
-                bands_[cmd.band_index].clear_state_preserve_params();
+                bands_[cmd.band_index].clear_state_preserve_params(cmd.sequence);
             }
             break;
         case CommandKind::ResetAll:
-            reset_audio_thread();
+            for (auto& band : bands_) {
+                band.clear_state_preserve_params(cmd.sequence);
+            }
             break;
         case CommandKind::SetMasterBypass:
             master_bypass_ = (cmd.value != 0u);
             break;
         case CommandKind::SetTransitionFrames:
             transition_frames_ = std::min(cmd.value, kMaxTransitionFrames);
+            break;
+        case CommandKind::SetPreampGainDb:
+            if (std::isfinite(cmd.fvalue) &&
+                cmd.fvalue >= kMinPreampGainDb &&
+                cmd.fvalue <= kMaxPreampGainDb) {
+                preamp_target_linear_ = std::pow(10.0, cmd.fvalue / 20.0);
+            }
+            break;
+        case CommandKind::SetOutputProtection:
+            if (std::isfinite(cmd.fvalue) &&
+                cmd.fvalue >= kMinOutputLimit &&
+                cmd.fvalue <= kMaxOutputLimit) {
+                protection_mode_ = static_cast<OutputProtectionMode>(cmd.value);
+                output_limit_ = cmd.fvalue;
+            }
             break;
         case CommandKind::None:
             break;
@@ -149,6 +205,9 @@ void AuralisEqEngine::apply_band_snapshot(std::size_t idx, const BandSnapshot& s
         band.active.enabled = snap.enabled;
         band.active.reset_state();
         band.outgoing.reset_state();
+        band.outgoing.coeffs = BiquadCoefficients::bypass();
+        band.outgoing.enabled = false;
+        band.pending = BandSnapshot{};
         band.transitioning = false;
         band.has_pending = false;
         band.fade_pos = 0;
@@ -157,23 +216,39 @@ void AuralisEqEngine::apply_band_snapshot(std::size_t idx, const BandSnapshot& s
         return;
     }
 
-    if (band.transitioning) {
-        // Do not disturb outgoing_ mid-crossfade (avoids pops). Coalesce into
-        // the single preallocated pending_ slot; it promotes smoothly when the
-        // in-flight crossfade completes.
-        if (band.has_pending) {
-            ++stats_.pending_coalesced;
+    const bool matches_active =
+        (snap.enabled == band.active.enabled) &&
+        (!snap.enabled || coefficients_nearly_equal(snap.coeffs, band.active.coeffs));
+
+    if (!band.transitioning) {
+        if (matches_active) {
+            ++stats_.redundant_updates_skipped;
+            return;
         }
-        band.pending = snap;
-        band.has_pending = true;
+        start_transition(band, snap, /*chained=*/false);
         return;
     }
 
-    start_transition(band, snap);
+    // Already transitioning: do not disturb outgoing_ mid-crossfade (prevents pops).
+    if (matches_active) {
+        // Target reverted to current active filter; cancel any queued pending update.
+        band.pending = BandSnapshot{};
+        band.has_pending = false;
+        ++stats_.redundant_updates_skipped;
+        return;
+    }
+
+    if (band.has_pending) {
+        ++stats_.pending_coalesced;
+    }
+    band.pending = snap;
+    band.has_pending = true;
 }
 
-void AuralisEqEngine::start_transition(BandRuntime& band, const BandSnapshot& next) noexcept {
-    // Preserve the live outgoing filter's coefficients, enabled state, and delay state!
+void AuralisEqEngine::start_transition(BandRuntime& band,
+                                       const BandSnapshot& next,
+                                       bool chained) noexcept {
+    // Preserve the live outgoing filter's coefficients, enabled state, and delay state.
     band.outgoing = band.active;
 
     // Install incoming pre-validated coefficients with clean delay state.
@@ -181,9 +256,17 @@ void AuralisEqEngine::start_transition(BandRuntime& band, const BandSnapshot& ne
     band.active.enabled = next.enabled;
     band.active.reset_state();
 
+    std::size_t len = transition_frames_;
+    if (chained && transition_frames_ > kMinChainedTransitionFrames) {
+        // Shorten chained transitions during rapid slider drags while preserving
+        // C1 smoothstep continuity, reducing worst-case tracking latency.
+        len = std::max(kMinChainedTransitionFrames, transition_frames_ / 2);
+        ++stats_.chained_transitions_accelerated;
+    }
+
     band.fade_pos = 0;
-    band.fade_len = transition_frames_;
-    band.fade_inv_len = 1.0 / static_cast<double>(transition_frames_);
+    band.fade_len = len;
+    band.fade_inv_len = 1.0 / static_cast<double>(len);
     band.transitioning = true;
     ++stats_.transitions_started;
 }
@@ -202,9 +285,6 @@ void AuralisEqEngine::process_band_frame(BandRuntime& band, double& l, double& r
         return;
     }
 
-    // Active dual-filter crossfade: run outgoing filter (live preserved state)
-    // and incoming filter (freshly settling) in parallel, then blend with C1
-    // smoothstep so alpha(0)=0, alpha(1)=1, and slope=0 at both endpoints.
     double old_l = l;
     double old_r = r;
     if (band.outgoing.enabled) {
@@ -236,13 +316,18 @@ void AuralisEqEngine::process_band_frame(BandRuntime& band, double& l, double& r
     if (band.fade_pos >= band.fade_len) {
         band.transitioning = false;
         band.fade_pos = 0;
+        band.fade_len = 0;
+        band.fade_inv_len = 0.0;
         band.outgoing.reset_state();
+        band.outgoing.coeffs = BiquadCoefficients::bypass();
+        band.outgoing.enabled = false;
         ++stats_.transitions_completed;
 
         if (band.has_pending) {
             const BandSnapshot next = band.pending;
+            band.pending = BandSnapshot{};
             band.has_pending = false;
-            start_transition(band, next);
+            start_transition(band, next, /*chained=*/true);
         }
     }
 }
@@ -252,7 +337,6 @@ void AuralisEqEngine::process_interleaved(float* interleaved_pcm, std::size_t fr
         return;
     }
 
-    // Pull pending control commands and coalesced band snapshots at block boundary.
     drain_control_messages();
 
     for (std::size_t i = 0; i < frames; ++i) {
@@ -268,14 +352,27 @@ void AuralisEqEngine::process_interleaved(float* interleaved_pcm, std::size_t fr
             ++stats_.non_finite_inputs_sanitized;
         }
 
+        // Smooth one-pole preamp/headroom gain ramp (no step clicks).
+        if (std::fabs(preamp_target_linear_ - preamp_current_linear_) > 1e-9) {
+            preamp_current_linear_ += kPreampRampCoeff * (preamp_target_linear_ - preamp_current_linear_);
+        } else {
+            preamp_current_linear_ = preamp_target_linear_;
+        }
+
         if (!master_bypass_) {
+            l *= preamp_current_linear_;
+            r *= preamp_current_linear_;
             for (std::size_t b = 0; b < kMaxBands; ++b) {
                 process_band_frame(bands_[b], l, r);
             }
         }
 
-        interleaved_pcm[i * 2] = static_cast<float>(l);
-        interleaved_pcm[i * 2 + 1] = static_cast<float>(r);
+        interleaved_pcm[i * 2] = protect_and_cast_output(
+            l, protection_mode_, output_limit_,
+            stats_.samples_limited, stats_.post_cast_non_finite_guarded);
+        interleaved_pcm[i * 2 + 1] = protect_and_cast_output(
+            r, protection_mode_, output_limit_,
+            stats_.samples_limited, stats_.post_cast_non_finite_guarded);
     }
 
     stats_.frames_processed += static_cast<std::uint64_t>(frames);
@@ -302,12 +399,33 @@ bool AuralisEqEngine::is_any_band_transitioning() const noexcept {
     return false;
 }
 
+bool AuralisEqEngine::has_any_pending_update() const noexcept {
+    for (const auto& band : bands_) {
+        if (band.has_pending) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::size_t AuralisEqEngine::transition_frames() const noexcept {
     return transition_frames_;
 }
 
 bool AuralisEqEngine::master_bypass() const noexcept {
     return master_bypass_;
+}
+
+double AuralisEqEngine::preamp_target_linear() const noexcept {
+    return preamp_target_linear_;
+}
+
+OutputProtectionMode AuralisEqEngine::output_protection_mode() const noexcept {
+    return protection_mode_;
+}
+
+double AuralisEqEngine::output_limit() const noexcept {
+    return output_limit_;
 }
 
 MemoryFootprint AuralisEqEngine::memory_footprint() noexcept {

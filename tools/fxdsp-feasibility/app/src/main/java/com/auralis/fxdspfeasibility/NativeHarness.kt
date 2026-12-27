@@ -13,5 +13,6 @@ object NativeHarness {
     }
 
     external fun runSuiteJson(sampleRate: Int, benchIterations: Int): String
+    external fun runStage2SuiteJson(sampleRate: Int, benchIterations: Int): String
     external fun getPinnedRevision(): String
 }

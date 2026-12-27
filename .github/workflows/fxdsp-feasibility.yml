@@ -81,6 +81,10 @@ jobs:
             --json artifacts/host-test-report.json \
             --md artifacts/host-test-report.md \
             | tee artifacts/host-test-output.txt
+          tools/fxdsp-feasibility/native/build-host/stage2_eq_tests \
+            --iterations 200 \
+            --json artifacts/stage2-host-report.json \
+            | tee artifacts/stage2-host-output.txt
 
       - name: Cross-compile Android native library (arm64-v8a) and inspect deps
         run: |
@@ -100,8 +104,21 @@ jobs:
 
           SO_PATH="tools/fxdsp-feasibility/native/build-android-arm64/libfxdsp_feasibility.so"
           READELF="${NDK_DIR}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          NM="${NDK_DIR}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
           "${READELF}" -d "${SO_PATH}" | tee artifacts/android-arm64-needed.txt
-          "${READELF}" -l "${SO_PATH}" | grep -E "LOAD|Align" | tee artifacts/android-arm64-align.txt
+          python3 tools/fxdsp-feasibility/scripts/check_elf_alignment.py \
+            --readelf "${READELF}" "${SO_PATH}" \
+            | tee artifacts/android-arm64-align.txt
+
+          "${NM}" -C -D --defined-only "${SO_PATH}" | tee artifacts/android-arm64-exports.txt
+          if ! grep -q "Java_com_auralis_fxdspfeasibility_NativeHarness_runStage2SuiteJson" artifacts/android-arm64-exports.txt; then
+            echo "ERROR: Stage 2.1 JNI entrypoint missing from libfxdsp_feasibility.so"
+            exit 1
+          fi
+          if ! "${NM}" -C --defined-only "${SO_PATH}" | grep -q "auralis::eq::AuralisEqEngine::process_interleaved"; then
+            echo "ERROR: auralis_eq_proto engine symbols missing from libfxdsp_feasibility.so"
+            exit 1
+          fi
 
           if grep -Eiq "oboe|boringssl|libcrypto|OpenSLES|liblog" artifacts/android-arm64-needed.txt; then
             echo "ERROR: Unexpected dependency found in libfxdsp_feasibility.so"

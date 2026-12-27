@@ -182,3 +182,89 @@ Selected rows across all 4 sample rates and all 3 workloads (full 126-cell datas
 3. **Coalesced multi-update latency:** Rapid parameter drags arriving mid-transition wait until the active crossfade finishes (~5.3 ms default) before promoting the latest coalesced snapshot.
 4. **No preamp/limiter head-room protection:** Cascading 16 high-gain peaking filters can produce very large finite amplitudes (observed in randomized concurrent stress test). Production EQ integration should include optional auto-preamp or soft limiting downstream.
 5. **No git repository in this container:** Commit SHA must be recorded when these files are committed to `GXS1569-droid/Auralis` `main`.
+
+---
+
+## Stage 2.1 — Corrective Engineering
+
+*Stage 2 baseline sections above are preserved verbatim. Baseline JSON is preserved at `native/build-stage2/stage2-baseline-report.json`; Stage 2.1 JSON is written to `native/build-stage2/stage2-1-report.json`.*
+
+### S2.1-1. Finding Verification Summary
+
+| # | Independent Review Finding | Status | Verified Source Cause |
+|---|---|---|---|
+| 1 | Reset & pending-update state handling | **CONFIRMED** | `clear_state_preserve_params()` stopped `transitioning` without clearing `pending_`/`has_pending` or `outgoing_.coeffs/enabled`; pre-reset mailbox snapshots could also apply immediately after `ResetBand`/`ResetAll`. |
+| 2 | Output-range protection & headroom | **CONFIRMED** | `process_interleaved()` performed raw `static_cast<float>(l)` with no preamp gain, no limiting/clamping, and no float-overflow guard (Stage 2 baseline TSan stress saw `finite_max_peak=9085.45`). |
+| 3 | CI ELF 16 KiB alignment check non-enforcing | **CONFIRMED** | `.github/workflows/fxdsp-feasibility.yml` only ran `llvm-readelf -l \| grep -E "LOAD\|Align"` with zero failure condition; a 4 KiB-aligned `.so` would pass silently. |
+| 4 | Repeated-update transition drag lag & redundant fades | **PARTIALLY CONFIRMED** | Redundant identical updates triggered unnecessary crossfades, and chained pending updates always used full `transition_frames_`; keeping `outgoing_` undisturbed mid-fade remains intentional to avoid pops. |
+| 5 | Android APK did not link `auralis_eq_proto` | **CONFIRMED** | `native/CMakeLists.txt` compiled `auralis_eq_proto` as an unlinked static library on Android; `libfxdsp_feasibility.so` only linked `fxdsp_harness_core`. |
+
+### S2.1-2. Changes Made
+
+All edits are strictly inside `tools/fxdsp-feasibility/` and `.github/workflows/fxdsp-feasibility.yml`. Production `app/`, root Gradle files, `.github/workflows/android-ci.yml`, and all 7 SHA-256-verified pinned FXDSP files are untouched.
+
+- `native/auralis_eq/include/auralis_eq_types.hpp` — Added `kMinChainedTransitionFrames = 64`, preamp bounds (`[-36, +12]` dB), output limit bounds (`[0.1, 4.0]`, default `1.0`), `kDefaultSoftKnee = 0.90`, `kPreampRampCoeff = 0.01`, `kCoeffMatchEpsilon = 1e-15`, `OutputProtectionMode::{Off, HardClip, SoftLimiter}`, `CommandKind::{SetPreampGainDb, SetOutputProtection}`, `ControlCommand::fvalue`, and Stage 2.1 `EngineStats` counters.
+- `native/auralis_eq/include/auralis_eq_kernel.hpp` — Added `coefficients_nearly_equal()` and `protect_and_cast_output()` (with non-finite/overflow guard and post-cast float ceiling clamp in `HardClip`/`SoftLimiter` so IEEE-754 float rounding cannot overshoot non-power-of-two ceilings).
+- `native/auralis_eq/include/auralis_eq_engine.hpp` & `src/auralis_eq_engine.cpp` — Fixed `clear_state_preserve_params(reset_seq)` to clear `outgoing_` coefficients/enabled, `pending_`/`has_pending`, and record `last_reset_sequence`; dropped stale pre-reset mailbox snapshots (`snap.sequence <= band.last_reset_sequence`); added smoothed preamp gain and default `SoftLimiter` (`knee=0.90`, `limit=1.0`); added redundant-update skipping and mid-transition pending revert cancellation; accelerated chained pending fades to `max(64, transition_frames_ / 2)`; added inspection getters.
+- `native/auralis_eq/include/auralis_eq_suite.hpp` & `src/auralis_eq_suite.cpp` — Added self-contained Stage 2.1 suite runner (`run_stage2_suite_json()`) with zero FXDSP dependency.
+- `native/CMakeLists.txt`, `native/src/jni_bridge.cpp`, `app/src/main/java/com/auralis/fxdspfeasibility/{NativeHarness,MainActivity}.kt` — Linked `auralis_eq_proto` into `libfxdsp_feasibility.so`, exposed `runStage2SuiteJson()`, and added a **"Stage 2 EQ"** button using the immutable `SuiteUiResult` pattern (Stage 1 button preserved).
+- `scripts/check_elf_alignment.py` — Strict stdlib verifier parsing `readelf -l -W` `PT_LOAD` segments; fails on missing segments, non-power-of-two or `< 0x4000` (16 KiB) alignment, or incongruent `p_offset % 0x4000 != p_vaddr % 0x4000`.
+- `.github/workflows/fxdsp-feasibility.yml` — Runs `stage2_eq_tests --iterations 200 --json artifacts/stage2-host-report.json`, enforces `check_elf_alignment.py`, and verifies both `Java_com_auralis_fxdspfeasibility_NativeHarness_runStage2SuiteJson` and `auralis::eq::AuralisEqEngine::process_interleaved` exist inside `libfxdsp_feasibility.so` via `llvm-nm -C`.
+- `native/auralis_eq/tests/stage2_tests.cpp` — Fixed `measure_engine_gain_db()` amplitude (`0.25 -> 0.10`) so `+12 dB Q=4` BP remains inside the `0.90` SoftLimiter linear knee, fixed `ControlCommand` aggregate initializer for `double fvalue`, tightened concurrent stress assertion to `max_peak <= 1.0f`, and added 8 Stage 2.1 regression checks.
+- `native/auralis_eq/ARCHITECTURE.md` — Updated threading, reset, transition, output protection, and memory-footprint notes.
+
+### S2.1-3. Host Test & Verification Results
+
+- **Release (`g++ -std=c++20 -O3 -fno-rtti -Wall -Wextra -Wpedantic`):** **`63/63 PASS`**, 0 warnings, 0 heap alloc/free in tested paths.
+- **ThreadSanitizer (`-fsanitize=thread -O1 -g -pthread`):** **`63/63 PASS`**, **`TSAN_RC=0`**, **0 data-race warnings** (`published=1,027,535`, `mailbox_applied=23,700`, `cmds_applied=20,053`, `stale_dropped=300`, `limited=25,934`, `non_finite=0`, `finite_max_peak=1.0000`).
+- **Android-linked suite smoke test (`run_stage2_suite_json(48000, 10)`):** **`14/14 PASS`**, valid JSON, `memory_total_bytes=11,136`, `benches=20`.
+- **Engine memory footprint:** `10,432 B` → **`11,136 B`** (`+704 B` total).
+- **Stage 2.1 regression highlights:**
+  - `ResetBand` mid-transition: `had_pending=1, sil=0.000000, extra_trans=0, active_gain=11.97dB`
+  - `ResetAll` mid-transition: `had_pending=1, sil=0.000000`
+  - Stale pre-reset mailbox drop: `stale_dropped=1, post_applied=1`
+  - `OutputProtectionMode::Off`: `raw_peak=1.592, ovf_guarded=3`
+  - `OutputProtectionMode::HardClip (limit=0.5)`: `peak=0.5000, limited=792`
+  - `SoftLimiter` (`knee=0.90, limit=1.0`): `linear_0.89_exact=1`, 16× `+18 dB` cascade `cascade_peak=1.00000, limited=1022` (note: in IEEE-754 `float32`, `1.0 - 4e-16` rounds to `1.00000f`; post-cast ceiling clamp guarantees `<= flimit` even for non-power-of-two limits)
+  - Preamp `-12 dB`: `measured=-12.000dB, max_ramp_step=0.00371` (rejects `NaN`, `+Inf`, `+20 dB`, `-50 dB`)
+  - Redundant skip, pending revert cancel & chained accel: `skipped=2, pending_before=1, pending_after=0, chained_accel=1`
+- **`scripts/check_elf_alignment.py` self-test (5/5 PASS):** synthetic valid 16 KiB (`rc=0`), synthetic 4 KiB (`rc=1`), synthetic incongruent offset/vaddr (`rc=1`), synthetic empty (`rc=1`), real host ELF `stage2_eq_tests` 4 KiB (`rc=1`).
+- **Stage 1 & isolation preservation:** `fetch_fxdsp.py --verify-only` verified all 7 pinned files at `8e821816e1ccfeb92e6211c47d8b7b8f6e0da4c3`; `fxdsp_host_tests --strict` passed; production grep confirmed zero `fxdsp` references outside `tools/fxdsp-feasibility/`.
+
+### S2.1-4. Before / After Comparison (Transitions & 126-Cell Benchmarks)
+
+| Transition Scenario | Stage 2 Baseline Peak / RMS / Step | Stage 2.1 Peak / RMS / Step |
+|---|---|---|
+| 1. LP `300 -> 4,000 Hz` | `0.3990` / `0.2767` / `0.0522` (`11.16x`, `0.00 dB`) | `0.3990` / `0.2767` / `0.0522` (`11.16x`, `0.00 dB`) |
+| 2. Peak `+12 -> -12 dB` | `1.5915` / `0.1919` / `0.2060` (`0.99x`, `0.00 dB`) | **`0.9874`** / `0.1648` / `0.2060` (`0.99x`, `0.00 dB`) |
+| 3. Repeated freq jumps | `0.4494` / `0.2919` / `0.0588` (`1.06x`, `0.46 dB`) | `0.4494` / `0.2911` / `0.0590` (`1.06x`, `0.46 dB`) |
+| 4. Rapid enable/bypass | `1.5917` / `0.4296` / `0.2073` (`1.00x`, `0.00 dB`) | **`0.9874`** / `0.4145` / `0.2079` (`1.00x`, `0.00 dB`) |
+
+Selected Release `-O3` (`--iterations 200`, solo host run) benchmark comparisons vs Stage 2 baseline:
+
+| Workload / Corner | Stage 2 Baseline Mean (% budget) | Stage 2.1 Solo Mean (% budget) | Stage 2.1 p95 / Max (µs) |
+|---|---:|---:|---:|
+| `normal 48kHz 1f x 64fr` | `1.58 µs` (`0.12%`) | `1.95 µs` (`0.15%`) | `1.90` / `12.22` |
+| `normal 48kHz 16f x 256fr` | `39.27 µs` (`0.74%`) | `38.44 µs` (`0.72%`) | `38.43` / `48.05` |
+| `normal 192kHz 16f x 256fr` | `39.41 µs` (`2.96%`) | `39.52 µs` (`2.96%`) | `43.10` / `126.60` |
+| `transition 48kHz 16f x 256fr` | `42.36 µs` (`0.79%`) | `42.85 µs` (`0.80%`) | `57.93` / `238.72` |
+| `repeated_updates 48kHz 16f x 256fr` | `54.79 µs` (`1.03%`) | `53.25 µs` (`1.00%`) | `57.04` / `104.82` |
+| `repeated_updates 192kHz 16f x 256fr` | `53.32 µs` (`4.00%`) | `53.12 µs` (`3.98%`) | `56.36` / `225.04` |
+
+- **Solo run summary:** Worst mean `3.98%` (`repeated_updates 192kHz 16f x 256fr`), worst max `28.76%` (`normal 192kHz 8f x 512fr`, `766.88 µs`), **`0/126`** cells >100% budget.
+- **Note on shared-container noise:** One earlier run executed concurrently alongside other container processes recorded an OS scheduling spike (`repeated_updates 48kHz 12f x 64fr`, `max=1391.64 µs`, `104.37%`); the uncontended solo run immediately afterward showed `0/126` cells >100%.
+
+### S2.1-5. Remaining Limitations & Exact Android Validation Requirements
+
+- **No Android NDK / APK / physical-device validation completed in this container** (no JDK, Gradle, CMake, Android SDK/NDK, or `.git` repo present).
+- **Exact Android validation required in CI & on hardware:**
+  1. Commit Stage 2.1 changes to `GXS1569-droid/Auralis` `main` (record commit SHA).
+  2. Run `.github/workflows/fxdsp-feasibility.yml` and confirm:
+     - Host CTest (`fxdsp_host_tests --strict` and `stage2_eq_tests --iterations 200`) passes and uploads `stage2-host-report.json`.
+     - NDK `arm64-v8a` build succeeds and `check_elf_alignment.py` exits `0` with all `PT_LOAD` segments `>= 0x4000` (16 KiB) aligned.
+     - `llvm-nm -C` confirms `runStage2SuiteJson` and `auralis::eq::AuralisEqEngine::process_interleaved` are linked in `libfxdsp_feasibility.so`.
+     - `DT_NEEDED` excludes `oboe`, `boringssl`, `libcrypto`, `OpenSLES`, and `liblog`.
+     - `:app:assembleDebug` succeeds (confirming Stage 1 `MainActivity.kt` fix and new Stage 2.1 UI compile under Kotlin).
+  3. Install the uploaded debug APK on a physical `arm64-v8a` Android device (ideally API 35+ / 16 KiB page-size kernel if available), run both **Stage 1** and **Stage 2 EQ** buttons at `44,100`, `48,000`, `96,000`, and `192,000 Hz`, and record device results before considering Stage 3.
+- **Residual DSP trade-offs:** Parallel-sum crossfade retains brief phase-interaction overshoot (`0.46 dB` in repeated-jump test #3), and `SoftLimiter` is a static memoryless waveshaper (not a lookahead true-peak dynamics limiter). Stage 3 / production integration has **not** been started.
+
