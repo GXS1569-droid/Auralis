@@ -112,13 +112,25 @@ target_include_directories(auralis_eq_proto
 )
 target_compile_options(auralis_eq_proto PRIVATE -Wall -Wextra -Wpedantic -fno-rtti)
 
+# Stage 3A: Real-time music playback adapter (PCM conversion, SPSC ring buffer,
+# true bypass, and atomic diagnostics wrapping unmodified AuralisEqEngine).
+add_library(stage3a_playback_core STATIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/stage3a_playback_core.cpp"
+)
+target_include_directories(stage3a_playback_core
+    PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+)
+target_link_libraries(stage3a_playback_core PUBLIC auralis_eq_proto)
+target_compile_options(stage3a_playback_core PRIVATE -Wall -Wextra -Wpedantic -fno-rtti)
+
 if(ANDROID)
     # Standalone Android native library (no Oboe, no BoringSSL, no OpenSLES).
     add_library(fxdsp_feasibility SHARED
         "${CMAKE_CURRENT_SOURCE_DIR}/src/jni_bridge.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/alloc_tracker.cpp"
     )
-    target_link_libraries(fxdsp_feasibility PRIVATE fxdsp_harness_core auralis_eq_proto)
+    target_link_libraries(fxdsp_feasibility PRIVATE fxdsp_harness_core stage3a_playback_core auralis_eq_proto)
     target_compile_options(fxdsp_feasibility PRIVATE -Wall -Wextra)
     # Ensure 16 KiB ELF segment alignment for Android 15+ devices.
     target_link_options(fxdsp_feasibility PRIVATE "-Wl,-z,max-page-size=16384")
@@ -142,6 +154,14 @@ elseif(FXDSP_BUILD_HOST_TESTS)
     target_link_libraries(stage2_eq_tests PRIVATE auralis_eq_proto Threads::Threads)
     target_compile_options(stage2_eq_tests PRIVATE -Wall -Wextra -Wpedantic)
 
+    add_executable(stage3a_tests
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage3a_tests.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/alloc_tracker.cpp"
+    )
+    target_include_directories(stage3a_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_link_libraries(stage3a_tests PRIVATE stage3a_playback_core Threads::Threads)
+    target_compile_options(stage3a_tests PRIVATE -Wall -Wextra -Wpedantic)
+
     enable_testing()
     add_test(
         NAME fxdsp_biquad_feasibility_suite
@@ -150,5 +170,9 @@ elseif(FXDSP_BUILD_HOST_TESTS)
     add_test(
         NAME auralis_stage2_eq_suite
         COMMAND stage2_eq_tests --iterations 150
+    )
+    add_test(
+        NAME auralis_stage3a_playback_suite
+        COMMAND stage3a_tests
     )
 endif()

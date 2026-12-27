@@ -2,6 +2,7 @@ package com.auralis.fxdspfeasibility
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.media.AudioManager
@@ -126,6 +127,19 @@ class MainActivity : Activity() {
         }
         controls.addView(runStage2Button)
         root.addView(controls)
+
+        val stage3aButton = Button(this).apply {
+            text = "Stage 3A: Real Music Listening Test"
+            isEnabled = NativeHarness.isLoaded
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, ListeningTestActivity::class.java))
+            }
+        }
+        root.addView(stage3aButton)
 
         reportView = TextView(this).apply {
             textSize = 11.5f

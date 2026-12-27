@@ -1,0 +1,21 @@
+{
+  "overall_pass": true,
+  "tsan_enabled": false,
+  "passed": 13,
+  "failed": 0,
+  "tests": [
+    {"category": "pcm", "name": "PCM_8BIT stereo conversion", "passed": true, "detail": "frames=2 out=[-1.000,0.000]"},
+    {"category": "pcm", "name": "PCM_16BIT stereo & mono->dual-mono", "passed": true, "detail": "stereo_frames=2 mono_frames=4"},
+    {"category": "pcm", "name": "PCM_24BIT_PACKED sign-extension", "passed": true, "detail": "frames=2 vals=[-1.000,0.500]"},
+    {"category": "pcm", "name": "PCM_32BIT stereo conversion", "passed": true, "detail": "frames=1 vals=[-1.000,0.500]"},
+    {"category": "pcm", "name": "PCM_FLOAT copy & NaN/Inf sanitization", "passed": true, "detail": "frames=2 sanitized=2"},
+    {"category": "pcm", "name": "Unsupported channels, encoding & misaligned buffer", "passed": true, "detail": "ch3=1 odd_frames=1"},
+    {"category": "ring", "name": "Underrun zero-fill, overrun drop & wrap-around", "passed": true, "detail": "overruns=1 underruns=1 hi=256"},
+    {"category": "bypass", "name": "True bypass is bit-exact & skips DSP completely", "passed": true, "detail": "bit_exact=1 eq_frames=0 bypass_frames=512"},
+    {"category": "eq", "name": "Live EQ +6dB boost & -12dB preamp update", "passed": true, "detail": "boost=6.00dB net_with_preamp=-6.00dB"},
+    {"category": "eq", "name": "Bypass->Enable clears stale delay state", "passed": true, "detail": "max|silence_tail|=0.000000"},
+    {"category": "errors", "name": "Invalid config, unconfigured push & bad params rejected", "passed": true, "detail": "all 7 invalid paths safely rejected"},
+    {"category": "lifecycle", "name": "Repeated sessions (44.1/48/96/192 kHz) & zero RT alloc", "passed": true, "detail": "new=0 delete=0"},
+    {"category": "concurrency", "name": "3-thread stress (decoder + render + control/diag)", "passed": true, "detail": "rendered=153600 eq=125440 bypass=28160 diag_reads=3155 bad=0"}
+  ]
+}

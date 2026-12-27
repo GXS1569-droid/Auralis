@@ -90,6 +90,9 @@ jobs:
             --iterations 200 \
             --json artifacts/stage2-host-report.json \
             | tee artifacts/stage2-host-output.txt
+          tools/fxdsp-feasibility/native/build-host/stage3a_tests \
+            --json artifacts/stage3a-host-report.json \
+            | tee artifacts/stage3a-host-output.txt
 
       - name: Cross-compile Android native library (arm64-v8a) and inspect deps
         run: |
@@ -124,6 +127,14 @@ jobs:
           "${NM}" -C --defined-only "${SO_PATH}" > artifacts/android-arm64-symbols.txt
           if ! grep -q "auralis::eq::AuralisEqEngine::process_interleaved" artifacts/android-arm64-symbols.txt; then
             echo "ERROR: auralis_eq_proto engine symbols missing from libfxdsp_feasibility.so"
+            exit 1
+          fi
+          if ! grep -q "Java_com_auralis_fxdspfeasibility_NativeHarness_nativeCreatePlayer" artifacts/android-arm64-exports.txt; then
+            echo "ERROR: Stage 3A JNI entrypoint missing from libfxdsp_feasibility.so"
+            exit 1
+          fi
+          if ! grep -q "auralis::stage3a::Stage3aPlaybackProcessor::render_stereo_float" artifacts/android-arm64-symbols.txt; then
+            echo "ERROR: stage3a_playback_core symbols missing from libfxdsp_feasibility.so"
             exit 1
           fi
 
