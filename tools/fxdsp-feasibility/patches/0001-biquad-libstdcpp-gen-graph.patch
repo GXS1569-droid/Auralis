@@ -1,0 +1,11 @@
+--- a/filters/biquad.cpp
++++ b/filters/biquad.cpp
+@@ -142,7 +142,7 @@
+         auto w = pow(2.0f, log_min + log_step * static_cast<float>(i)) / max_freq * static_cast<float>(M_PI);
+ 
+         // Exponent
+-        auto ze = exp(w * -1.0if);
++        auto ze = exp(static_cast<float>(w) * -1.0if);
+         // Transfer function
+         auto H = (b0_a0 * ze*ze + b1_a0 * ze + b2_a0) /
+                 (/*1*/ ze*ze + a1_a0 * ze + a2_a0);

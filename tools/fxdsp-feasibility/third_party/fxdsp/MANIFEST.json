@@ -1,0 +1,53 @@
+{
+  "upstream_name": "fxdsp",
+  "repository_url": "https://github.com/kdrag0n/fxdsp",
+  "repository_slug": "kdrag0n/fxdsp",
+  "revision": "8e821816e1ccfeb92e6211c47d8b7b8f6e0da4c3",
+  "license": "MIT",
+  "license_copyright": "Copyright (c) 2021-2022 Danny Lin <danny@kdrag0n.dev>",
+  "notes": "Minimal low-level BiquadFilter subset only. Excludes Boost, KissFFT, Oboe, BoringSSL, OpenSLES, FIR/convolver, graphic EQ, effects, sinks, wave/pcm, and upstream JNI.",
+  "files": [
+    {
+      "path": "LICENSE",
+      "bytes": 1101,
+      "sha256": "dd062370278cf64064d59005707eb34ea786d5d7a3470fbc84cc93499be74451",
+      "role": "Upstream MIT license text"
+    },
+    {
+      "path": "filters/biquad.h",
+      "bytes": 1045,
+      "sha256": "40f1cdbebde15294b4945235137febbc48a60ef316a79af29cb9264f72c25baa",
+      "role": "BiquadFilter declaration, enum BiquadFilterType, Q helper declarations"
+    },
+    {
+      "path": "filters/biquad.cpp",
+      "bytes": 5363,
+      "sha256": "451877fe4009a38ca1f1148f643a7a31841e153bbc0d32923efd229bb976eb2a",
+      "role": "BiquadFilter Direct Form I implementation and gen_graph"
+    },
+    {
+      "path": "util/amplitude.h",
+      "bytes": 111,
+      "sha256": "b0c8b2eecc01804523f244f645b3b7cb38aa06d6dc233ef8461a62e947681eff",
+      "role": "dB/linear conversion declarations"
+    },
+    {
+      "path": "util/amplitude.cpp",
+      "bytes": 325,
+      "sha256": "0b16ab40760c88a296b569f0262e9c78140e88e5991aa9221fff7516289eadaa",
+      "role": "dB/linear conversion implementation"
+    },
+    {
+      "path": "util/math_ext.h",
+      "bytes": 182,
+      "sha256": "70b7c5ca981822b04cb12110eeb39ab6f85a16faa777d6464d16c535e07b0f5d",
+      "role": "fxdsp::nan and fxdsp::PI definitions"
+    },
+    {
+      "path": "log.h",
+      "bytes": 1198,
+      "sha256": "b27e3728cfd938619df15e0331d71946032e3c0f3b579b7bdb1bcae2a191477d",
+      "role": "ALOGV macro header (no-op when LOG_VERBOSE is unset; log.cpp not required)"
+    }
+  ]
+}

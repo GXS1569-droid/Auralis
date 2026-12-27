@@ -1,0 +1,16 @@
+# Build outputs
+.gradle/
+**/build/
+native/build-*/
+.cxx/
+.externalNativeBuild/
+local.properties
+*.apk
+*.aab
+*.log
+
+# Fetched upstream subset is reproducible via scripts/fetch_fxdsp.py
+# Keep MANIFEST.json and LICENSE tracked for auditability.
+third_party/fxdsp/filters/
+third_party/fxdsp/util/
+third_party/fxdsp/log.h

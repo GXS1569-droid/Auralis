@@ -1,0 +1,123 @@
+name: FXDSP Feasibility Harness
+
+on:
+  push:
+    branches:
+      - main
+      - "stage-1/**"
+    paths:
+      - "tools/fxdsp-feasibility/**"
+      - ".github/workflows/fxdsp-feasibility.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "tools/fxdsp-feasibility/**"
+      - ".github/workflows/fxdsp-feasibility.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fxdsp-feasibility-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ANDROID_PLATFORM: "platforms;android-37.1"
+  ANDROID_BUILD_TOOLS: "build-tools;36.0.0"
+  ANDROID_NDK_VERSION: "28.2.13676358"
+  ANDROID_CMAKE_VERSION: "3.31.6"
+
+jobs:
+  feasibility:
+    name: Host tests, NDK arm64-v8a build & standalone APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK tools
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK, verified NDK, and CMake
+        run: |
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager \
+            "${ANDROID_PLATFORM}" \
+            "${ANDROID_BUILD_TOOLS}" \
+            "ndk;${ANDROID_NDK_VERSION}" \
+            "cmake;${ANDROID_CMAKE_VERSION}"
+
+      - name: Fetch and verify pinned FXDSP BiquadFilter subset
+        run: |
+          python3 tools/fxdsp-feasibility/scripts/fetch_fxdsp.py
+
+      - name: Build and execute host-side native tests (C++20)
+        run: |
+          mkdir -p artifacts
+          CMAKE_BIN="${ANDROID_HOME}/cmake/${ANDROID_CMAKE_VERSION}/bin/cmake"
+          CTEST_BIN="${ANDROID_HOME}/cmake/${ANDROID_CMAKE_VERSION}/bin/ctest"
+          "${CMAKE_BIN}" \
+            -S tools/fxdsp-feasibility/native \
+            -B tools/fxdsp-feasibility/native/build-host \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DFXDSP_BUILD_HOST_TESTS=ON \
+            -DFXDSP_ENABLE_AUTO_FETCH=OFF
+          "${CMAKE_BIN}" --build tools/fxdsp-feasibility/native/build-host --config Release -j"$(nproc)"
+          "${CTEST_BIN}" --test-dir tools/fxdsp-feasibility/native/build-host --output-on-failure
+          tools/fxdsp-feasibility/native/build-host/fxdsp_host_tests \
+            --strict \
+            --sample-rate 48000 \
+            --iterations 500 \
+            --json artifacts/host-test-report.json \
+            --md artifacts/host-test-report.md \
+            | tee artifacts/host-test-output.txt
+
+      - name: Cross-compile Android native library (arm64-v8a) and inspect deps
+        run: |
+          CMAKE_BIN="${ANDROID_HOME}/cmake/${ANDROID_CMAKE_VERSION}/bin/cmake"
+          NDK_DIR="${ANDROID_HOME}/ndk/${ANDROID_NDK_VERSION}"
+          "${CMAKE_BIN}" \
+            -S tools/fxdsp-feasibility/native \
+            -B tools/fxdsp-feasibility/native/build-android-arm64 \
+            -DCMAKE_TOOLCHAIN_FILE="${NDK_DIR}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-26 \
+            -DANDROID_STL=c++_shared \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DFXDSP_BUILD_HOST_TESTS=OFF \
+            -DFXDSP_ENABLE_AUTO_FETCH=OFF
+          "${CMAKE_BIN}" --build tools/fxdsp-feasibility/native/build-android-arm64 --config Release -j"$(nproc)"
+
+          SO_PATH="tools/fxdsp-feasibility/native/build-android-arm64/libfxdsp_feasibility.so"
+          READELF="${NDK_DIR}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          "${READELF}" -d "${SO_PATH}" | tee artifacts/android-arm64-needed.txt
+          "${READELF}" -l "${SO_PATH}" | grep -E "LOAD|Align" | tee artifacts/android-arm64-align.txt
+
+          if grep -Eiq "oboe|boringssl|libcrypto|OpenSLES|liblog" artifacts/android-arm64-needed.txt; then
+            echo "ERROR: Unexpected dependency found in libfxdsp_feasibility.so"
+            exit 1
+          fi
+
+      - name: Build standalone feasibility APK using repository Gradle wrapper
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon -p tools/fxdsp-feasibility :app:assembleDebug
+          cp tools/fxdsp-feasibility/app/build/outputs/apk/debug/*.apk artifacts/
+
+      - name: Upload feasibility APK and test reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: fxdsp-feasibility-artifacts
+          path: artifacts/*
+          if-no-files-found: error
+          retention-days: 14
