@@ -100,6 +100,17 @@ target_include_directories(fxdsp_harness_core
 target_link_libraries(fxdsp_harness_core PUBLIC fxdsp_biquad)
 target_compile_options(fxdsp_harness_core PRIVATE -Wall -Wextra -Wpedantic)
 
+# Stage 2: Isolated AURALIS-owned biquad EQ prototype (no FXDSP compile-time dep).
+add_library(auralis_eq_proto STATIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/auralis_eq/src/auralis_eq_coefficients.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/auralis_eq/src/auralis_eq_engine.cpp"
+)
+target_include_directories(auralis_eq_proto
+    PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/auralis_eq/include"
+)
+target_compile_options(auralis_eq_proto PRIVATE -Wall -Wextra -Wpedantic -fno-rtti)
+
 if(ANDROID)
     # Standalone Android native library (no Oboe, no BoringSSL, no OpenSLES).
     add_library(fxdsp_feasibility SHARED
@@ -113,6 +124,8 @@ if(ANDROID)
     # Note: log library is NOT required because biquad.cpp only invokes ALOGV,
     # which compiles to a no-op when LOG_VERBOSE is undefined.
 elseif(FXDSP_BUILD_HOST_TESTS)
+    find_package(Threads REQUIRED)
+
     add_executable(fxdsp_host_tests
         "${CMAKE_CURRENT_SOURCE_DIR}/src/host_main.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/alloc_tracker.cpp"
@@ -120,9 +133,21 @@ elseif(FXDSP_BUILD_HOST_TESTS)
     target_link_libraries(fxdsp_host_tests PRIVATE fxdsp_harness_core)
     target_compile_options(fxdsp_host_tests PRIVATE -Wall -Wextra)
 
+    add_executable(stage2_eq_tests
+        "${CMAKE_CURRENT_SOURCE_DIR}/auralis_eq/tests/stage2_tests.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/alloc_tracker.cpp"
+    )
+    target_include_directories(stage2_eq_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_link_libraries(stage2_eq_tests PRIVATE auralis_eq_proto Threads::Threads)
+    target_compile_options(stage2_eq_tests PRIVATE -Wall -Wextra -Wpedantic)
+
     enable_testing()
     add_test(
         NAME fxdsp_biquad_feasibility_suite
         COMMAND fxdsp_host_tests --strict
+    )
+    add_test(
+        NAME auralis_stage2_eq_suite
+        COMMAND stage2_eq_tests --iterations 150
     )
 endif()
